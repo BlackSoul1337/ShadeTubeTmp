@@ -265,7 +265,9 @@ std::string decodeText(const std::string& bytes) {
             if (lang.starts_with(c) && (lang.size() == 2 || lang[2] == '_' || lang[2] == '.' || lang[2] == '@')) return true;
         return false;
     };
+    const bool latinScript = lang.find("@latin") != std::string_view::npos;   // sr@latin: Serbian in Latin letters
     const char* ansi = is({"tr", "az"})                                           ? "WINDOWS-1254"
+                       : is({"sr"}) && latinScript                                ? "WINDOWS-1250"
                        : is({"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn"}) ? "WINDOWS-1251"
                        : is({"pl", "cs", "sk", "hu", "ro", "hr", "sl", "bs", "sq"})        ? "WINDOWS-1250"
                        : is({"el"})                                               ? "WINDOWS-1253"

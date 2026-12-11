@@ -191,36 +191,42 @@ constexpr uint64_t kDiskMax = 64ull << 20;
 void diskTrim() {
     static std::atomic<bool> busy{false};
     if (busy.exchange(true)) return;   // another put is at it
+    struct Done {
+        ~Done() { busy = false; }   // also when something below throws
+    } done;
     struct File {
         fs::path path;
         fs::file_time_type at;
         uint64_t size = 0;
     };
-    std::vector<File> files;
-    uint64_t total = 0;
-    std::error_code ec;
-    const auto now = fs::file_time_type::clock::now();
-    for (const auto& e : fs::directory_iterator(cacheRoot(), ec)) {
-        std::error_code fe;
-        if (!e.is_regular_file(fe)) continue;
-        File f{e.path(), e.last_write_time(fe), e.file_size(fe)};
-        if (fe) continue;
-        if (f.path.extension() == ".tmp") {
-            if (now - f.at > std::chrono::hours(1)) fs::remove(f.path, fe);
-            continue;
+    try {
+        std::vector<File> files;
+        uint64_t total = 0;
+        const auto now = fs::file_time_type::clock::now();
+        std::error_code ec;
+        // increment(ec), not the range for: its ++ throws on a folder error, which would fail the lookup that wrote.
+        for (fs::directory_iterator it(cacheRoot(), ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code fe;
+            if (!it->is_regular_file(fe)) continue;
+            File f{it->path(), it->last_write_time(fe), it->file_size(fe)};
+            if (fe) continue;
+            if (f.path.extension() == ".tmp") {
+                if (now - f.at > std::chrono::hours(1)) fs::remove(f.path, fe);
+                continue;
+            }
+            total += f.size;
+            files.push_back(std::move(f));
         }
-        total += f.size;
-        files.push_back(std::move(f));
-    }
-    if (total > kDiskMax) {
+        if (total <= kDiskMax) return;
         std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.at < b.at; });
         for (const auto& f : files) {
             if (total <= kDiskMax * 3 / 4) break;
             std::error_code re;
             if (fs::remove(f.path, re)) total -= std::min(total, f.size);
         }
+    } catch (const std::exception& e) {
+        ST_LOG_WARN("mb", "cache trim: {}", e.what());
     }
-    busy = false;
 }
 
 void diskPut(const std::string& key, const std::string& body) {

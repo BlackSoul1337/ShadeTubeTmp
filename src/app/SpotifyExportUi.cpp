@@ -256,23 +256,25 @@ Written write(const Library& lib, const Outcome& o) {
     std::vector<catalog::Track> liked;
     for (size_t i : o.liked) liked.push_back(o.songs[i]);
     w.liked = library.likeAll(liked);
-    std::vector<std::string> created;   // this import's new lists: two export playlists of one name stay two
+    // Every list this import has filled, new or updated: two export playlists of one name stay two, on the first
+    // import and on a later one (each takes the oldest list of that name not used yet, the order they were made in).
+    std::vector<std::string> used;
     for (size_t p = 0; p < lib.playlists.size(); ++p) {
         const auto& src = lib.playlists[p];
         const std::wstring name = src.name.empty() ? tr(L"Adsız çalma listesi") : toWide(src.name);
         std::string id;   // a list of that name from before (an earlier import): updated
         for (const auto& existing : library.playlists())
-            if (toWide(existing.name) == name && std::find(created.begin(), created.end(), existing.id) == created.end())
-                id = existing.id;
+            if (toWide(existing.name) == name && std::find(used.begin(), used.end(), existing.id) == used.end())
+                id = existing.id;   // the list is newest first: the last match is the oldest
         std::vector<catalog::Track> tracks;
         for (size_t i : o.playlists[p]) tracks.push_back(o.songs[i]);
         const bool fresh = id.empty();
         if (fresh) {
             id = library.createPlaylist(name);
-            created.push_back(id);
             if (!src.description.empty()) library.setPlaylistDescription(id, toWide(src.description));
             ++w.playlistsNew;
         }
+        used.push_back(id);
         const int added = library.addToPlaylist(id, tracks);
         if (added > 0 && !fresh) ++w.playlistsUpdated;
         w.playlistSongs += added;

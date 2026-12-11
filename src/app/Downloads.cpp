@@ -260,8 +260,9 @@ void DownloadManager::redownload(const std::string& id) {
     ST_LOG_INFO("downloads", "\"{}\": its YouTube source changed; downloading it again", it->track.name);
     if (!it->filePath.empty() && !dlrec::fileShared(items_, it->filePath, id)) {
         std::error_code ec;
+        // The .lrc stays: it may be the user's own synced lyrics (LyricsSync writes them here), and the new file
+        // usually gets the same name.
         std::filesystem::remove(toWide(it->filePath), ec);
-        std::filesystem::remove(lyrics::sidecarPath(toWide(it->filePath)), ec);   // written again with the new file
     }
     it->state = DlState::Queued;
     it->filePath.clear();

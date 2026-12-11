@@ -163,7 +163,9 @@ std::string loadBytes(const std::string& url) {
         bool ok = false;
         {
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            ok = static_cast<bool>(out.write(resp.body.data(), static_cast<std::streamsize>(resp.body.size())));
+            out.write(resp.body.data(), static_cast<std::streamsize>(resp.body.size()));
+            out.close();   // the last flush can fail too (a full disk): check after it
+            ok = static_cast<bool>(out);
         }
         std::error_code ec;
         if (ok) fs::rename(tmp, file, ec);
