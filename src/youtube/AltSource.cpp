@@ -930,11 +930,14 @@ void AltSource::saveHealthLocked() const {
     json j = json::object();
     for (const auto& [key, h] : health_)
         if (h.lastOk || h.lastFail) j[key] = {{"ok", h.lastOk}, {"fail", h.lastFail}, {"streak", h.streak}, {"err", h.error}};
+    // An error text cut in the middle of a character (or a server's non-UTF-8 page) must not throw here: every later
+    // note would throw too, and the stream / search that called it would fail on working servers.
+    const std::string text = j.dump(1, ' ', false, json::error_handler_t::replace);
     auto tmp = healthFile_;
     tmp += L".tmp";
     {
         std::ofstream f(tmp, std::ios::trunc);
-        f << j.dump(1);
+        f << text;
         if (!f) return;
     }
     std::error_code ec;

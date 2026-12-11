@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -19,6 +20,7 @@
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace st::mb::net {
 
@@ -181,8 +183,49 @@ std::optional<DiskEntry> diskGet(const std::string& key) {
     return e;
 }
 
+// The folder is kept under kDiskMax: the oldest answers go first (a later lookup asks again), and temp files an exit
+// left mid-write go once they are an hour old. Before, it only grew (a large library's genre lookups alone add one
+// file every 20 s).
+constexpr uint64_t kDiskMax = 64ull << 20;
+
+void diskTrim() {
+    static std::atomic<bool> busy{false};
+    if (busy.exchange(true)) return;   // another put is at it
+    struct File {
+        fs::path path;
+        fs::file_time_type at;
+        uint64_t size = 0;
+    };
+    std::vector<File> files;
+    uint64_t total = 0;
+    std::error_code ec;
+    const auto now = fs::file_time_type::clock::now();
+    for (const auto& e : fs::directory_iterator(cacheRoot(), ec)) {
+        std::error_code fe;
+        if (!e.is_regular_file(fe)) continue;
+        File f{e.path(), e.last_write_time(fe), e.file_size(fe)};
+        if (fe) continue;
+        if (f.path.extension() == ".tmp") {
+            if (now - f.at > std::chrono::hours(1)) fs::remove(f.path, fe);
+            continue;
+        }
+        total += f.size;
+        files.push_back(std::move(f));
+    }
+    if (total > kDiskMax) {
+        std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.at < b.at; });
+        for (const auto& f : files) {
+            if (total <= kDiskMax * 3 / 4) break;
+            std::error_code re;
+            if (fs::remove(f.path, re)) total -= std::min(total, f.size);
+        }
+    }
+    busy = false;
+}
+
 void diskPut(const std::string& key, const std::string& body) {
     static std::atomic<uint64_t> counter{0};
+    if (counter.load() % 64 == 0) diskTrim();   // at the first write of a run, then every 64th
     const fs::path finalPath = cacheFile(key);
     fs::path tmp = finalPath;
     tmp += std::format(".{:x}.{}.tmp", std::hash<std::thread::id>{}(std::this_thread::get_id()), counter.fetch_add(1));

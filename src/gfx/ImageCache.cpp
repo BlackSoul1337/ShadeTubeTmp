@@ -154,7 +154,21 @@ std::string loadBytes(const std::string& url) {
     }
     if (!resp.isSuccessStatusCode() || resp.body.empty())
         throw LoadError("image HTTP " + std::to_string(resp.statusCode), permanentStatus(resp.statusCode));
-    std::ofstream(file, std::ios::binary).write(resp.body.data(), static_cast<std::streamsize>(resp.body.size()));
+    // Written beside it and renamed into place: another worker loading the same picture (another size) never reads
+    // a half-written file, and an exit mid-write leaves none.
+    {
+        static std::atomic<unsigned> serial{0};
+        fs::path tmp = file;
+        tmp += ".tmp" + std::to_string(serial.fetch_add(1));
+        bool ok = false;
+        {
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            ok = static_cast<bool>(out.write(resp.body.data(), static_cast<std::streamsize>(resp.body.size())));
+        }
+        std::error_code ec;
+        if (ok) fs::rename(tmp, file, ec);
+        if (!ok || ec) fs::remove(tmp, ec);
+    }
     return std::move(resp.body);
 }
 

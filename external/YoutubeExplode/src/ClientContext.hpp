@@ -4,6 +4,7 @@
 #include <YoutubeExplode/Http/HttpClient.hpp>
 #include <YoutubeExplode/YoutubeClient.hpp>
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -84,6 +85,8 @@ private:
     std::mutex cacheMutex_;
     std::optional<std::string> visitorData_;
     bool visitorDataResolved_ = false;
+    // No visitor data came (offline, a timeout): asked again after this, not for the rest of the session.
+    std::chrono::steady_clock::time_point visitorDataRetryAt_{};
     std::optional<std::string> musicVisitorData_;
     std::mutex musicVisitorMutex_;
     std::shared_ptr<const PlayerSource> playerSource_;

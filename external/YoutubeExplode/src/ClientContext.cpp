@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <regex>
+#include <thread>
 
 namespace YoutubeExplode::detail {
 
@@ -65,6 +66,7 @@ void ClientContext::resetSession() {
     std::lock_guard<std::mutex> lock(cacheMutex_);
     visitorData_.reset();
     visitorDataResolved_ = false;
+    visitorDataRetryAt_ = {};
     musicVisitorData_.reset();
 }
 
@@ -196,12 +198,20 @@ void ClientContext::handleResponse(const Http::HttpRequest& request, const Http:
 
 Http::HttpResponse ClientContext::send(Http::HttpRequest request, const CancellationToken& cancellationToken) {
     prepare(request);
-    for (int retriesRemaining = 5;; --retriesRemaining) {
+    // A server error is tried twice more, after a short wait (0.5 s, then 1.5 s): back to back the same overloaded
+    // server only answers the same, and a burst of retries can earn a 429.
+    for (int attempt = 0;; ++attempt) {
         cancellationToken.throwIfCancellationRequested();
         auto response = http_->send(request, cancellationToken);
         handleResponse(request, response);
-        if (response.statusCode >= 500 && retriesRemaining > 0)
+        if (response.statusCode >= 500 && attempt < 2) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(attempt == 0 ? 500 : 1500);
+            while (std::chrono::steady_clock::now() < until) {
+                cancellationToken.throwIfCancellationRequested();
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
             continue;
+        }
         return response;
     }
 }
@@ -244,6 +254,8 @@ std::optional<std::string> ClientContext::visitorData(const CancellationToken& c
         std::lock_guard<std::mutex> lock(cacheMutex_);
         if (visitorDataResolved_)
             return visitorData_;
+        if (std::chrono::steady_clock::now() < visitorDataRetryAt_)
+            return std::nullopt;   // just failed: the requests in between go without it
     }
 
     std::optional<std::string> value;
@@ -283,10 +295,15 @@ std::optional<std::string> ClientContext::visitorData(const CancellationToken& c
         }
     }
 
-    // Cache failures too: visitor data is optional and retrying on every request would only add latency.
+    // A failure is cached for a minute only: visitor data is optional and retrying on every request would only add
+    // latency, but a failure while offline (or on a slow start) must not leave the whole session without it.
     std::lock_guard<std::mutex> lock(cacheMutex_);
     if (value && isBlank(*value))
         value.reset();
+    if (!value) {
+        visitorDataRetryAt_ = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+        return value;
+    }
     visitorData_ = value;
     visitorDataResolved_ = true;
     return value;
