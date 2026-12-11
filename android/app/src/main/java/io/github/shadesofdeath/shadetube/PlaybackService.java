@@ -21,6 +21,7 @@ public class PlaybackService extends Service {
         try {
             c.startForegroundService(new Intent(c, PlaybackService.class));
         } catch (RuntimeException e) {   // not allowed from the background (Android 12+): the next play from the app is
+            android.util.Log.w("ShadeTube", "playback service not started: " + e);
         }
     }
 

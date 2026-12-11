@@ -35,6 +35,11 @@ final class Media {
     static final int PLAY = 0, PAUSE = 1, NEXT = 2, PREVIOUS = 3, STOP = 4;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
+    // What the native output plays (MiniaudioOutput.cpp sets the same on its AAudio stream).
+    private static final AudioAttributes MEDIA = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
     private static MediaSession session;
     private static String metaKey = "", coverUrl = "";
     private static Bitmap cover;
@@ -126,10 +131,7 @@ final class Media {
         if (session != null) return;
         audio = c.getSystemService(AudioManager.class);
         focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build())
+                .setAudioAttributes(MEDIA)
                 .setWillPauseWhenDucked(false)
                 .setOnAudioFocusChangeListener(Media::focusChanged, main)
                 .build();
@@ -137,6 +139,7 @@ final class Media {
         ch.setShowBadge(false);
         c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
         session = new MediaSession(c, "ShadeTube");
+        session.setPlaybackToLocal(MEDIA);   // the music stream: the volume keys and the system's player know it
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { MainActivity.nativeMediaButton(PLAY); }
             @Override public void onPause() { MainActivity.nativeMediaButton(PAUSE); }
@@ -201,6 +204,7 @@ final class Media {
                 .setContentIntent(session.getController().getSessionActivity())
                 .setOngoing(playing)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_TRANSPORT)   // media playback controls
                 .setShowWhen(false);
         // Android 10-12 show these; 13+ builds its controls from the session's actions.
         b.addAction(action(c, android.R.drawable.ic_media_previous, "Previous", PREVIOUS));
@@ -209,7 +213,10 @@ final class Media {
         b.addAction(action(c, android.R.drawable.ic_media_next, "Next", NEXT));
         b.setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         current = b.build();
-        if (playing) PlaybackService.start(c);
+        // Paused by a call or a voice prompt, it plays on by itself afterwards: the service stays in the foreground, else
+        // Android may not let a background app start its audio again (Android 12+ foreground rules, Android 17's
+        // background audio rules). Paused by the user, it leaves the foreground and the notification can be swiped.
+        if (playing || resumeOnGain) PlaybackService.start(c);
         else PlaybackService.background(c);
         c.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, current);
     }

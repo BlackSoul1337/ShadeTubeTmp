@@ -268,7 +268,16 @@ HRESULT MiniaudioOutput::open(uint32_t sampleRate, uint32_t channels) {
     cfg.sampleRate = sampleRate;
     cfg.periodSizeInMilliseconds = kPeriodMs;
     cfg.periods = 3;
+#ifdef __ANDROID__
+    // Music, not a game: the ordinary output path (no MMAP stream), the way media players play. Android tells the
+    // system's media controls (and vivo's / Xiaomi's music cards) which app plays from these attributes and from a
+    // stream it tracks; a low-latency MMAP stream with no usage can leave the app out of them, and costs battery.
+    cfg.performanceProfile = ma_performance_profile_conservative;
+    cfg.aaudio.usage = ma_aaudio_usage_media;
+    cfg.aaudio.contentType = ma_aaudio_content_type_music;
+#else
     cfg.performanceProfile = ma_performance_profile_low_latency;
+#endif
     cfg.noPreSilencedOutputBuffer = MA_TRUE;   // onData writes every frame
     cfg.noClip = MA_TRUE;                      // the engine's limiter already keeps it in range
     cfg.noFixedSizedCallback = MA_TRUE;

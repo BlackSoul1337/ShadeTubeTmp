@@ -370,7 +370,23 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     public void mediaUpdate(String title, String artist, String album, String coverUrl, boolean playing, long positionMs,
                             long durationMs, boolean canPrev, boolean canNext) {
         final Context app = getApplicationContext();
-        ui.post(() -> Media.update(app, title, artist, album, coverUrl, playing, positionMs, durationMs, canPrev, canNext));
+        ui.post(() -> {
+            if (playing) askNotifications();
+            Media.update(app, title, artist, album, coverUrl, playing, positionMs, durationMs, canPrev, canNext);
+        });
+    }
+
+    // Android 13+: an app shows notifications only with the user's permission. The media notification is what the
+    // shade's player, the lock screen and OEM music cards (vivo's control center, Origin Island) are built from, and some
+    // OEM systems hide it without the permission, so the first song asks for it, once per launch at most.
+    private static boolean askedNotifications;
+
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || askedNotifications) return;
+        askedNotifications = true;
+        final String perm = "android.permission.POST_NOTIFICATIONS";
+        if (checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] {perm}, 3);
     }
 
     public void mediaClear() {
