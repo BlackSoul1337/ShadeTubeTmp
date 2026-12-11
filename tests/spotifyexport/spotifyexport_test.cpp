@@ -215,10 +215,17 @@ static void testLegacy(const fs::path& tmp) {
     writeFile(root / "accounts" / "def" / "spotify.dat", "cookie 2");
     writeFile(root / "accounts" / "def" / "listening.json", "def plays");
     writeFile(root / "library.json", "{}");
+    writeFile(root / "accounts" / "abc" / "rule-sources" / "list1.json", "abc's list");
+    writeFile(root / "accounts" / "abc" / "rule-sources" / "list2.json", "abc's other list");
+    writeFile(root / "rule-sources" / "list2.json", "root's list");
 
-    const auto r = legacy_spotify::migrate(root, perAccount);
+    const auto r = legacy_spotify::migrate(root, perAccount, {L"rule-sources"});
     check(r.found, "found");
-    check(r.filesMoved == 2, "two files moved (listening.json and its .old)");
+    check(r.filesMoved == 3, "three files moved (listening.json, its .old and a rule source's list)");
+    check(readFile(root / "rule-sources" / "list1.json") == "abc's list" &&
+              readFile(root / "rule-sources" / "list2.json") == "root's list" &&
+              fs::exists(root / "accounts" / "abc" / "rule-sources" / "list2.json"),
+          "a folder's files come back, the root's own kept");
     check(r.signInsRemoved == 2, "two stored sign-ins deleted");
     check(readFile(root / "listening.json") == "abc plays" && readFile(root / "listening.json.old") == "abc plays (old)",
           "the active account's history in the root");

@@ -212,8 +212,11 @@ Library read(const std::vector<fs::path>& files) {
     for (const auto& f : files) {
         std::error_code ec;
         if (fs::is_directory(f, ec)) {
-            for (auto it = fs::recursive_directory_iterator(f, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-                if (!it->is_regular_file(ec)) continue;
+            // An entry that can't be read (a broken link, no permission) is passed over: the scan goes on.
+            const auto opts = fs::directory_options::skip_permission_denied;
+            for (auto it = fs::recursive_directory_iterator(f, opts, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                std::error_code fe;
+                if (!it->is_regular_file(fe)) continue;
                 const std::string ext = lower(it->path().extension().string());
                 if (ext == ".json" || ext == ".zip") readOne(it->path(), lib);
             }

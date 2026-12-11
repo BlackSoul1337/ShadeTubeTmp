@@ -28,7 +28,13 @@ const std::vector<std::wstring>& perAccountFiles() {
                                                     L"listening-listenbrainz.json", L"blacklist.json", L"new-releases.json",
                                                     L"smart-lists.json",     L"library-recents.json",
                                                     L"rule-lists.json",      L"rule-sources.json",
-                                                    L"home-layout.json",     L"snoozed.json"};
+                                                    L"home-layout.json",     L"snoozed.json",
+                                                    L"stations.json",        L"taste-model.json"};
+    return names;
+}
+
+const std::vector<std::wstring>& perAccountDirs() {
+    static const std::vector<std::wstring> names = {L"rule-sources"};   // RuleSources' downloaded lists
     return names;
 }
 

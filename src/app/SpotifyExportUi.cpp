@@ -49,6 +49,7 @@ namespace {
 constexpr const char* kTag = "spotify-export";
 // Albums and artists looked up per import. MusicBrainz allows one request a second: fewer there.
 constexpr size_t kMaxLookupsYtm = 1000, kMaxLookupsMb = 150;
+constexpr int kGiveUpAfterFailures = 12;   // albums / artists failing in a row: the catalog stopped answering (as matchAll)
 
 Lifetime g_life;   // work of this module dies with the app
 
@@ -213,16 +214,27 @@ Outcome match(const Library& lib, catmatch::Catalog catalog, Job& job) {
         const size_t n = std::min(items.size(), cap);
         job.total = static_cast<int>(n);
         missed = static_cast<int>(items.size() - n);
+        int failedInRow = 0;
         for (size_t i = 0; i < n; ++i) {
             if (ct.isCancellationRequested()) throw OperationCanceled();
+            // The catalog stopped answering (in the songs' pass or here): the rest isn't asked for, one failing
+            // request each.
+            if (out.interrupted || failedInRow >= kGiveUpAfterFailures) {
+                out.interrupted = true;
+                missed += static_cast<int>(n - i);
+                job.done = static_cast<int>(n);
+                break;
+            }
             try {
                 if (auto hit = find(items[i], catalog, ct)) into.push_back(std::move(*hit));
                 else ++missed;
+                failedInRow = 0;
             } catch (const OperationCanceled&) {
                 throw;
             } catch (const std::exception& e) {
                 if (ct.isCancellationRequested()) throw OperationCanceled();
                 ++missed;
+                ++failedInRow;
                 ST_LOG_WARN(kTag, "lookup failed: {}", e.what());
             }
             ++job.done;
@@ -244,17 +256,20 @@ Written write(const Library& lib, const Outcome& o) {
     std::vector<catalog::Track> liked;
     for (size_t i : o.liked) liked.push_back(o.songs[i]);
     w.liked = library.likeAll(liked);
+    std::vector<std::string> created;   // this import's new lists: two export playlists of one name stay two
     for (size_t p = 0; p < lib.playlists.size(); ++p) {
         const auto& src = lib.playlists[p];
         const std::wstring name = src.name.empty() ? tr(L"Adsız çalma listesi") : toWide(src.name);
-        std::string id;
+        std::string id;   // a list of that name from before (an earlier import): updated
         for (const auto& existing : library.playlists())
-            if (toWide(existing.name) == name) id = existing.id;
+            if (toWide(existing.name) == name && std::find(created.begin(), created.end(), existing.id) == created.end())
+                id = existing.id;
         std::vector<catalog::Track> tracks;
         for (size_t i : o.playlists[p]) tracks.push_back(o.songs[i]);
         const bool fresh = id.empty();
         if (fresh) {
             id = library.createPlaylist(name);
+            created.push_back(id);
             if (!src.description.empty()) library.setPlaylistDescription(id, toWide(src.description));
             ++w.playlistsNew;
         }

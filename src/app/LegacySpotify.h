@@ -22,6 +22,8 @@ struct Result {
 
 // `root`: the profile folder. `perAccount`: the file names that lived in an account's folder (a name also covers its
 // ".old" / ".bak" / ".tmp" siblings). A file the root already has is never overwritten (the account's copy stays).
-Result migrate(const std::filesystem::path& root, const std::vector<std::wstring>& perAccount);
+// `perAccountDirs`: folders that lived there too (their files come back the same way, one by one).
+Result migrate(const std::filesystem::path& root, const std::vector<std::wstring>& perAccount,
+               const std::vector<std::wstring>& perAccountDirs = {});
 
 } // namespace st::app::legacy_spotify

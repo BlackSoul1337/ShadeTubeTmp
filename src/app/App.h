@@ -24,6 +24,8 @@ class Window;
 
 namespace st::app {
 
+struct DownloadItem;
+
 class Shell;
 class Router;
 class Smtc;
@@ -97,6 +99,8 @@ private:
     void syncDiscord();          // player state -> Discord Rich Presence
     void sponsorTick();          // SponsorBlock: skip marked segments of the playing video
     bool sponsorActive() const;
+    const DownloadItem* sponsorDownload() const;   // the playing download SponsorBlock follows, or null
+    std::string sponsorVideoId() const;                   // the video SponsorBlock follows now ("" none)
     // Mini player / tray / window lifecycle.
     void openMini();             // shows the mini player and hides the main window
     void closeMini();            // "Büyüt" / close: back to the full window

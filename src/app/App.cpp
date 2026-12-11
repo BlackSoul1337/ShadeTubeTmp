@@ -607,7 +607,7 @@ App::App(LaunchOptions options) : options_(std::move(options)) {
 
     // A profile that signed in to Spotify before 0.18: its account's files back in the root, its stored sign-ins gone
     // (app/LegacySpotify), before anything reads those files.
-    legacySpotify_ = legacy_spotify::migrate(paths::appData(), accounts::perAccountFiles()).found;
+    legacySpotify_ = legacy_spotify::migrate(paths::appData(), accounts::perAccountFiles(), accounts::perAccountDirs()).found;
     if (legacySpotify_) {
         Settings::get().catalogChosen = false;   // the welcome screen once more: pick a catalog, import the library
         Settings::get().markDirty();
@@ -804,8 +804,8 @@ void App::showShell() {
     // in it, so they come out of the lyrics' clock.
     setLyricsExtraProvider([this] {
         lyrics::Ranges extra;
-        const auto m = player_ ? player_->currentMatch() : std::nullopt;
-        if (!m || m->videoId != sponsor_.videoId() || !Settings::get().sponsorBlockEnabled) return extra;
+        const std::string v = sponsorVideoId();
+        if (v.empty() || v != sponsor_.videoId() || !Settings::get().sponsorBlockEnabled) return extra;
         for (const auto& s : sponsor_.segments()) extra.emplace_back(s.startMs, s.endMs);
         return extra;
     });
@@ -899,8 +899,7 @@ void App::wirePlayer() {
             sponsor_.enabled = Settings::get().sponsorBlockEnabled;
             const auto m = player_->currentMatch();
             const auto* t = player_->current();
-            const auto* dl = !m && t ? ctx().downloads.item(t->id) : nullptr;
-            if (dl && dl->state == DlState::Done && dl->cutSegments == 0 && !dl->videoId.empty())
+            if (const auto* dl = sponsorDownload())
                 sponsor_.setVideo(dl->videoId, t->durationMs);
             else
                 sponsor_.setVideo(m ? m->videoId : std::string{}, m ? m->durationSec * 1000LL : 0);
@@ -1039,6 +1038,23 @@ void App::syncDiscord() {
                           dur > 0 ? start + dur : 0);
 }
 
+// The download that plays now (no stream match: Player plays it from its file), when SponsorBlock follows its video:
+// segments not already cut out of the file, and the video it was taken from known.
+const DownloadItem* App::sponsorDownload() const {
+    if (!player_ || player_->currentMatch()) return nullptr;
+    const auto* t = player_->current();
+    const auto* dl = t ? ctx().downloads.item(t->id) : nullptr;
+    return dl && dl->state == DlState::Done && dl->cutSegments == 0 && !dl->videoId.empty() ? dl : nullptr;
+}
+
+// The YouTube video whose segments SponsorBlock skips now: the stream's, or the one the playing download came from.
+std::string App::sponsorVideoId() const {
+    if (!player_) return {};
+    if (const auto m = player_->currentMatch()) return m->videoId;
+    const auto* dl = sponsorDownload();
+    return dl ? dl->videoId : std::string{};
+}
+
 bool App::sponsorActive() const {
     return player_ && player_->status() == player::Status::Playing && Settings::get().sponsorBlockEnabled &&
            sponsor_.segmentCount() > 0;
@@ -1048,8 +1064,8 @@ void App::sponsorTick() {
     sponsor_.enabled = Settings::get().sponsorBlockEnabled;   // toggle takes effect immediately
     if (!player_ || player_->status() != player::Status::Playing) return;
     if (together::guest()) return;   // listen together: the host's skips arrive as its position
-    const auto m = player_->currentMatch();
-    if (!m || m->videoId != sponsor_.videoId()) return;       // offline file / resolving / not synced yet
+    // A local file / resolving / not synced yet: nothing to skip. A download plays its video's segments too.
+    if (const std::string v = sponsorVideoId(); v.empty() || v != sponsor_.videoId()) return;
     const int64_t pos = player_->positionMs();
     const auto target = sponsor_.check(pos);
     if (!target) return;

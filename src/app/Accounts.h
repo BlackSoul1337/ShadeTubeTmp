@@ -20,6 +20,7 @@ std::filesystem::path file(const wchar_t* name);
 
 // The files that lived in an account's folder before 0.18 (a name also covers its ".old" / ".bak" / ".tmp" siblings).
 const std::vector<std::wstring>& perAccountFiles();
+const std::vector<std::wstring>& perAccountDirs();
 
 // The chip's menu: the open catalog (YouTube Music / MusicBrainz), "Spotify kitaplığını içe aktar…", Gizli oturum.
 std::vector<ui::MenuItem> menuItems();

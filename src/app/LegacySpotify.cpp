@@ -70,7 +70,7 @@ void removeTree(const fs::path& p) {
 
 } // namespace
 
-Result migrate(const fs::path& root, const std::vector<std::wstring>& perAccount) {
+Result migrate(const fs::path& root, const std::vector<std::wstring>& perAccount, const std::vector<std::wstring>& perAccountDirs) {
     Result r;
     const fs::path index = root / L"accounts.json";
     const fs::path accountsDir = root / L"accounts";
@@ -95,6 +95,19 @@ Result migrate(const fs::path& root, const std::vector<std::wstring>& perAccount
             fs::rename(p, root / p.filename(), mv);
             if (mv) ST_LOG_WARN(kTag, "{} stays in the account folder: {}", p.filename().string(), mv.message());
             else ++r.filesMoved;
+        }
+        // Folders (the rule sources' lists): each file the root's folder doesn't have yet.
+        for (const auto& dir : perAccountDirs) {
+            std::error_code dec;
+            if (!fs::is_directory(from / dir, dec)) continue;
+            fs::create_directories(root / dir, dec);
+            for (const auto& e : fs::directory_iterator(from / dir, dec)) {
+                std::error_code fe;
+                if (!e.is_regular_file(fe) || present(root / dir / e.path().filename())) continue;
+                fs::rename(e.path(), root / dir / e.path().filename(), fe);
+                if (fe) ST_LOG_WARN(kTag, "{} stays in the account folder: {}", e.path().filename().string(), fe.message());
+                else ++r.filesMoved;
+            }
         }
     }
 
