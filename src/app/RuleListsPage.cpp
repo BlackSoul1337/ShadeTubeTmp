@@ -1254,7 +1254,8 @@ private:
     std::string contextUri() const { return "smart:rule:" + id_; }
     bool isPlayingThis() const {
         auto* p = ctx().player;
-        return p && p->isPlaying() && p->context().uri == contextUri();
+        // A song of this list still being looked up (Resolving) counts: it starts by itself.
+        return p && (p->isPlaying() || p->status() == player::Status::Resolving) && p->context().uri == contextUri();
     }
 
     void listChanged() {
@@ -1304,6 +1305,7 @@ private:
         table_ = c->add<TrackTable>(opts);
         attachHeader(header_, table_, table_);
         header_->isPlaying = [this] { return isPlayingThis(); };
+        table_->setPlayContext(contextUri());
         table_->onPlay = [this](int i) { playFrom(i, false); };
         header_->play_->onClick = [this] { playFrom(-1, false); };
         header_->shuffle_->onClick = [this] { playFrom(-1, true); };
@@ -1336,9 +1338,9 @@ private:
                        [id = id_] { ctx().router->navigate({RouteKind::SmartList, "rule-edit:" + id}); }, "sliders");
         scroll_->contentChanged();
         contentReady();
-        if (autoplay_) {
+        if (autoplay_) {   // a "#play" request starts the list, never pauses it when it is already playing
             autoplay_ = false;
-            playFrom(-1, false);
+            if (!isPlayingThis()) playFrom(-1, false);
         }
     }
 
@@ -1359,7 +1361,9 @@ private:
         if (!p || !table_ || !header_) return;
         // The play button toggles what this list started; shuffle always starts it again, shuffled.
         if (!shuffle && displayIndex < 0 && isPlayingThis()) {
-            p->togglePause();
+            // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
+            if (p->status() == player::Status::Resolving) p->pause();
+            else p->togglePause();
             return;
         }
         if (!shuffle && displayIndex < 0 && p->context().uri == contextUri() && p->status() == player::Status::Paused) {

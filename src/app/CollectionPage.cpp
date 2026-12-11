@@ -317,7 +317,8 @@ private:
 
     bool isPlayingThis() const {
         auto* p = ctx().player;
-        return p && p->isPlaying() && p->context().uri == contextUri();
+        // A song of this list still being looked up (Resolving) counts: it starts by itself.
+        return p && (p->isPlaying() || p->status() == player::Status::Resolving) && p->context().uri == contextUri();
     }
 
     void loadAlbum() {
@@ -493,20 +494,41 @@ private:
             return;
         }
         const auto tracks = localTracks();
-        if (tracks.size() != ownTracks().size() || (empty_ && !tracks.empty())) {
+        if ((empty_ != nullptr) != tracks.empty()) {
+            // The list became empty or got its first songs: built again (the empty state comes or goes). An open
+            // "Listede ara" stays open with its text, and the scroll position is kept.
             const float y = scroll_->scrollY();
+            const bool filtering = header_->filterBox_->visible();
+            const std::wstring filter = header_->filterBox_->text();
+            const bool typing = header_->filterBox_->focused();
             empty_ = nullptr;
             buildLocal();
+            if (filtering && header_ && table_) {
+                header_->filterBox_->setVisible(true);
+                header_->sort_->setVisible(false);
+                header_->filterBox_->setText(filter);
+                table_->setFilter(filter);
+                if (typing) header_->filterBox_->focus();
+                header_->requestLayout();
+            }
             scroll_->layout();
             scroll_->scrollTo(y, false);
         } else {
             header_->setMeta(localMeta());
-            // The same songs in a new order (Akıllı sırala, "Eski sıraya dön"): the rows follow.
+            // Songs added / removed, the same songs in a new order (Akıllı sırala, "Eski sıraya dön") or edited
+            // (Etiketleri düzenle: title, artists, album): the rows follow in place, so the filter, the sort and the
+            // scroll position stay.
             const auto own = ownTracks();
-            if (!std::equal(tracks.begin(), tracks.end(), own.begin(), own.end(),
-                            [](const Track& a, const Track& b) { return a.id == b.id; })) {
+            if (!std::equal(tracks.begin(), tracks.end(), own.begin(), own.end(), [](const Track& a, const Track& b) {
+                    return a.id == b.id && a.name == b.name && a.artistLine() == b.artistLine() &&
+                           a.album.name == b.album.name && a.album.images.size() == b.album.images.size() &&
+                           a.durationMs == b.durationMs;
+                })) {
                 table_->setTracks(tracks);
                 applyEnhance();
+                int64_t ms = 0;
+                for (const auto& t : tracks) ms += t.durationMs;
+                header_->setTotalMs(ms);
                 scroll_->contentChanged();
             }
         }
@@ -519,9 +541,9 @@ private:
             if (!t.recommended) ms += t.durationMs;
         header_->setTotalMs(ms);
         header_->setListEmpty(empty_ != nullptr);
-        if (autoplay_) {
+        if (autoplay_) {   // a "#play" request starts the list, never pauses it when it is already playing
             autoplay_ = false;
-            playFrom(-1, false);
+            if (!isPlayingThis()) playFrom(-1, false);
         }
         scroll_->contentChanged();
         contentReady();
@@ -532,7 +554,9 @@ private:
         if (!table_ || !header_) return;
         // The play button toggles what this list started; shuffle always starts it again, shuffled.
         if (!shuffle && displayIndex < 0 && isPlayingThis()) {
-            p->togglePause();
+            // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
+            if (p->status() == player::Status::Resolving) p->pause();
+            else p->togglePause();
             return;
         }
         if (!shuffle && displayIndex < 0 && p->context().uri == contextUri() && p->status() == player::Status::Paused) {
@@ -621,6 +645,7 @@ private:
         opts.showArt = kind_ != Kind::Album;
         opts.albumNumbering = kind_ == Kind::Album;
         table_ = c->add<TrackTable>(opts);
+        table_->setPlayContext(contextUri());
         table_->onPlay = [this](int i) { playFrom(i, false); };
         // The list's column header docks under the collapsed header's bar.
         attachHeader(header_, table_, table_);

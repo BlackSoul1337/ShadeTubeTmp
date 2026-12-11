@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <unordered_map>
 
 namespace st::app {
 
@@ -62,6 +63,12 @@ public:
     }
     std::function<void()> onCancel;
     std::function<void()> onRetry;
+    // A progress step of the same download: the row moves its bar in place (the page is not rebuilt for it).
+    void setProgress(float progress) {
+        if (progress == item_.progress) return;
+        item_.progress = progress;
+        invalidate();
+    }
     // Keyboard (Tab stop): the ring sits on the cancel / retry button; Enter / Space press it.
     bool activatable() const override { return true; }
     bool onActivate() override {
@@ -69,6 +76,14 @@ public:
         if (!action) return false;
         action();
         return true;
+    }
+    // Delete on a failed row dismisses it, as its close button does (Enter retries).
+    bool onKeyDown(const ui::KeyEvent& e) override {
+        if (e.vk == VK_DELETE && !e.ctrl && !e.alt && item_.state == DlState::Failed && onCancel) {
+            onCancel();
+            return true;
+        }
+        return false;
     }
     Rect focusRect() const override { return {rect().right() - 36, rect().cy() - 16, 32, 32}; }
     ui::FocusShape focusShape() const override { return ui::FocusShape::Circle; }
@@ -145,25 +160,68 @@ private:
 class DownloadsPage : public ScrollPage {
 public:
     DownloadsPage() {
-        ctx().downloads.subscribe(life_.ref(), [this] { scheduleRebuild(); });
-        sync::subscribe(life_.ref(), [this] { scheduleRebuild(); });
+        // The downloads notify on every percent of progress: the page is rebuilt only when what it lists changed,
+        // else the progress rows move in place (a rebuild would drop the table's selection, focus and a drag).
+        ctx().downloads.subscribe(life_.ref(), [this] { scheduleRefresh(false); });
+        sync::subscribe(life_.ref(), [this] { scheduleRefresh(true); });
         rebuild();
     }
 
 private:
-    void scheduleRebuild() {
-        // Coalesce bursts of notifications into one rebuild next tick.
+    void scheduleRefresh(bool force) {
+        // Coalesce bursts of notifications into one refresh next tick.
+        forceRebuild_ = forceRebuild_ || force;
         if (rebuildQueued_) return;
         rebuildQueued_ = true;
         Dispatcher::post([this, ref = life_.ref()] {
             if (ref.expired()) return;
             rebuildQueued_ = false;
-            rebuild();
+            const bool force = forceRebuild_;
+            forceRebuild_ = false;
+            if (force || stateKey() != shownKey_) rebuild(true);
+            else updateProgress();
         });
     }
 
-    void rebuild() {
+    // What the page shows apart from the progress of a download: the items and their states, the folders, the
+    // totals. Equal keys mean only progress moved.
+    std::string stateKey() const {
         auto& dm = ctx().downloads;
+        std::string k;
+        k.reserve(dm.items().size() * 24 + 64);
+        k += std::to_string(dm.totalBytes()) + '|' + std::to_string(dm.activeCount()) + '|';
+        for (const auto& i : dm.items()) {
+            k += i.track.id;
+            k += ':' + std::to_string(static_cast<int>(i.state)) + (i.synced ? "s" : "") + ':' + std::to_string(i.cutSegments) +
+                 ':' + std::to_string(i.cutMs) + ':' + i.error + ':' + i.track.name + ':' + i.track.artistLine() + ':' +
+                 i.track.album.name + ';';
+        }
+        k += '#';
+        for (const auto& col : dm.collections()) {
+            k += col.id + ':' + col.name + ':';
+            for (const auto& id : col.trackIds) k += id + ',';
+            k += ';';
+        }
+        return k;
+    }
+
+    void updateProgress() {
+        for (const auto& i : ctx().downloads.items()) {
+            if (i.state != DlState::Downloading) continue;
+            if (const auto it = rows_.find(i.track.id); it != rows_.end()) it->second->setProgress(i.progress);
+        }
+    }
+
+    // keep: a refresh of the same view (a download finished, a folder changed): the scroll position and the
+    // table's sort stay. Otherwise (a folder opened / left) the view starts at the top.
+    void rebuild(bool keep = false) {
+        auto& dm = ctx().downloads;
+        const float scrollY = keep ? scroll_->scrollY() : 0.f;
+        const auto sortKey = keep && table_ ? table_->sortKey() : TrackTable::SortKey::None;
+        const bool sortDesc = keep && table_ && table_->sortDescending();
+        shownKey_ = stateKey();
+        rows_.clear();
+        table_ = nullptr;
         auto* c = resetContent();   // sections 32 apart; a section's header and its content 16 (Column(16))
 
         // Stats.
@@ -214,6 +272,7 @@ private:
                 for (const auto* i : active) {
                     auto* row = rows->add<DownloadRow>(*i);
                     const std::string id = i->track.id;
+                    if (i->state == DlState::Downloading) rows_[id] = row;
                     // Cancelling a sync download takes the song out of its synced collection (else the next pass
                     // would queue it again).
                     if (i->synced) row->onCancel = [t = i->track] { sync::excludeTracks({t}); };
@@ -270,7 +329,10 @@ private:
             o.showAdded = false;
             o.markDownloaded = false;   // every song here is one
             auto* table = sec->add<TrackTable>(o);
+            table_ = table;
             table->setTracks(tracks);
+            if (sortKey != TrackTable::SortKey::None) table->setSort(sortKey, sortDesc);
+            table->setPlayContext("downloads");
             table->onPlay = [table](int i) {   // the index is into the rows as shown (sorted by a column too)
                 ctx().player->playContext(table->displayedTracks(), i, {"downloads", tr(L"İndirilenler")});
             };
@@ -280,6 +342,10 @@ private:
                        [] { ctx().router->navigate({RouteKind::Search}); }, "search");
         }
         contentReady();
+        if (keep && scrollY > 0) {
+            scroll_->layout();
+            scroll_->scrollTo(scrollY, false);
+        }
     }
 
     std::wstring collectionName() const {
@@ -330,6 +396,10 @@ private:
 
     std::string collectionFilter_;
     bool rebuildQueued_ = false;
+    bool forceRebuild_ = false;                                 // a queued refresh must rebuild (the sync changed)
+    std::string shownKey_;                                      // stateKey() of what is shown
+    std::unordered_map<std::string, DownloadRow*> rows_;        // the rows downloading now, by track id
+    TrackTable* table_ = nullptr;                               // the songs table, if shown
 };
 
 } // namespace

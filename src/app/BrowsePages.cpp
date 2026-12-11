@@ -344,6 +344,7 @@ private:
                 table->setTracks(std::move(tracks));
                 if (!blank(filter_)) table->setFilter(filter_);
                 // Natural order (newest first); a filtered table plays what it shows.
+                table->setPlayContext("history");
                 table->onPlay = [table](int i) { ctx().player->playContext(table->displayedTracks(), i, {"history", tr(L"Geçmiş")}); };
                 noMatch_ = noResultsState(body_, tr(L"Aramanla eşleşen sonuç yok."));
                 syncNoMatch();
@@ -634,7 +635,9 @@ private:
         auto* p = ctx().player;
         const std::string& context = (*cells_)[i].context;
         if (p && p->current() && !context.empty() && p->context().uri == context) {
-            p->togglePause();
+            // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
+            if (p->status() == player::Status::Resolving) p->pause();
+            else p->togglePause();
             return;
         }
         Route r = acts_[i].open;

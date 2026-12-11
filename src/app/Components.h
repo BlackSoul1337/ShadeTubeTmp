@@ -233,6 +233,13 @@ public:
     static SortKey sortFromValue(std::string_view value, bool& descending);
     bool hasPlays() const { return hasPlays_; }   // some row has a play count (SortKey::Plays means something)
     void setPlaylistId(std::string id) { playlistId_ = std::move(id); }
+    // The player context (PlayContext::uri) the page plays this table's rows under. With it the table can tell which
+    // of several rows of the same song plays (the history, a playlist with duplicates); without it only a queue the
+    // table itself started is told apart, and otherwise every row of the playing song is marked.
+    void setPlayContext(std::string uri) {
+        playContext_ = std::move(uri);
+        playingKnown_ = false;
+    }
     void setLoadingRows(int n) { loadingRows_ = n; requestLayout(); }   // skeleton rows at the end
 
     std::function<void(int displayIndex)> onPlay;   // index into displayedTracks()
@@ -395,6 +402,21 @@ private:
     float menuBpmLo_ = 0, menuBpmHi_ = 0;
     void showBpmRangeDialog();
     int rangeFrom_ = -1;             // where a Shift range starts (display index)
+    // The playing row, when the table can tell it from the other rows of the same song.
+    void playRow(int displayIndex);  // onPlay(displayIndex), remembering which rows the queue it starts came from
+    int playingRow() const;          // tracks_ index of the row that plays, -1 = can't tell (the song's id decides)
+    int findPlayingRow(int item) const;   // playingRow() for the player's items()[item], not cached
+    bool isPlayingRow(int ti) const; // the row is the playing one (by playingRow(), else by the song's id)
+    std::string playContext_;        // setPlayContext()
+    std::vector<int> playedRows_;    // the queue started from a row: player items() index -> tracks_ index
+    uint64_t playedGen_ = 0;         // that queue's Player::queueGeneration() (0 = none)
+    int paintPlaying_ = -1;          // playingRow() for the paint under way
+    // playingRow() is asked on every paint: kept until the rows or the player's queue / slot change.
+    mutable bool playingKnown_ = false;
+    mutable int playingCached_ = -1;
+    mutable uint64_t playingGenAt_ = 0;
+    mutable int playingItemAt_ = -1;
+    mutable size_t playingItemsAt_ = 0;
     mutable std::string userColsSrc_;   // Settings::trackColumns as last parsed
     mutable uint32_t userCols_ = 0;
     mutable bool userColsRead_ = false;

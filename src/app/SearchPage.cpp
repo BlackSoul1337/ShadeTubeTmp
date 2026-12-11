@@ -209,6 +209,26 @@ ResultEntry trackEntry(const SearchResults& r, size_t i) {
 
 const std::vector<ResultKind>& resultKinds();
 
+// The tab shown is kept in the history entry (Back returns to it): the query, then this separator and the kind's id
+// ("artist", "album"... or "books"); "Tümü" adds nothing, "Sözler" is the "lyrics:" prefix. A control character no
+// typed query holds.
+constexpr char kTabSep = '\x1f';
+
+std::string tabRouteName(int kind) {
+    if (kind == kBooksTab) return "books";
+    if (kind < 0) return {};
+    return resultKinds()[static_cast<size_t>(kind)].id;
+}
+
+// The kind a route's tab name stands for; nothing for an unknown name.
+std::optional<int> tabFromRouteName(const std::string& name) {
+    if (name == "books") return kBooksTab;
+    const auto& kinds = resultKinds();
+    for (size_t k = 0; k < kinds.size(); ++k)
+        if (kinds[k].id == name) return static_cast<int>(k);
+    return std::nullopt;
+}
+
 // =====================================================================================================================
 // The top result: a raised card tinted with its artwork's color, the artwork, the name, what it is, and the accent play
 // button that rises in on hover / focus. Enter opens it (a song plays), Shift+Enter plays it.
@@ -824,6 +844,7 @@ private:
     bool lyricsMode_ = false;          // opened as "Sözden şarkı bul" (route "lyrics:<query>"): its tab first
     bool preferLyrics_ = false;        // the next results open on the "Sözler" tab
     bool lyricsShown_ = false;         // the results shown are the "Sözler" tab
+    std::optional<int> routeTab_;      // the tab the route named (Back to a tab): the first results open on it
     bool booksShown_ = false;          // the results shown are the "Sesli kitaplar" tab
     std::wstring lyricsFor_;           // the query whose lyrics search is in flight
     std::wstring lyricsFailed_;        // the query whose lyrics search failed (shown with "Tekrar dene")
@@ -866,6 +887,11 @@ const ResultKind* kindById(const std::string& id) {
 }
 
 SearchPage::SearchPage(std::string initial) {
+    // The tab of the results, kept in the history entry (kTabSep).
+    if (const auto sep = initial.rfind(kTabSep); sep != std::string::npos) {
+        routeTab_ = tabFromRouteName(initial.substr(sep + 1));
+        initial.resize(sep);
+    }
     // "Sözden şarkı bul" (the command palette): the same page, opening on the "Sözler" tab.
     if (initial.rfind(lyricsearch::kRoutePrefix, 0) == 0) {
         initial.erase(0, std::string_view(lyricsearch::kRoutePrefix).size());
@@ -1326,8 +1352,11 @@ void SearchPage::showResults(int tab, bool scrollTop) {
         if (catalogHits) visible.push_back(kLyricsTab);
         else visible = {kLyricsTab};
     }
-    // The tab shown so far, if this query has it too.
-    const int keepKind = tab > 0 && tab < static_cast<int>(tabKinds_.size()) ? tabKinds_[static_cast<size_t>(tab)] : -1;
+    // The tab shown so far (or the one the route named), if this query has it too.
+    const int keepKind = routeTab_ ? *routeTab_
+                         : tab > 0 && tab < static_cast<int>(tabKinds_.size()) ? tabKinds_[static_cast<size_t>(tab)]
+                                                                                : -1;
+    routeTab_.reset();
     int chip = 0;
     for (size_t i = 0; i < visible.size(); ++i)
         if (visible[i] == keepKind) chip = static_cast<int>(i);
@@ -1365,8 +1394,12 @@ void SearchPage::showResults(int tab, bool scrollTop) {
     contentReady();
     // Back returns to these results (only while this page is the one shown: a late answer to a page being left
     // must not rename the next page's history entry).
-    if (auto* router = ctx().router; router && router->currentPage && router->currentPage() == this)
-        router->retarget({RouteKind::Search, (lyricsShown ? std::string(lyricsearch::kRoutePrefix) : std::string()) + toUtf8(query_)});
+    if (auto* router = ctx().router; router && router->currentPage && router->currentPage() == this) {
+        std::string id = (lyricsShown ? std::string(lyricsearch::kRoutePrefix) : std::string()) + toUtf8(query_);
+        if (const std::string tabName = lyricsShown ? std::string() : tabRouteName(visible[static_cast<size_t>(chip)]); !tabName.empty())
+            id += kTabSep + tabName;
+        router->retarget({RouteKind::Search, id});
+    }
 }
 
 // "Sözler": the lyrics search of this query (cached for the run), placeholders while it runs; the tab is rebuilt when

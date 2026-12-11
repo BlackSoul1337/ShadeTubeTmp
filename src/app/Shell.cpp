@@ -754,7 +754,7 @@ void Sidebar::syncActive() {
     const auto* p = ctx().player;
     for (auto& [b, route] : items_) {
         const bool rule = route.kind == RouteKind::SmartList;   // a rule list: its mark, or the bars while it plays
-        const bool playing = p && p->isPlaying() &&
+        const bool playing = p && (p->isPlaying() || p->status() == player::Status::Resolving) &&
                              ((route.kind == RouteKind::Playlist && p->context().uri == "playlist:" + route.id) ||
                               (route.kind == RouteKind::Liked && p->context().uri == "liked") ||
                               (rule && p->context().uri == "smart:" + route.id));

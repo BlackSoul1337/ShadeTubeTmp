@@ -602,6 +602,9 @@ TrackTable::~TrackTable() {
 
 void TrackTable::setTracks(std::vector<catalog::Track> tracks) {
     tracks_ = std::move(tracks);
+    playedGen_ = 0;   // the rows the queue came from may have moved: setPlayContext() tells them apart from here
+    playedRows_.clear();
+    playingKnown_ = false;
     selected_.clear();
     anchor_ = rangeFrom_ = -1;
     nearEndSignaled_ = false;
@@ -845,11 +848,87 @@ void TrackTable::rebuildView() {
         if (sortDesc_ && key != SortKey::Bpm && key != SortKey::Key) std::reverse(view_.begin(), view_.end());
     }
     texts_.clear();
+    playingKnown_ = false;   // the rows moved: the playing one is looked up again
     hover_ = -1;
     hoverHit_ = Hit::None;
     hoverFade_.clear();
     requestLayout();
     invalidate();
+}
+
+// ---- The playing row -----------------------------------------------------------------------------------------------
+// A song can stand in several rows (the history, a playlist holding it twice). The row that plays is the one the
+// player's current item came from: known for a queue this table started (playRow), else for a queue of the page's
+// context (setPlayContext) by counting: the n-th copy of the song in the queue is its n-th row. Pages pass the rows as
+// shown (displayedTracks) and the player drops the ones it can't play, so both walk the rows the same way.
+
+namespace {
+bool queueable(const catalog::Track& t) { return t.playable && !t.name.empty(); }
+} // namespace
+
+void TrackTable::playRow(int displayIndex) {
+    if (!onPlay) return;
+    playedRows_.clear();
+    playedGen_ = 0;
+    if (const auto* p = ctx().player) {
+        for (int ti : view_)
+            if (queueable(tracks_[ti])) playedRows_.push_back(ti);
+        playedGen_ = p->queueGeneration() + 1;   // the queue playContext() is about to start
+    }
+    playingKnown_ = false;
+    onPlay(displayIndex);   // may rebuild the page (this table goes): nothing after it
+}
+
+int TrackTable::playingRow() const {
+    const auto* p = ctx().player;
+    const auto* cur = p ? p->current() : nullptr;
+    if (!cur || cur->id.empty()) return -1;
+    const auto& items = p->items();
+    const auto& order = p->order();
+    const int pos = p->currentOrderIndex();
+    if (pos < 0 || pos >= static_cast<int>(order.size())) return -1;
+    const int ci = order[static_cast<size_t>(pos)];
+    if (ci < 0 || ci >= static_cast<int>(items.size()) || items[static_cast<size_t>(ci)].queued) return -1;
+    if (playingKnown_ && playingGenAt_ == p->queueGeneration() && playingItemAt_ == ci && playingItemsAt_ == items.size())
+        return playingCached_;
+    playingKnown_ = true;
+    playingGenAt_ = p->queueGeneration();
+    playingItemAt_ = ci;
+    playingItemsAt_ = items.size();
+    playingCached_ = findPlayingRow(ci);
+    return playingCached_;
+}
+
+int TrackTable::findPlayingRow(int ci) const {
+    const auto* p = ctx().player;
+    const auto& items = p->items();
+    const std::string& id = items[static_cast<size_t>(ci)].id;
+    // A queue this table started: the row it came from, if it still holds that song.
+    if (playedGen_ != 0 && playedGen_ == p->queueGeneration()) {
+        if (ci < static_cast<int>(playedRows_.size())) {
+            const int ti = playedRows_[static_cast<size_t>(ci)];
+            if (ti >= 0 && ti < static_cast<int>(tracks_.size()) && tracks_[static_cast<size_t>(ti)].id == id) return ti;
+        }
+        return -1;
+    }
+    // A queue of this page's context: the same copy of the song among the rows.
+    if (playContext_.empty() || p->context().uri != playContext_) return -1;
+    int copy = 0;
+    for (int k = 0; k < ci; ++k)
+        if (!items[static_cast<size_t>(k)].queued && items[static_cast<size_t>(k)].id == id) ++copy;
+    for (int ti : view_) {
+        const auto& t = tracks_[static_cast<size_t>(ti)];
+        if (t.id != id || !queueable(t)) continue;
+        if (copy-- == 0) return ti;
+    }
+    return -1;
+}
+
+bool TrackTable::isPlayingRow(int ti) const {
+    const auto* cur = ctx().player ? ctx().player->current() : nullptr;
+    if (!cur || ti < 0 || ti >= static_cast<int>(tracks_.size()) || tracks_[static_cast<size_t>(ti)].id.empty()) return false;
+    const int playing = playingRow();
+    return playing >= 0 ? ti == playing : cur->id == tracks_[static_cast<size_t>(ti)].id;
 }
 
 std::vector<catalog::Track> TrackTable::displayedTracks() const {
@@ -1235,7 +1314,7 @@ void TrackTable::paintRow(Canvas& c, int i, const Rect& r, const Layout& cl) {
     const auto& t = tracks_[ti];
     const bool selected = selected_.contains(ti);
     const auto* cur = ctx().player ? ctx().player->current() : nullptr;
-    const bool isCurrent = cur && !t.id.empty() && cur->id == t.id;
+    const bool isCurrent = cur && !t.id.empty() && (paintPlaying_ >= 0 ? ti == paintPlaying_ : cur->id == t.id);
     const bool playing = isCurrent && ctx().player->isPlaying();
     const bool hot = i == hover_;
     const float hv = hoverFade_.of(i);   // the hover look fades in / out (ui::HoverFade)
@@ -1380,6 +1459,7 @@ void TrackTable::paint(Canvas& c) {
         curId_ = cur->id;
         curLiked_ = liked;
     }
+    paintPlaying_ = playingRow();
     const Layout cl = columns();
     // Only rows intersecting the visible clip are painted (virtualization).
     const Rect vis = c.clip();
@@ -1577,16 +1657,21 @@ bool TrackTable::onMouseDown(const ui::MouseEvent& e) {
         break;
     default: break;
     }
+    // The playing row pauses / resumes; another row of the same song plays that row.
+    auto togglePlaying = [] {
+        auto* p = ctx().player;
+        // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
+        if (p->status() == player::Status::Resolving) p->pause();
+        else p->togglePause();
+    };
     if (features::touch && !e.ctrl && !e.shift) {   // touch: no selection, a tap plays (a mouse keeps click-to-select)
-        const auto* cur = ctx().player->current();
-        if (cur && cur->id == t.id) ctx().player->togglePause();
-        else if (onPlay && t.playable) onPlay(i);
+        if (isPlayingRow(ti)) togglePlaying();
+        else if (onPlay && t.playable) playRow(i);
         return true;
     }
     if (e.clicks == 2 || hit == Hit::Number) {
-        const auto* cur = ctx().player->current();
-        if (hit == Hit::Number && cur && cur->id == t.id) ctx().player->togglePause();
-        else if (onPlay && t.playable) onPlay(i);
+        if (hit == Hit::Number && isPlayingRow(ti)) togglePlaying();
+        else if (onPlay && t.playable) playRow(i);
         return true;
     }
     collapseOnUp_ = -1;
@@ -1810,7 +1895,7 @@ bool TrackTable::onKeyDown(const ui::KeyEvent& e) {
         return true;
     case VK_RETURN: {
         const int i = std::max(cur, 0);
-        if (onPlay && tracks_[view_[i]].playable) onPlay(i);
+        if (onPlay && tracks_[view_[i]].playable) playRow(i);
         return true;
     }
     case VK_APPS:

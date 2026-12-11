@@ -471,6 +471,7 @@ public:
             o.showHeader = false;
             table_ = clip_->add<TrackTable>(o);
             table_->setTracks(slice(collapsedRows()));
+            table_->setPlayContext(uri_);
             table_->onPlay = [this](int i) {
                 auto* p = ctx().player;
                 if (p) p->playContext(top_, i, {uri_, name_});
@@ -1114,11 +1115,16 @@ private:
         attachHeader(hero, nullptr);
         hero->isPlaying = [ctxUri] {
             auto* p = ctx().player;
-            return p && p->isPlaying() && p->context().uri == ctxUri;
+            // A top track still being looked up (Resolving) counts: it starts by itself.
+            return p && (p->isPlaying() || p->status() == player::Status::Resolving) && p->context().uri == ctxUri;
         };
         hero->play_->onClick = [top, ctxUri, ctxName] {
             auto* p = ctx().player;
-            if (p && p->context().uri == ctxUri) return p->togglePause();
+            if (p && p->context().uri == ctxUri) {
+                // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
+                if (p->status() == player::Status::Resolving) return p->pause();
+                return p->togglePause();
+            }
             playArtist(top, ctxUri, ctxName, false);
         };
         hero->shuffle_->onClick = [top, ctxUri, ctxName] { playArtist(top, ctxUri, ctxName, true); };
@@ -1195,9 +1201,14 @@ private:
             c->setSpacingBefore(card, 16);
         }
         contentReady();
-        if (autoplay_) {
+        if (autoplay_) {   // a "#play" request starts the artist, never pauses or restarts what already plays it
             autoplay_ = false;
-            playArtist(top, ctxUri, ctxName, false);
+            auto* p = ctx().player;
+            const bool mine = p && p->context().uri == ctxUri;
+            const player::Status st = p ? p->status() : player::Status::Idle;
+            if (mine && st == player::Status::Paused) p->play();
+            else if (!mine || (st != player::Status::Playing && st != player::Status::Buffering && st != player::Status::Resolving))
+                playArtist(top, ctxUri, ctxName, false);
         }
     }
 

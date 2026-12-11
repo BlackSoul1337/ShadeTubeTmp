@@ -72,7 +72,8 @@ private:
         Route route;
         float scroll = 0;
     };
-    void show(float scroll);
+    // Builds the page for `build` (the stored route, or the requested one with its "#play") and shows it.
+    void show(Route build, float scroll);
     Factory factory_;
     std::vector<Entry> history_{{Route{}, 0}};
     int index_ = 0;
