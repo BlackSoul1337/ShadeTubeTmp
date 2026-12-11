@@ -42,7 +42,10 @@ uint64_t idOf(const json& o, const char* key) {
 
 bool QueueState::normalize() {
     const int n = static_cast<int>(items.size());
-    bool ok = static_cast<int>(order.size()) == n;
+    // The play order may hold fewer slots than there are items: songs removed from the queue (or cut by "Sırayı
+    // temizle") stay among the items but leave the order, and must not come back when the queue is switched to again.
+    // Only an empty order or a bad one (a repeated or unknown index) starts over from the items.
+    bool ok = !order.empty() && static_cast<int>(order.size()) <= n;
     if (ok) {
         std::vector<char> seen(static_cast<size_t>(n), 0);
         for (int v : order) {
@@ -58,7 +61,8 @@ bool QueueState::normalize() {
         std::iota(order.begin(), order.end(), 0);
     }
     // Nameless items can't play (Player::playContext drops them too): out, keeping the slot on the same song.
-    const int curItem = pos >= 0 && pos < n ? order[static_cast<size_t>(pos)] : -1;
+    const int slots = static_cast<int>(order.size());
+    const int curItem = pos >= 0 && pos < slots ? order[static_cast<size_t>(pos)] : -1;
     if (std::any_of(items.begin(), items.end(), [](const Track& t) { return t.name.empty(); })) {
         std::vector<int> newIndex(static_cast<size_t>(n), -1);
         std::vector<Track> kept;
@@ -69,7 +73,7 @@ bool QueueState::normalize() {
             }
         std::vector<int> newOrder;
         int newPos = -1;
-        for (int slot = 0; slot < n; ++slot) {
+        for (int slot = 0; slot < slots; ++slot) {
             const int item = order[static_cast<size_t>(slot)];
             if (newIndex[static_cast<size_t>(item)] < 0) continue;
             if (item == curItem || (newPos < 0 && slot >= pos)) newPos = static_cast<int>(newOrder.size());
@@ -79,7 +83,8 @@ bool QueueState::normalize() {
         order = std::move(newOrder);
         pos = newPos;
     }
-    if (items.empty()) {
+    if (items.empty() || order.empty()) {   // nothing left in the play order: an empty queue
+        items.clear();
         order.clear();
         pos = -1;
         positionMs = 0;

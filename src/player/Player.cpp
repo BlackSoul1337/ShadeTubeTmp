@@ -40,6 +40,12 @@ uint64_t tickMs() {
 }
 constexpr int64_t kPrefetchWindowMs = 25'000;
 constexpr int64_t kAutoMixPrefetchWindowMs = 75'000;   // the next song is analysed for an AutoMix: earlier
+
+// Shuffles a run of play-order slots.
+void shuffleSlots(std::vector<int>::iterator first, std::vector<int>::iterator last) {
+    std::mt19937 rng(std::random_device{}());
+    std::shuffle(first, last, rng);
+}
 } // namespace
 
 audio::EngineEvents Player::makeEvents() {
@@ -138,8 +144,7 @@ void Player::rebuildOrder(int keepItemIndex) {
     order_.resize(n);
     for (int i = 0; i < n; ++i) order_[i] = i;
     if (shuffle_ && n > 1) {
-        std::mt19937 rng(std::random_device{}());
-        std::shuffle(order_.begin(), order_.end(), rng);
+        shuffleSlots(order_.begin(), order_.end());
         // The kept (current) item goes first so "next" walks the shuffled remainder.
         if (keepItemIndex >= 0) {
             auto it = std::find(order_.begin(), order_.end(), keepItemIndex);
@@ -149,6 +154,33 @@ void Player::rebuildOrder(int keepItemIndex) {
     } else {
         pos_ = keepItemIndex;
     }
+}
+
+// Shuffle turned on or off (setShuffle). What already played, up to the current slot, stays as it is, so Previous still
+// walks back through it and the playing song keeps its place. The songs the user queued (Sonra çal / Sıraya ekle) stay
+// next, in their order. The rest of what hasn't played yet is shuffled, or put back in the context's order: the item
+// order, where the context's songs come first and songs added later follow in the order they came. Only the slots of the
+// play order take part, so songs removed from the queue or cut by "Sırayı temizle" don't come back.
+void Player::arrangeUpcoming() {
+    const int from = std::clamp(pos_ + 1, 0, static_cast<int>(order_.size()));
+    std::vector<int> queued, rest;
+    for (auto it = order_.begin() + from; it != order_.end(); ++it) (items_[*it].queued ? queued : rest).push_back(*it);
+    if (shuffle_) shuffleSlots(rest.begin(), rest.end());
+    else std::sort(rest.begin(), rest.end());
+    order_.resize(static_cast<size_t>(from));
+    order_.insert(order_.end(), queued.begin(), queued.end());
+    order_.insert(order_.end(), rest.begin(), rest.end());
+}
+
+// The queue had run out (stopAtEnd) and songs were just added after its last slot: playback goes on with the first of
+// them the player may pick, as if the queue had never ended. False when it hadn't ended or nothing new may play.
+bool Player::resumeAfterEnd() {
+    if (!endedAtEnd_ || status_ != Status::Idle) return false;
+    const int next = playableFrom(pos_ + 1, 1);
+    if (next < 0) return false;
+    pos_ = next;
+    loadCurrent(0, true);
+    return true;
 }
 
 void Player::playContext(std::vector<Track> tracks, int startIndex, PlayContext context) {
@@ -232,13 +264,7 @@ int Player::extend(const std::vector<Track>& tracks) {
     // With Repeat All the song prepared after the last one is the queue's first: the new songs come before it.
     if (prepared_ && prepared_->orderIndex != upcomingSlot()) dropPrepared();
     // The queue had already run out: go on with the first new track.
-    if (endedAtEnd_ && status_ == Status::Idle) {
-        if (const int next = playableFrom(pos_ + 1, 1); next >= 0) {
-            pos_ = next;
-            loadCurrent(0, true);
-            return added;
-        }
-    }
+    if (resumeAfterEnd()) return added;
     notify();
     return added;
 }
@@ -390,6 +416,8 @@ void Player::playNext(const Track& track) {
     items_.back().queued = true;   // the user's own pick: the queue panel's "Sırada"
     order_.insert(order_.begin() + pos_ + 1, static_cast<int>(items_.size()) - 1);
     dropPrepared();
+    // The queue had already run out: the song plays now (as extend()).
+    if (resumeAfterEnd()) return;
     notify();
 }
 
@@ -416,6 +444,8 @@ void Player::enqueue(const std::vector<Track>& tracks) {
     // A slot at or after `at` moved; and with Repeat All the prepared song can be the queue's first one, which the new
     // songs now come before.
     if (prepared_ && (prepared_->orderIndex >= at || prepared_->orderIndex != upcomingSlot())) dropPrepared();
+    // The queue had already run out: the first new song plays now (as extend()).
+    if (resumeAfterEnd()) return;
     notify();
 }
 
@@ -442,13 +472,7 @@ int Player::insertAt(int orderIndex, const std::vector<Track>& tracks) {
     // songs now come before.
     if (prepared_ && (prepared_->orderIndex >= at || prepared_->orderIndex != upcomingSlot())) dropPrepared();
     // The queue had already run out: go on with the first new track (as extend()).
-    if (endedAtEnd_ && status_ == Status::Idle) {
-        if (const int next = playableFrom(pos_ + 1, 1); next >= 0) {
-            pos_ = next;
-            loadCurrent(0, true);
-            return added;
-        }
-    }
+    if (resumeAfterEnd()) return added;
     notify();
     return added;
 }
@@ -539,8 +563,7 @@ void Player::setShuffle(bool on) {
     Settings::get().shuffle = on;
     Settings::get().markDirty();
     if (!items_.empty()) {
-        const int cur = pos_ >= 0 ? order_[pos_] : -1;
-        rebuildOrder(cur);
+        arrangeUpcoming();
         dropPrepared();
     }
     notify();
@@ -620,17 +643,24 @@ void Player::refreshSpeech() {
 
 void Player::togglePause() {
     if (filtered(Command::TogglePause)) return;
-    if (status_ == Status::Playing || status_ == Status::Buffering) pause();
+    // A song being looked up to play counts as playing: pausing it lets the lookup finish and opens it paused, where
+    // play() would look it up again and start it.
+    if (status_ == Status::Playing || status_ == Status::Buffering || (status_ == Status::Resolving && resolveAutoplay_))
+        pause();
     else play();
 }
 
 void Player::play() {
     if (!current() || filtered(Command::Play)) return;
-    // Paused while it was still being looked up: the lookup goes on and now starts it.
-    if (status_ == Status::Paused && resolveTag_ != 0 && resolveTag_ == currentTag_ && outTag() != currentTag_) {
-        resolveAutoplay_ = true;
+    // Paused while it was still being looked up, or being looked up to open paused: the lookup goes on and now starts
+    // it. A lookup that already means to play needs nothing (a new one would only start over).
+    if ((status_ == Status::Paused || status_ == Status::Resolving) && resolveTag_ != 0 && resolveTag_ == currentTag_ &&
+        outTag() != currentTag_) {
+        if (!resolveAutoplay_) {
+            resolveAutoplay_ = true;
+            loadStartedAt_ = tickMs();
+        }
         status_ = Status::Resolving;
-        loadStartedAt_ = tickMs();
         notify();
         return;
     }
@@ -712,8 +742,10 @@ void Player::advance(bool userInitiated) {
             return;
         }
         if (shuffle_) {
+            // A new round of the songs in the queue now, not of every item it ever held: songs removed from the queue
+            // and hidden recommendations stay out.
             const int finished = pos_ >= 0 && pos_ < static_cast<int>(order_.size()) ? order_[pos_] : -1;
-            rebuildOrder(-1);
+            shuffleSlots(order_.begin(), order_.end());
             // A new shuffle may put the song that just ended first: it goes last instead (no repeat in a row).
             if (const int first = playableFrom(0, 1); first >= 0 && order_.size() > 1 && order_[first] == finished)
                 std::swap(order_[first], order_.back());
@@ -736,6 +768,8 @@ void Player::stopAtEnd() {
 
 void Player::scheduleErrorAdvance() {
     errorTag_ = currentTag_;
+    // A lookup that failed while the user had it paused (or it was loading paused) goes on to the next item paused too.
+    errorAutoplay_ = resolveTag_ != 0 && resolveTag_ == currentTag_ ? resolveAutoplay_ : true;
 #ifdef _WIN32
     SetTimer(nullptr, 0, 1500, [](HWND, UINT, UINT_PTR id, DWORD) {
         KillTimer(nullptr, id);
@@ -775,7 +809,7 @@ void Player::advanceAfterError() {
         return;
     }
     pos_ = next;
-    loadCurrent(0, true);
+    loadCurrent(0, errorAutoplay_);
 }
 
 void Player::useMatch(const youtube::Match& match) {
@@ -1039,7 +1073,8 @@ void Player::startResolve(int orderIndex, int64_t startMs, bool autoplay, bool b
         loadVia_ = "feed";
         auto open = [this, tag, startMs, autoplay, track, durationMs = track.durationMs, speed = speedFor(track),
                      speech = speechOf(track)](const DirectStream& d) {
-            status_ = Status::Buffering;
+            // Paused while it resolved: outOpen() opens it paused, so it shows paused, not loading to play.
+            status_ = resolveTag_ == tag && !resolveAutoplay_ ? Status::Paused : Status::Buffering;
             audio::StreamSource s;
             s.url = d.url;
             s.mimeType = d.mimeType;
@@ -1113,7 +1148,8 @@ void Player::startResolve(int orderIndex, int64_t startMs, bool autoplay, bool b
                 loadVia_ = "song cache";
                 ST_LOG_INFO("player", "\"{}\" plays from the song cache ({}, {} KB)", track.name, r->cacheKey, r->r.stream.contentLength >> 10);
             }
-            status_ = Status::Buffering;
+            // Paused while it resolved: outOpen() opens it paused, so it shows paused, not loading to play.
+            status_ = resolveTag_ == tag && !resolveAutoplay_ ? Status::Paused : Status::Buffering;
             audio::StreamSource s = sourceFor(*r, tag, track.durationMs, true);
             s.speed = speedFor(track);
             s.transition = transitionFor(track);

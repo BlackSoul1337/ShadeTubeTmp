@@ -7,6 +7,8 @@
 //   2. A real player::Player on generated WAVs (volume 0, like playback_test): recommendations inserted into the queue
 //      keep their flag, dropRecommendations() takes only the upcoming ones out for good (a reshuffle doesn't bring them
 //      back, the playing one stays), clearRecommended() turns one into an ordinary item, and the session keeps the flag.
+//      Smart shuffle from Off keeps what played; leaving it (drop, then shuffle off) keeps what played, a recommendation
+//      that played included, brings back neither a hidden one nor a dropped one and puts the rest in the list's order.
 //   smartshuffle_test
 // Runs in a temporary profile (SHADETUBE_DATA_DIR) and needs an audio output device for part 2 (Linux: the null
 // backend of tools/run-linux-tests.sh does).
@@ -324,6 +326,38 @@ void testPlayer(const fs::path& tmp) {
             for (const auto& t : restored.items()) q += t.queued ? 1 : 0;
             CHECK(q == 5);
         }
+
+        // Smart shuffle from Off, and back (SmartShuffle::setMode: shuffle on; on leaving, dropRecommendations() and
+        // shuffle off).
+        p.setShuffle(false);
+        p.playContext(own, 0, {"playlist:local:test", L"Test"});
+        p.next();
+        p.setShuffle(true);
+        CHECK(p.currentOrderIndex() == 1 && p.current() && p.current()->id == "own1");
+        CHECK(p.items()[p.order()[0]].id == "own0");   // Previous still goes back to it
+        CHECK(p.insertAt(p.currentOrderIndex() + 2, {T("recA", "Rec A", "Y", true)}) == 1);
+        CHECK(p.insertAt(p.currentOrderIndex() + 4, {T("recB", "Rec B", "Y", true)}) == 1);
+        CHECK(p.insertAt(p.currentOrderIndex() + 6, {T("recC", "Rec C", "Y", true)}) == 1);
+        p.next();
+        p.next();
+        CHECK(p.current() && p.current()->id == "recA");
+        std::vector<std::string> history;
+        for (int i = 0; i <= p.currentOrderIndex(); ++i) history.push_back(p.items()[p.order()[i]].id);
+        for (int i = 0; i < static_cast<int>(p.order().size()); ++i)   // "recB" hidden from the queue panel
+            if (p.items()[p.order()[i]].id == "recB") {
+                p.removeAt(i);
+                break;
+            }
+        CHECK(p.dropRecommendations() == 1);   // recC
+        p.setShuffle(false);
+        std::vector<std::string> now;
+        for (int i = 0; i <= p.currentOrderIndex(); ++i) now.push_back(p.items()[p.order()[i]].id);
+        CHECK(now == history && p.current() && p.current()->id == "recA");
+        std::vector<std::string> expected;
+        for (const auto& t : own)
+            if (std::find(history.begin(), history.end(), t.id) == history.end()) expected.push_back(t.id);
+        CHECK(upcomingIds(p) == expected);   // the list's order, no recommendation back
+        CHECK(upcomingIds(p).size() + history.size() == own.size() + 1);   // + recA, which played
         pumpUntil([] { return false; }, 200);
     }
     st::Dispatcher::shutdown();

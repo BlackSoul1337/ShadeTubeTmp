@@ -20,10 +20,19 @@
 //      playback; an audio device outage (audio/WasapiOutput's simulated one) shows one toast and waits on the same
 //      item at the same position (Buffering, also for an item started meanwhile, never "playing" at 0:00), no skip,
 //      and plays on once the device is back.
+//   6. The play order (the same kind of Player): shuffle on keeps what already played (Previous walks back through it)
+//      and the queued songs next, shuffling only the rest; shuffle off puts the queued songs next and the rest back in
+//      the context's order; neither brings back a removed song. A Repeat All round under shuffle is made of the songs
+//      in the queue now and doesn't start with the one that just ended. Sonra çal / Sıraya ekle after the queue ran out
+//      play the added song. A pause pressed while a song is still being looked up (a podcast episode resolving on a
+//      worker, served by an in-process HTTP server) opens it paused without a second lookup, Play goes on with the same
+//      lookup, and a lookup that fails while paused moves on to the next item paused.
 //   playback_test [<audio dir>]
 // Runs in a temporary profile (SHADETUBE_DATA_DIR) and needs an audio output device for parts 4 and 5.
 // Linux: the same, decoding with FFmpeg, the output on miniaudio (the null backend will do; its simulated outage), and
 // a write lease (F_SETLEASE) holding the file in part 5 where Windows takes an oplock.
+#include "../TestSocket.h"   // before <windows.h> (winsock2)
+
 #include "app/Blacklist.h"
 #include "audio/Decoder.h"
 #include "audio/ProgressiveBuffer.h"
@@ -33,6 +42,7 @@
 #include "audio/MiniaudioOutput.h"
 #endif
 #include "core/Dispatcher.h"
+#include "core/ThreadPool.h"
 #include "player/Player.h"
 #include "youtube/MatchService.h"
 
@@ -53,14 +63,20 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -746,6 +762,293 @@ void testPlayer(const fs::path& tmp) {
     st::Dispatcher::shutdown();
 }
 
+
+// ---- 6: the play order, the end of the queue, a pause while a song resolves -----------------------------------------
+
+// Serves one body over HTTP with ranged requests (the playback buffer asks for the head, the tail and the rest).
+class HttpServer {
+public:
+    explicit HttpServer(std::string body) : body_(std::move(body)) {
+        WSADATA d{};
+        WSAStartup(MAKEWORD(2, 2), &d);
+        listen_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(listen_, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        listen(listen_, 16);
+        socklen_type len = sizeof a;
+        getsockname(listen_, reinterpret_cast<sockaddr*>(&a), &len);
+        port_ = ntohs(a.sin_port);
+        acceptor_ = std::thread([this] { acceptLoop(); });
+    }
+    ~HttpServer() {
+        stop_ = true;
+        closesocket(listen_);
+        acceptor_.join();
+        {
+            std::lock_guard lock(mutex_);
+            for (SOCKET s : open_) shutdown(s, SD_BOTH);
+        }
+        for (auto& t : connections_) t.join();
+        for (SOCKET s : open_) closesocket(s);
+    }
+    std::string url() const { return "http://127.0.0.1:" + std::to_string(port_) + "/episode"; }
+
+private:
+    void acceptLoop() {
+        for (;;) {
+            const SOCKET c = accept(listen_, nullptr, nullptr);
+            if (c == INVALID_SOCKET) return;
+            std::lock_guard lock(mutex_);
+            open_.push_back(c);
+            connections_.emplace_back([this, c] { serve(c); });
+        }
+    }
+    bool sendAll(SOCKET c, const char* p, size_t n) {
+        while (n > 0) {
+            const int sent = send(c, p, static_cast<int>(std::min<size_t>(n, 16 * 1024)), 0);
+            if (sent <= 0 || stop_) return false;
+            p += sent;
+            n -= static_cast<size_t>(sent);
+        }
+        return true;
+    }
+    void serve(SOCKET c) {
+        std::string buf;
+        char tmp[4096];
+        while (!stop_) {
+            size_t end;
+            while ((end = buf.find("\r\n\r\n")) == std::string::npos) {
+                const int n = recv(c, tmp, sizeof tmp, 0);
+                if (n <= 0) return;
+                buf.append(tmp, static_cast<size_t>(n));
+            }
+            const std::string head = buf.substr(0, end);
+            buf.erase(0, end + 4);
+            const int64_t total = static_cast<int64_t>(body_.size());
+            int64_t first = 0, last = total - 1;
+            const auto r = head.find("Range: bytes=");
+            const bool ranged = r != std::string::npos;
+            if (ranged) {
+                first = std::stoll(head.substr(r + 13));
+                const auto dash = head.find('-', r + 13);
+                if (dash != std::string::npos && dash + 1 < head.size() && isdigit(static_cast<unsigned char>(head[dash + 1])))
+                    last = std::min<int64_t>(total - 1, std::stoll(head.substr(dash + 1)));
+            }
+            std::string resp = ranged ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + std::to_string(first) + "-" +
+                                            std::to_string(last) + "/" + std::to_string(total) + "\r\n"
+                                      : std::string("HTTP/1.1 200 OK\r\n");
+            resp += "Content-Type: application/octet-stream\r\nContent-Length: " + std::to_string(last - first + 1) +
+                    "\r\nConnection: keep-alive\r\n\r\n";
+            if (!sendAll(c, resp.data(), resp.size())) return;
+            if (!sendAll(c, body_.data() + first, static_cast<size_t>(last - first + 1))) return;
+        }
+    }
+
+    std::string body_;
+    SOCKET listen_ = INVALID_SOCKET;
+    int port_ = 0;
+    std::atomic<bool> stop_{false};
+    std::mutex mutex_;
+    std::vector<SOCKET> open_;
+    std::vector<std::thread> connections_;
+    std::thread acceptor_;
+};
+
+void testOrder(const fs::path& tmp) {
+    std::printf("player: play order, the end of the queue, pause while resolving (local WAVs, volume 0)\n");
+    using st::player::Status;
+    using st::player::Player;
+    st::Dispatcher::init();
+    const fs::path longWav = tmp / L"order_long.wav", shortWav = tmp / L"order_short.wav";
+    writeWav(longWav, 8000);
+    writeWav(shortWav, 600);
+    auto T = [](const std::string& id) {
+        Track t;
+        t.id = id;
+        t.name = "Track " + id;
+        t.artists = {{"", "Tester"}};
+        t.durationMs = id.rfind("s", 0) == 0 ? 600 : 8000;
+        return t;
+    };
+    auto ids = [](const Player& p) {
+        std::vector<std::string> out;
+        for (int i : p.order()) out.push_back(p.items()[static_cast<size_t>(i)].id);
+        return out;
+    };
+    auto slotOf = [&](const Player& p, const std::string& id) {
+        const auto v = ids(p);
+        return static_cast<int>(std::find(v.begin(), v.end(), id) - v.begin());
+    };
+    using V = std::vector<std::string>;
+    st::ThreadPool pool(4);   // episodes resolve on workers
+    st::ThreadPool::setShared(&pool);
+    st::youtube::MatchService matcher{YoutubeExplode::YoutubeClient()};
+    {
+        Player p(matcher);
+        p.setVolume(0.f);
+        p.setShuffle(false);
+        p.setRepeat(st::RepeatMode::Off);
+        // Episodes ("ep...") resolve through directStreamFor below; "s..." are short songs, the rest long ones.
+        p.localFileFor = [&](const std::string& id) {
+            if (id.rfind("ep", 0) == 0) return std::wstring{};
+            return (id.rfind("s", 0) == 0 ? shortWav : longWav).wstring();
+        };
+        auto playing = [&] { return p.status() == Status::Playing; };
+        auto cur = [&] { return p.current() ? p.current()->id : std::string{}; };
+
+        // Shuffle on: a and b played, c plays, q1 q2 queued, h removed. History and queue stay, the rest is shuffled.
+        p.playContext({T("a"), T("b"), T("c"), T("d"), T("e"), T("f"), T("g"), T("h")}, 0, {"album:o", L"Order"});
+        CHECK(pumpUntil(playing, 5000));
+        p.next();
+        p.next();
+        p.enqueue({T("q1"), T("q2")});
+        p.removeAt(slotOf(p, "h"));
+        p.setShuffle(true);
+        V order = ids(p);
+        CHECK(cur() == "c" && p.currentOrderIndex() == 2 && order.size() == 9);
+        CHECK(V(order.begin(), order.begin() + 5) == (V{"a", "b", "c", "q1", "q2"}));
+        V rest(order.begin() + 5, order.end());
+        std::sort(rest.begin(), rest.end());
+        CHECK(rest == (V{"d", "e", "f", "g"}));
+        // Shuffle off while q1 plays: q2 next, then the context's unplayed songs in its order; h stays out.
+        p.next();
+        CHECK(cur() == "q1");
+        p.setShuffle(false);
+        CHECK(ids(p) == (V{"a", "b", "c", "q1", "q2", "d", "e", "f", "g"}) && p.currentOrderIndex() == 3);
+        // Previous walks back through what played.
+        p.previous();
+        CHECK(cur() == "c" && p.currentOrderIndex() == 2);
+        // Shuffle on and straight off again: the same order (nothing queued is behind c any more but q1 and q2).
+        p.setShuffle(true);
+        p.setShuffle(false);
+        CHECK(ids(p) == (V{"a", "b", "c", "q1", "q2", "d", "e", "f", "g"}) && p.currentOrderIndex() == 2);
+
+        // Repeat All under shuffle: every round holds the songs in the queue now (s5 was removed) and doesn't start
+        // with the song that just ended.
+        p.setRepeat(st::RepeatMode::All);
+        p.setShuffle(true);
+        p.playContext({T("s1"), T("s2"), T("s3"), T("s4"), T("s5")}, 0, {"list:r", L"Rounds"});
+        p.removeAt(slotOf(p, "s5"));   // s1 plays first (the row picked), so s5 is an upcoming one
+        CHECK(ids(p).size() == 4 && cur() == "s1");
+        bool roundsOk = true;
+        for (int round = 0; round < 6; ++round) {
+            while (p.currentOrderIndex() + 1 < static_cast<int>(p.order().size())) p.next();
+            const std::string ended = cur();
+            const V before = ids(p);
+            p.next();   // the wrap: a new round
+            V now = ids(p);
+            V a = before, b = now;
+            std::sort(a.begin(), a.end());
+            std::sort(b.begin(), b.end());
+            if (a != b || now.size() != 4 || p.currentOrderIndex() != 0 || cur() == ended) roundsOk = false;
+        }
+        CHECK(roundsOk);
+        p.setRepeat(st::RepeatMode::Off);
+        p.setShuffle(false);
+
+        // The queue ran out: Sıraya ekle and Sonra çal play the added song.
+        p.playContext({T("s1"), T("s2")}, 1, {"list:e", L"End"});
+        CHECK(pumpUntil([&] { return p.status() == Status::Idle; }, 8000));
+        p.enqueue({T("s3")});
+        CHECK(cur() == "s3" && p.status() != Status::Idle);
+        CHECK(pumpUntil([&] { return p.status() == Status::Idle; }, 8000));
+        p.playNext(T("s4"));
+        CHECK(cur() == "s4" && p.status() != Status::Idle);
+        CHECK(pumpUntil([&] { return p.status() == Status::Idle; }, 8000));
+        CHECK(ids(p) == (V{"s1", "s2", "s3", "s4"}));
+
+        // A pause while an episode resolves: Pause, Play, Pause use the one lookup, which then opens it paused.
+        std::string episode;
+        {
+            std::ifstream f(longWav, std::ios::binary);
+            episode.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        }
+        {
+            HttpServer server(episode);
+            std::atomic<bool> release{false};
+            std::atomic<int> lookups{0};
+            p.directStreamFor = [&](const Track& t) -> std::optional<Player::DirectStream> {
+                if (t.id.rfind("ep", 0) != 0) return std::nullopt;
+                Player::DirectStream d;
+                d.url = server.url();
+                d.mimeType = "audio/wav";
+                d.contentLength = static_cast<int64_t>(episode.size());
+                // "epfail..." can't be reached; the others wait until released (a slow lookup).
+                d.resolve = [copy = d, id = t.id, &release, &lookups](const YoutubeExplode::CancellationToken& ct) {
+                    if (id.rfind("epfail", 0) == 0) throw std::runtime_error("feed unreachable");
+                    ++lookups;
+                    while (!release) {
+                        ct.throwIfCancellationRequested();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    }
+                    return copy;
+                };
+                return d;
+            };
+            std::vector<Status> seen;
+            p.onChanged = [&] { seen.push_back(p.status()); };
+
+            p.playContext({T("ep1"), T("a")}, 0, {"show:1", L"Show"});
+            const uint64_t tag = p.clockTag();
+            CHECK(p.status() == Status::Resolving);
+            p.togglePause();
+            CHECK(p.status() == Status::Paused && p.clockTag() == tag);
+            p.togglePause();
+            CHECK(p.status() == Status::Resolving && p.clockTag() == tag);   // the same lookup goes on
+            p.togglePause();
+            CHECK(p.status() == Status::Paused && p.clockTag() == tag);
+            seen.clear();
+            release = true;
+            pumpUntil([] { return false; }, 1500);
+            CHECK(!seen.empty() && seen.front() == Status::Paused);   // opened paused, never shown loading to play
+            CHECK(std::find(seen.begin(), seen.end(), Status::Playing) == seen.end());
+            CHECK(p.status() == Status::Paused && cur() == "ep1" && p.positionMs() < 200);
+            CHECK(lookups == 1);
+            p.togglePause();
+            CHECK(pumpUntil(playing, 5000));
+            CHECK(lookups == 1 && p.clockTag() == tag);
+            p.pause();
+            CHECK(pumpUntil([&] { return p.status() == Status::Paused; }, 3000));
+
+            // A lookup that fails while paused: the next item loads paused too (here another episode, looked up to
+            // open paused), and Play during that lookup starts it without looking it up again.
+            release = false;
+            lookups = 0;
+            p.playContext({T("epfail1"), T("ep2"), T("a")}, 0, {"show:2", L"Show"});
+            p.pause();
+            CHECK(p.status() == Status::Paused);
+            CHECK(pumpUntil([&] { return cur() == "ep2"; }, 5000));
+            CHECK(p.status() == Status::Resolving);
+            const uint64_t tag2 = p.clockTag();
+            p.togglePause();   // play
+            CHECK(p.status() == Status::Resolving && p.clockTag() == tag2);
+            release = true;
+            CHECK(pumpUntil(playing, 5000));
+            CHECK(lookups == 1 && p.clockTag() == tag2 && cur() == "ep2");
+            p.pause();
+
+            // The same failure with the next item a song: it opens paused and stays so.
+            p.playContext({T("epfail2"), T("b")}, 0, {"show:3", L"Show"});
+            p.pause();
+            seen.clear();
+            CHECK(pumpUntil([&] { return cur() == "b"; }, 5000));
+            pumpUntil([] { return false; }, 800);
+            CHECK(p.status() == Status::Paused && p.positionMs() < 200);
+            CHECK(std::find(seen.begin(), seen.end(), Status::Playing) == seen.end());
+
+            p.onChanged = nullptr;
+            p.playContext({T("a")}, 0, {"after", L"Test"});   // off the server before it goes
+            p.pause();
+            pumpUntil([] { return false; }, 300);
+            p.directStreamFor = nullptr;
+        }
+    }
+    st::Dispatcher::shutdown();
+    st::ThreadPool::setShared(nullptr);
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -759,6 +1062,7 @@ int wmain(int argc, wchar_t** argv) {
     testMime();
     testDecode(tmp, argc > 1 ? fs::path(argv[1]) : fs::path{});
     testPlayer(tmp);
+    testOrder(tmp);
     fs::remove_all(tmp, ec);
     std::printf(g_failures ? "\n%d FAILED\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;

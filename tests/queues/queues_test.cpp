@@ -143,6 +143,20 @@ void testNormalize() {
     CHECK(named.items[static_cast<size_t>(named.order[static_cast<size_t>(named.pos)])].id == "m1");
     QueueState empty;
     CHECK(!empty.normalize() && empty.pos == -1);
+    // A play order holding only some of the items (songs removed from the queue) is kept as it is, slot and all.
+    QueueState part = stateOf(6, "p", 1);
+    part.order = {5, 2, 0};
+    CHECK(part.normalize());
+    CHECK(part.order == std::vector<int>({5, 2, 0}) && part.pos == 1 && part.items.size() == 6);
+    QueueState bad = stateOf(4, "b", 0);
+    bad.order = {1, 7};   // an index out of range
+    CHECK(bad.normalize() && bad.order == std::vector<int>({0, 1, 2, 3}));
+    // A nameless item in such an order goes too, the slot staying on the same song.
+    QueueState partNamed = stateOf(6, "k", 2);
+    partNamed.order = {4, 1, 3};
+    partNamed.items[1].name.clear();
+    CHECK(partNamed.normalize() && partNamed.order.size() == 2 && partNamed.items.size() == 5);
+    CHECK(partNamed.items[static_cast<size_t>(partNamed.order[static_cast<size_t>(partNamed.pos)])].id == "k3");
 }
 
 void testStateJson() {
@@ -325,10 +339,13 @@ void testPlayer(const fs::path& tmp) {
         CHECK(p.queues().at(1).state.shuffle && p.queues().at(1).state.repeat == RepeatMode::One);
         CHECK(!p.switchQueue(0) && !p.switchQueue(5));   // already active / no such queue
 
-        // Shuffle per queue: queue 1 shuffles on its own, queue 2's order is untouched.
+        // Shuffle per queue: queue 1 shuffles on its own (what played, a0..a3, keeps its place), queue 2's order is
+        // untouched.
         p.setShuffle(true);
         shuffledA = playOrder(p);
-        CHECK(shuffledA.size() == 8 && currentId(p) == "a3" && p.currentOrderIndex() == 0);
+        CHECK(shuffledA.size() == 8 && currentId(p) == "a3" && p.currentOrderIndex() == 3);
+        CHECK(std::vector<std::string>(shuffledA.begin(), shuffledA.begin() + 4) ==
+              std::vector<std::string>({"a0", "a1", "a2", "a3"}));
 
         // A switch while paused shows the other queue's song at its place and loads nothing.
         p.pause();
@@ -347,11 +364,11 @@ void testPlayer(const fs::path& tmp) {
         CHECK(playOrder(p) == shuffledA && p.shuffle());
         CHECK(pumpUntil(playing, 5000));
 
-        // "Kuyruğu yeni sıraya taşı": the upcoming 7 songs leave (in their play order); a3 goes on.
-        const std::vector<std::string> upcoming(shuffledA.begin() + 1, shuffledA.end());
+        // "Kuyruğu yeni sıraya taşı": the upcoming 4 songs leave (in their play order); a3 goes on.
+        const std::vector<std::string> upcoming(shuffledA.begin() + 4, shuffledA.end());
         const int moved = p.moveUpcomingToNewQueue(L"Sonra");
         CHECK(moved == 2 && p.queues().size() == 3 && p.queues().active() == 0);
-        CHECK(p.order().size() == 1 && currentId(p) == "a3" && p.isPlaying());
+        CHECK(p.order().size() == 4 && currentId(p) == "a3" && p.isPlaying());
         const QueueState& sonra = p.queues().at(2).state;
         CHECK(playIds(sonra.items, sonra.order) == upcoming && sonra.pos == 0 && sonra.positionMs == 0);
         CHECK(sonra.context.uri == "album:a" && sonra.shuffle);
@@ -379,7 +396,7 @@ void testPlayer(const fs::path& tmp) {
             r.restoreSession();
             CHECK(r.queues().size() == 3 && r.queues().active() == 0);
             CHECK(r.queues().displayName(1) == L"Parti" && r.queues().displayName(2) == L"Sonra dinle");
-            CHECK(currentId(r) == "a3" && r.order().size() == 1 && r.status() == st::player::Status::Paused);
+            CHECK(currentId(r) == "a3" && r.order().size() == 4 && r.status() == st::player::Status::Paused);
             const QueueState& rb = r.queues().at(1).state;
             CHECK(playIds(rb.items, rb.order) == orderB && rb.shuffle && rb.repeat == RepeatMode::One);
             CHECK(rb.items[static_cast<size_t>(rb.order[static_cast<size_t>(rb.pos)])].id == curB);
@@ -388,7 +405,7 @@ void testPlayer(const fs::path& tmp) {
             CHECK(playIds(rs.items, rs.order) == upcoming);
         }
 
-        // Unshuffle after a restart gives the context's order back (the saved item ranks).
+        // Unshuffle after a restart gives the context's order back (the saved item ranks) for what hasn't played yet.
         CHECK(p.switchQueue(2));
         CHECK(pumpUntil(playing, 5000));
         p.saveSession();
@@ -397,8 +414,11 @@ void testPlayer(const fs::path& tmp) {
             r.restoreSession();
             CHECK(r.queues().active() == 2 && playOrder(r) == upcoming);
             r.setShuffle(false);
-            CHECK(itemIds(r.items()) == sortedUpcoming && playOrder(r) == sortedUpcoming);
-            CHECK(currentId(r) == upcoming.front());
+            std::vector<std::string> unshuffled{upcoming.front()};
+            for (const auto& id : sortedUpcoming)
+                if (id != upcoming.front()) unshuffled.push_back(id);
+            CHECK(itemIds(r.items()) == sortedUpcoming && playOrder(r) == unshuffled);
+            CHECK(currentId(r) == upcoming.front() && r.currentOrderIndex() == 0);
         }
 
         // Delete: another queue at once; the active one hands over to its neighbour (playing on).
@@ -413,6 +433,39 @@ void testPlayer(const fs::path& tmp) {
         for (int i = 0; i < QueueSet::kMax - 1; ++i) CHECK(p.newQueue() >= 0);
         CHECK(p.queues().size() == QueueSet::kMax && p.newQueue(L"x") == -1);
         CHECK(p.queues().displayName(QueueSet::kMax - 1) == L"Sıra 10");
+        pumpUntil([] { return false; }, 200);
+    }
+    {
+        // A queue switched away from and back to comes back exactly: songs removed from it (or cut by "Sırayı
+        // temizle") stay out, and a shuffled order keeps its songs at their slots, the same one playing.
+        st::player::Player p(matcher);
+        p.setVolume(0.f);
+        p.setRepeat(RepeatMode::Off);
+        p.setShuffle(true);
+        p.localFileFor = [&](const std::string&) { return wav.wstring(); };
+        auto playing = [&] { return p.status() == st::player::Status::Playing; };
+        p.playContext(songs("r", 6), 0, {"playlist:local:r", L"Liste R"});
+        CHECK(pumpUntil(playing, 5000));
+        p.next();
+        CHECK(pumpUntil(playing, 5000));
+        p.removeAt(static_cast<int>(p.order().size()) - 1);   // an upcoming song
+        p.removeAt(0);                                        // one that played
+        const std::vector<std::string> kept = playOrder(p);
+        const int keptPos = p.currentOrderIndex();
+        const std::string keptCur = currentId(p);
+        CHECK(kept.size() == 4 && keptPos == 0);
+        const int other = p.newQueue(L"Öbür");
+        p.playContext(songs("o", 2), 0, {"album:o", L"Öbür"});
+        CHECK(pumpUntil(playing, 5000));
+        CHECK(p.switchQueue(0));
+        CHECK(playOrder(p) == kept && p.currentOrderIndex() == keptPos && currentId(p) == keptCur);
+        CHECK(pumpUntil(playing, 5000));
+        p.clearQueue();
+        CHECK(p.switchQueue(other) && p.switchQueue(0));
+        CHECK(playOrder(p) == std::vector<std::string>({keptCur}) && p.currentOrderIndex() == 0);
+        CHECK(pumpUntil(playing, 5000));
+        CHECK(p.deleteQueue(other));
+        p.setShuffle(false);
         pumpUntil([] { return false; }, 200);
     }
     {

@@ -38,9 +38,10 @@ public:
     int firstPlayable(const std::vector<Track>& tracks) const;   // playable and not skipped, or -1
     // Keeps the current track playing and replaces the rest of the queue with `tracks` (a radio of the song).
     void replaceUpcoming(std::vector<Track> tracks, PlayContext context);
-    void playNext(const Track& track);            // insert right after the current item
+    // Inserts right after the current item; when the queue had run out it plays at once (as extend()).
+    void playNext(const Track& track);
     // "Sıraya ekle": after the songs the user already queued behind the current one (Track::queued), before the rest of
-    // the context, so the queue plays first (Spotify's queue).
+    // the context, so the queue plays first (Spotify's queue). When the queue had run out the first of them plays at once.
     void enqueue(const std::vector<Track>& tracks);
     // Inserts tracks (unplayable ones dropped) into the play order at `orderIndex`, clamped between the slot after the
     // current one and the end (drag and drop onto the queue). An empty queue starts playing them; a queue that had run
@@ -81,6 +82,8 @@ public:
     // Listener time silence trimming has saved since the start (ms; app/PodcastsPage attributes it to shows). Nothing is
     // trimmed on a cast device, so it stands still while one plays.
     int64_t silenceTrimmedMs() const { return engine_->silenceTrimmedMs(); }
+    // What already played and the songs the user queued keep their places; only the rest of the queue is shuffled, or
+    // put back in the context's order (arrangeUpcoming()).
     void setShuffle(bool on);
     void setRepeat(RepeatMode mode);
     void cycleRepeat();
@@ -353,6 +356,8 @@ private:
     void advanceAfterError();
     void restoreSessionFile();
     void rebuildOrder(int keepItemIndex);
+    void arrangeUpcoming();                             // setShuffle: the slots after the current one in the new mode
+    bool resumeAfterEnd();                              // songs added after a queue ran out: play on with them
     void notify();
     // `keep`: a complete download goes to the song cache (queue items; previews only read it).
     audio::StreamSource sourceFor(const Resolution& res, uint64_t tag, int64_t durationHint, bool keep) const;
@@ -405,6 +410,7 @@ private:
     const char* loadVia_ = "";          // how it is loaded: "network", "song cache", "file", "preloaded"...
     int failStreak_ = 0;                // consecutive tracks that failed to start (stops a queue that can't play)
     uint64_t errorTag_ = 0;             // the load scheduleErrorAdvance() is for
+    bool errorAutoplay_ = true;         // advanceAfterError() starts the next item playing (false: the failed one was paused)
     bool endedAtEnd_ = false;           // stopped because the queue ran out (extend() continues)
     uint64_t queueGen_ = 0;
     std::string lastError_;

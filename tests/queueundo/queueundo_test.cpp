@@ -2,6 +2,8 @@
 // Player on generated silent WAVs at volume 0.
 //   restore     the order from before the clear comes back with the same slot playing; songs added after the clear
 //               go after it
+//   cleared     shuffle on / off and a switch to another queue and back leave the cleared songs out; the undo still
+//               works after them
 //   refused     a new queue (other items / another song playing), a bad order or a command filter that takes the
 //               command (a listen-together guest) leave the queue alone
 //   queueundo_test
@@ -117,6 +119,25 @@ int main() {
         CHECK(player.currentOrderIndex() == 1 && player.current() && player.current()->id == "b");
         CHECK(!player.restoreOrder({0, 0, 1}, 1));   // an item twice: refused
         CHECK(ids(player) == (S{"a", "b", "c", "d", "e", "f"}));
+
+        std::printf("cleared stays cleared\n");
+        // Shuffle on and off, or a switch to another queue and back, bring none of the cleared songs back; the undo
+        // still works afterwards.
+        const std::vector<int> beforeClear = player.order();
+        player.clearQueue();
+        player.enqueue({T("x")});
+        player.setShuffle(true);
+        CHECK(ids(player) == (S{"b", "x"}) && player.currentOrderIndex() == 0);
+        player.setShuffle(false);
+        CHECK(ids(player) == (S{"b", "x"}) && player.currentOrderIndex() == 0);
+        const int other = player.newQueue(L"other");
+        player.playContext({T("y")}, 0, {"test3", L"Test 3"});
+        pumpFor(200);
+        CHECK(player.switchQueue(0));
+        CHECK(ids(player) == (S{"b", "x"}) && player.currentOrderIndex() == 0);
+        CHECK(player.deleteQueue(other));
+        CHECK(player.restoreOrder(beforeClear, 1));
+        CHECK(ids(player) == (S{"a", "b", "c", "d", "e", "f", "x"}) && player.current() && player.current()->id == "b");
 
         std::printf("refused\n");
         const std::vector<int> full = player.order();

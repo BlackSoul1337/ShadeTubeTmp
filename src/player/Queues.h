@@ -34,8 +34,10 @@ struct QueueState {
     RepeatMode repeat = RepeatMode::Off;
 
     bool empty() const { return pos < 0 || pos >= static_cast<int>(order.size()); }
-    // A broken state (an order that isn't a permutation of the items, a slot outside it) becomes the items in their
-    // order, the slot clamped; items without a name go. Returns false when nothing playable is left (an empty queue).
+    // The order may list only some of the items (songs removed from the queue stay among the items, out of the order),
+    // each at most once. A broken state (an empty order, an index repeated or out of range) becomes the items in their
+    // order; the slot is clamped and items without a name go. Returns false when nothing playable is left (an empty
+    // queue).
     bool normalize();
 };
 
