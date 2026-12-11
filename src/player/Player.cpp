@@ -229,6 +229,8 @@ int Player::extend(const std::vector<Track>& tracks) {
         ++added;
     }
     if (added == 0) return 0;
+    // With Repeat All the song prepared after the last one is the queue's first: the new songs come before it.
+    if (prepared_ && prepared_->orderIndex != upcomingSlot()) dropPrepared();
     // The queue had already run out: go on with the first new track.
     if (endedAtEnd_ && status_ == Status::Idle) {
         if (const int next = playableFrom(pos_ + 1, 1); next >= 0) {
@@ -411,7 +413,9 @@ void Player::enqueue(const std::vector<Track>& tracks) {
     }
     if (added == 0) return;
     // What plays next may have changed: prepare again (the prefetch tick does).
-    if (prepared_ && prepared_->orderIndex >= at) dropPrepared();
+    // A slot at or after `at` moved; and with Repeat All the prepared song can be the queue's first one, which the new
+    // songs now come before.
+    if (prepared_ && (prepared_->orderIndex >= at || prepared_->orderIndex != upcomingSlot())) dropPrepared();
     notify();
 }
 
@@ -434,7 +438,9 @@ int Player::insertAt(int orderIndex, const std::vector<Track>& tracks) {
     }
     if (added == 0) return 0;
     // What plays next may have changed: prepare again (the prefetch tick does).
-    if (prepared_ && prepared_->orderIndex >= at) dropPrepared();
+    // A slot at or after `at` moved; and with Repeat All the prepared song can be the queue's first one, which the new
+    // songs now come before.
+    if (prepared_ && (prepared_->orderIndex >= at || prepared_->orderIndex != upcomingSlot())) dropPrepared();
     // The queue had already run out: go on with the first new track (as extend()).
     if (endedAtEnd_ && status_ == Status::Idle) {
         if (const int next = playableFrom(pos_ + 1, 1); next >= 0) {
@@ -620,6 +626,14 @@ void Player::togglePause() {
 
 void Player::play() {
     if (!current() || filtered(Command::Play)) return;
+    // Paused while it was still being looked up: the lookup goes on and now starts it.
+    if (status_ == Status::Paused && resolveTag_ != 0 && resolveTag_ == currentTag_ && outTag() != currentTag_) {
+        resolveAutoplay_ = true;
+        status_ = Status::Resolving;
+        loadStartedAt_ = tickMs();
+        notify();
+        return;
+    }
     // Nothing loaded in the engine (restored session, error, end of queue): resolve and start.
     if (status_ == Status::Error || status_ == Status::Idle || currentTag_ == 0 || outTag() != currentTag_) {
         loadCurrent(std::max<int64_t>(0, positionMs()), true);
@@ -631,6 +645,14 @@ void Player::play() {
 
 void Player::pause() {
     if (filtered(Command::Pause)) return;
+    // Nothing is in the output yet: the lookup goes on and opens the song paused.
+    if (status_ == Status::Resolving) {
+        resolveAutoplay_ = false;
+        loadStartedAt_ = 0;
+        status_ = Status::Paused;
+        notify();
+        return;
+    }
     if (remote_) remote_->pause();
     else engine_->pause();
 }
@@ -642,7 +664,7 @@ void Player::seek(int64_t ms) {
     // keeps it within the track once it knows.
     const int64_t dur = durationMs();
     ms = dur > 0 ? std::clamp<int64_t>(ms, 0, std::max<int64_t>(0, dur - 250)) : std::max<int64_t>(0, ms);
-    if (status_ == Status::Resolving) {
+    if (status_ == Status::Resolving || (resolveTag_ != 0 && resolveTag_ == currentTag_ && outTag() != currentTag_)) {
         pendingSeekMs_ = ms;
         return;
     }
@@ -689,7 +711,13 @@ void Player::advance(bool userInitiated) {
             stopAtEnd();
             return;
         }
-        if (shuffle_) rebuildOrder(-1);
+        if (shuffle_) {
+            const int finished = pos_ >= 0 && pos_ < static_cast<int>(order_.size()) ? order_[pos_] : -1;
+            rebuildOrder(-1);
+            // A new shuffle may put the song that just ended first: it goes last instead (no repeat in a row).
+            if (const int first = playableFrom(0, 1); first >= 0 && order_.size() > 1 && order_[first] == finished)
+                std::swap(order_[first], order_.back());
+        }
         pos_ = playableFrom(0, 1);
     } else {
         stopAtEnd();
@@ -952,6 +980,8 @@ void Player::startResolve(int orderIndex, int64_t startMs, bool autoplay, bool b
     resolveCts_ = std::make_shared<YoutubeExplode::CancellationTokenSource>();
     const uint64_t tag = ++tagCounter_;
     currentTag_ = tag;
+    resolveTag_ = tag;
+    resolveAutoplay_ = autoplay;
     status_ = Status::Resolving;
     match_.reset();
     currentCacheKey_.clear();
@@ -1159,6 +1189,10 @@ void Player::maybePrefetch() {
 // --- output: the engine or a cast device ---------------------------------------------------------------------------
 
 void Player::outOpen(const audio::StreamSource& s, const Track& track, int64_t startMs, bool autoplay) {
+    if (s.tag != 0 && s.tag == resolveTag_) {   // a pause or play pressed while it resolved wins
+        autoplay = resolveAutoplay_;
+        resolveTag_ = 0;
+    }
     if (remote_) remote_->open(s, track, startMs, autoplay);
     else engine_->open(s, startMs, autoplay);
 }

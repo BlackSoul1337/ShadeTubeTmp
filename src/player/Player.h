@@ -399,6 +399,8 @@ private:
     AudioCache* cache_ = nullptr;
     std::string currentCacheKey_;       // the current item plays from the song cache (this entry)
     std::string dropCacheKey_;          // a cached file that failed: the next resolve removes it first
+    uint64_t resolveTag_ = 0;           // the item being looked up (0: opened); its play/pause choice below
+    bool resolveAutoplay_ = false;
     uint64_t loadStartedAt_ = 0;        // GetTickCount64() when the current item's load began (0: reported)
     const char* loadVia_ = "";          // how it is loaded: "network", "song cache", "file", "preloaded"...
     int failStreak_ = 0;                // consecutive tracks that failed to start (stops a queue that can't play)

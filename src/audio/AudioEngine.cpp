@@ -1223,7 +1223,7 @@ struct AudioEngine::Impl {
             giveUpAutoMix("the incoming song is past its mix-in point");
             return false;
         }
-        const size_t skip = static_cast<size_t>(target - at);
+        const size_t skip = at < target ? static_cast<size_t>(target - at) : 0;   // up to 2 ms past it: none
         if (next->available() < skip + rate / 4 && !next->decoderEnded()) {
             giveUpAutoMix("the incoming song isn't decoded ahead");
             return false;
