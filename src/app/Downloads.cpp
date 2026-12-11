@@ -221,9 +221,10 @@ void DownloadManager::cancel(const std::string& id) {
         if (cancelFlag_) cancelFlag_->store(true);
         if (cts_) cts_->cancel();
     }
-    // Queued (not active) → just drop it.
-    if (auto* it = find(id); it && it->state == DlState::Queued) {
+    // Queued (not active) or failed → just drop it, from its download folders too.
+    if (auto* it = find(id); it && (it->state == DlState::Queued || it->state == DlState::Failed)) {
         std::erase_if(items_, [&](const DownloadItem& d) { return d.track.id == id; });
+        for (auto& c : collections_) std::erase(c.trackIds, id);
         touch();
     }
 }
@@ -237,6 +238,7 @@ void DownloadManager::remove(const std::string& id) {
     if (const auto* it = find(id); it && !it->filePath.empty() && !dlrec::fileShared(items_, it->filePath, id)) {
         std::error_code ec;
         std::filesystem::remove(toWide(it->filePath), ec);
+        std::filesystem::remove(lyrics::sidecarPath(toWide(it->filePath)), ec);   // its synced lyrics (.lrc)
     }
     std::erase_if(items_, [&](const DownloadItem& d) { return d.track.id == id; });
     for (auto& c : collections_) std::erase(c.trackIds, id);
@@ -259,6 +261,7 @@ void DownloadManager::redownload(const std::string& id) {
     if (!it->filePath.empty() && !dlrec::fileShared(items_, it->filePath, id)) {
         std::error_code ec;
         std::filesystem::remove(toWide(it->filePath), ec);
+        std::filesystem::remove(lyrics::sidecarPath(toWide(it->filePath)), ec);   // written again with the new file
     }
     it->state = DlState::Queued;
     it->filePath.clear();
@@ -401,6 +404,14 @@ void DownloadManager::startNext() {
             const bool wasCancelled = cancel && cancel->load();
             fresh_.erase(trackId);
             const bool restart = restart_.erase(trackId) > 0;
+            // Cancelled or removed after the copy had finished (it was still fetching segments or lyrics): the file
+            // and its .lrc go with the record, unless another record plays the same file.
+            if (r && r->status == audio::DownloadStatus::Ok && (!it || (wasCancelled && !restart)) &&
+                !dlrec::fileShared(items_, toUtf8(r->path), trackId)) {
+                std::error_code ec;
+                std::filesystem::remove(r->path, ec);
+                std::filesystem::remove(lyrics::sidecarPath(r->path), ec);
+            }
             if (it && wasCancelled && restart) {   // its source changed while it downloaded
                 it->state = DlState::Queued;
                 it->progress = 0;

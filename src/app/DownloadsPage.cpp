@@ -73,18 +73,23 @@ public:
     Rect focusRect() const override { return {rect().right() - 36, rect().cy() - 16, 32, 32}; }
     ui::FocusShape focusShape() const override { return ui::FocusShape::Circle; }
     float preferredHeight(float) override { return 64; }
-    bool onMouseDown(const ui::MouseEvent& e) override { return btn_.contains(e.pos); }
+    bool onMouseDown(const ui::MouseEvent& e) override { return btn_.contains(e.pos) || dismissBtn().contains(e.pos); }
     void onMouseUp(const ui::MouseEvent& e) override {
+        // A failed download is retried, or taken off the list with the close button beside it.
+        if (dismissBtn().contains(e.pos)) {
+            if (onCancel) onCancel();
+            return;
+        }
         if (!btn_.contains(e.pos)) return;
         if (item_.state == DlState::Failed && onRetry) onRetry();
         else if (onCancel) onCancel();
     }
     void onMouseMove(const ui::MouseEvent& e) override {
-        const bool h = btn_.contains(e.pos);
-        if (h != btnHover_) { btnHover_ = h; invalidate(); }
+        const bool h = btn_.contains(e.pos), d = dismissBtn().contains(e.pos);
+        if (h != btnHover_ || d != dismissHover_) { btnHover_ = h; dismissHover_ = d; invalidate(); }
     }
-    void onMouseLeave() override { btnHover_ = false; invalidate(); }
-    LPCWSTR cursor() const override { return btnHover_ ? IDC_HAND : IDC_ARROW; }
+    void onMouseLeave() override { btnHover_ = dismissHover_ = false; invalidate(); }
+    LPCWSTR cursor() const override { return btnHover_ || dismissHover_ ? IDC_HAND : IDC_ARROW; }
     void paint(Canvas& c) override {
         const Rect r = rect();
         const auto& col = colors();
@@ -92,7 +97,9 @@ public:
         const Rect art{r.x, r.cy() - 24, 48, 48};
         drawArtwork(c, item_.track.album.images, art, gfx::radii().art, Placeholder::Album);
         const float x = art.right() + 14;
-        const float rightW = 150;   // status label ("SIRADA", translations are longer) + the action button
+        const bool failed = item_.state == DlState::Failed;
+        // The status label ("SIRADA", translations are longer) + the action button (a failed row: two).
+        const float rightW = failed ? 186.f : 150.f;
         c.text(title_, {x, r.y + 12, r.w - x - rightW, 20}, col.fgPrimary, gfx::VAlign::Center);
         c.text(sub_, {x, r.y + 32, r.w - x - rightW, 16}, col.fgSecondary, gfx::VAlign::Center);
         // Progress bar / state.
@@ -110,13 +117,18 @@ public:
             c.text(tr(L"SIRADA"), type::monoLabel, {r.right() - rightW, r.y, rightW - 44, r.h}, col.fgTertiary,
                    gfx::TextAlign::Trailing, gfx::VAlign::Center);
         } else if (item_.state == DlState::Failed) {
-            c.text(tr(L"BAŞARISIZ"), type::monoLabel, {r.right() - rightW, r.y, rightW - 44, r.h}, col.error,
+            c.text(tr(L"BAŞARISIZ"), type::monoLabel, {r.right() - rightW, r.y, rightW - 80, r.h}, col.error,
                    gfx::TextAlign::Trailing, gfx::VAlign::Center);
         }
         // Action button (cancel / retry) at far right.
         btn_ = {r.right() - 36, r.cy() - 16, 32, 32};
         if (btnHover_) c.fillCircle({btn_.x + 16, btn_.y + 16}, 16, col.overlayHover);
-        c.icon(item_.state == DlState::Failed ? "refresh" : "close", {btn_.x + 8, btn_.y + 8, 16, 16}, col.fgSecondary);
+        c.icon(failed ? "refresh" : "close", {btn_.x + 8, btn_.y + 8, 16, 16}, col.fgSecondary);
+        if (failed) {
+            const Rect d = dismissBtn();
+            if (dismissHover_) c.fillCircle({d.x + 16, d.y + 16}, 16, col.overlayHover);
+            c.icon("close", {d.x + 8, d.y + 8, 16, 16}, col.fgSecondary);
+        }
         if (item_.state == DlState::Downloading)
             if (auto* w = window()) w->invalidateAfter(120);
     }
@@ -124,8 +136,10 @@ public:
 private:
     DownloadItem item_;
     gfx::Text title_, sub_;
+    Rect dismissBtn() const { return item_.state == DlState::Failed ? Rect{btn_.x - 36, btn_.y, 32, 32} : Rect{}; }
+
     Rect btn_{};
-    bool btnHover_ = false;
+    bool btnHover_ = false, dismissHover_ = false;
 };
 
 class DownloadsPage : public ScrollPage {
@@ -257,8 +271,8 @@ private:
             o.markDownloaded = false;   // every song here is one
             auto* table = sec->add<TrackTable>(o);
             table->setTracks(tracks);
-            table->onPlay = [tracks](int i) {
-                ctx().player->playContext(tracks, i, {"downloads", tr(L"İndirilenler")});
+            table->onPlay = [table](int i) {   // the index is into the rows as shown (sorted by a column too)
+                ctx().player->playContext(table->displayedTracks(), i, {"downloads", tr(L"İndirilenler")});
             };
         } else if (collectionFilter_.empty() && dm.activeCount() == 0) {
             emptyState(c, "download", tr(L"Henüz indirilen şarkı yok"),

@@ -1655,7 +1655,8 @@ void SearchPage::songs(ui::Column* c, bool full) {
     if (!full) c->setSpacingBefore(table, 16 - 8);
     std::vector<Track> shown(R.tracks.begin(), R.tracks.begin() + std::min<size_t>(full ? R.tracks.size() : 4, R.tracks.size()));
     table->setTracks(shown);
-    table->onPlay = [this](int i) { playSearchTracks(results_.tracks, i); };   // the rows are results_'s first ones
+    // The rows are results_'s first ones; the full list has a header that sorts them, so it plays them as shown.
+    table->onPlay = [this, table, full](int i) { playSearchTracks(full ? table->displayedTracks() : results_.tracks, i); };
     if (full) kindTable_ = table;   // "Daha fazla yükle" adds to it
     // Up on the first row / Down on the last: on to what is above / below the list.
     table->onEdge = [this, table](int dir) { return moveFrom(table, 0, dir); };
