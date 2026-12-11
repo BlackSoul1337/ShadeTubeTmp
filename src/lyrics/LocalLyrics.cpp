@@ -22,7 +22,9 @@
 #include <climits>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
+#include <string_view>
 
 namespace st::lyrics {
 
@@ -51,11 +53,11 @@ std::string readFile(const fs::path& p, size_t maxBytes) {
 }
 
 std::string utf16ToUtf8(const uint8_t* p, size_t bytes, bool bigEndian) {
-    std::wstring w;
-    w.reserve(bytes / 2);
+    std::u16string u;
+    u.reserve(bytes / 2);
     for (size_t i = 0; i + 1 < bytes; i += 2)
-        w.push_back(static_cast<wchar_t>(bigEndian ? (p[i] << 8 | p[i + 1]) : (p[i] | p[i + 1] << 8)));
-    return toUtf8(w);
+        u.push_back(static_cast<char16_t>(bigEndian ? (p[i] << 8 | p[i + 1]) : (p[i] | p[i + 1] << 8)));
+    return toUtf8(fromUtf16(u));   // a surrogate pair (an emoji) is one character on Linux / Android too
 }
 
 std::string latin1ToUtf8(const uint8_t* p, size_t n) {
@@ -254,12 +256,25 @@ std::string decodeText(const std::string& bytes) {
     return toUtf8(w);
 #else
     if (g_utf8_validate(bytes.data(), static_cast<gssize>(n), nullptr)) return bytes;
-    // Not UTF-8: an older (Windows) tool's ANSI file. Linux has no ANSI code page: Windows-1254 under a Turkish
-    // locale, Windows-1252 otherwise.
+    // Not UTF-8: an older (Windows) tool's ANSI file. Linux has no ANSI code page: the one Windows uses for the
+    // locale's language (Windows-1251 for Russian, 1254 for Turkish...), Windows-1252 otherwise.
     const char* const* langs = g_get_language_names();
-    const bool turkish = langs && langs[0] && std::string_view(langs[0]).starts_with("tr");
-    gchar* out = g_convert(bytes.data(), static_cast<gssize>(n), "UTF-8", turkish ? "WINDOWS-1254" : "WINDOWS-1252", nullptr,
-                           nullptr, nullptr);
+    const std::string_view lang = langs && langs[0] ? std::string_view(langs[0]) : std::string_view();
+    auto is = [&](std::initializer_list<const char*> codes) {
+        for (const char* c : codes)
+            if (lang.starts_with(c) && (lang.size() == 2 || lang[2] == '_' || lang[2] == '.' || lang[2] == '@')) return true;
+        return false;
+    };
+    const char* ansi = is({"tr", "az"})                                           ? "WINDOWS-1254"
+                       : is({"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn"}) ? "WINDOWS-1251"
+                       : is({"pl", "cs", "sk", "hu", "ro", "hr", "sl", "bs", "sq"})        ? "WINDOWS-1250"
+                       : is({"el"})                                               ? "WINDOWS-1253"
+                       : is({"he"})                                               ? "WINDOWS-1255"
+                       : is({"ar", "fa", "ur"})                                   ? "WINDOWS-1256"
+                       : is({"lt", "lv", "et"})                                   ? "WINDOWS-1257"
+                       : is({"vi"})                                               ? "WINDOWS-1258"
+                                                                                  : "WINDOWS-1252";
+    gchar* out = g_convert(bytes.data(), static_cast<gssize>(n), "UTF-8", ansi, nullptr, nullptr, nullptr);
     if (!out) return {};
     std::string s(out);
     g_free(out);

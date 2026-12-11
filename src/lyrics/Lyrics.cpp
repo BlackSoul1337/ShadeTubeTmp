@@ -624,7 +624,10 @@ Lyrics parseLrc(const std::string& lrcIn) {
     // LRC semantics: a positive offset makes lyrics appear sooner.
     for (auto& l : out.lines) {
         l.timeMs = std::max(0, l.timeMs - offsetMs);
-        for (auto& w : l.words) w.timeMs = std::max(0, w.timeMs - offsetMs);
+        for (auto& w : l.words) {
+            w.timeMs = std::max(0, w.timeMs - offsetMs);
+            if (w.endMs >= 0) w.endMs = std::max(0, w.endMs - offsetMs);   // a closing <mm:ss.xx> moves with its word
+        }
     }
     std::stable_sort(out.lines.begin(), out.lines.end(), [](const Line& a, const Line& b) { return a.timeMs < b.timeMs; });
     out.synced = true;
