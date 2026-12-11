@@ -14,14 +14,16 @@
 // - Touch is turned into the mouse input the widgets know:
 //     tap                      left press + release where the finger was, both on the lift (two quick taps: a double
 //                              click)
-//     drag, mostly vertical    scrolling: wheel deltas in DIPs (ScrollView: notchDip 120 per notch) that follow the
-//                              finger, then a fling that slows down after release; no press at all
+//     drag, mostly vertical    scrolling: the content under the finger follows it 1:1 (wheel deltas the scroller takes
+//                              as DIPs, ui/Anim.h touch::), then flies on with the finger's speed and slows down
+//                              (ScrollPhysics::fling, on the frame clock); no press at all
 //     drag, mostly horizontal  a horizontal scroller under the finger takes it as horizontal wheel deltas; otherwise
 //                              a left press where the finger came down, then the drag (sliders, the seek bar)
 //     long press               a right click (the context menu), with a haptic tick
 //   The left press waits until the gesture is known: the widgets act on mouse down, as a desktop's do, and a finger
-//   that comes down to scroll must not play a row or flip a switch. ponytail: no pressed look while the finger rests.
-//   There is no hover: the hovered widget is cleared after every touch.
+//   that comes down to scroll must not play a row or flip a switch. The widget under a resting finger shows its hover
+//   look after kPressFeedbackMs (Android's tap timeout), and a tap keeps it a moment after the lift, as a pressed look:
+//   without it a tap that waits on the network feels like it did not land. No tooltips on touch.
 // - Keys of a hardware keyboard arrive as Android key codes (mapped to Windows' virtual-key codes, as Window_gtk.cpp
 //   maps GDK's); the soft keyboard's text arrives as committed text. The soft keyboard is shown while a text field has
 //   the focus (a widget with a caret).
@@ -74,8 +76,9 @@ constexpr float kSlopDip = 8;           // a finger that moved less is still a t
 constexpr double kLongPressMs = 450;
 constexpr double kDoubleTapMs = 300;
 constexpr float kDoubleTapDip = 24;
-constexpr double kFlingDecayMs = 325;   // velocity e-folding time of a fling
-constexpr float kFlingMin = 0.05f;      // DIP/ms: slower releases don't fling, slower flings stop
+constexpr double kVelocityWindowMs = 100;   // the release speed: a line fitted to the finger's last 100 ms
+constexpr double kPressFeedbackMs = 90;     // a resting finger shows the pressed (hover) look after this
+constexpr double kTapFeedbackMs = 140;      // ... and a tap keeps it this long after the lift
 
 // Android's MotionEvent actions and KeyEvent meta bits.
 constexpr int kActionDown = 0, kActionUp = 1, kActionMove = 2, kActionCancel = 3;
@@ -314,10 +317,7 @@ struct Window::Gtk {
         Point p;
     };
     std::deque<Sample> samples;         // the last ~100 ms of a scroll (its release velocity)
-    guint fling = 0;
-    Point flingAt{};
-    float vx = 0, vy = 0;               // DIP/ms
-    double flingLast = 0;
+    guint pressFeedback = 0;            // the pressed look: shown (a resting finger) or cleared (after a tap)
     double lastTapAt = -1e9;
     Point lastTap{};
 };
@@ -424,10 +424,46 @@ struct WindowGtkAccess {
 
     static Point dip(const Window& w, float xPx, float yPx) { return {xPx / w.scale_, yPx / w.scale_}; }
 
-    static void stopFling(Window& w) {
+    // The pressed look is the widget's hover look (rows, cards, buttons all have one), without a tooltip.
+    static void showPressed(Window& w, Point p) {
+        w.updateHover(w.hitTest(p));
+        w.tipWidget_ = nullptr;
+        w.invalidate();
+    }
+
+    static void stopPressFeedback(Window& w) {
         auto& g = *w.gtk_;
-        if (g.fling) g_source_remove(g.fling);
-        g.fling = 0;
+        if (g.pressFeedback) g_source_remove(g.pressFeedback);
+        g.pressFeedback = 0;
+    }
+
+    static gboolean pressFeedbackFired(gpointer data) {
+        auto& w = *static_cast<Window*>(data);
+        auto& g = *w.gtk_;
+        g.pressFeedback = 0;
+        if (g.touch == Gtk::Touch::Pending) showPressed(w, g.down);   // still resting: pressed
+        else if (g.touch == Gtk::Touch::None) w.updateHover(nullptr);  // a tap's look is over
+        return G_SOURCE_REMOVE;
+    }
+
+    // The finger's speed at the lift (DIP/ms): a least-squares line through the last kVelocityWindowMs of samples. A
+    // finger that rested before lifting has no samples left there: no speed.
+    static Point releaseVelocity(const std::deque<Gtk::Sample>& samples, double now) {
+        double n = 0, st = 0, sx = 0, sy = 0, stt = 0, stx = 0, sty = 0;
+        for (const auto& s : samples) {
+            if (now - s.t > kVelocityWindowMs) continue;
+            const double t = s.t - now;
+            n += 1;
+            st += t;
+            sx += s.p.x;
+            sy += s.p.y;
+            stt += t * t;
+            stx += t * s.p.x;
+            sty += t * s.p.y;
+        }
+        const double den = n * stt - st * st;
+        if (n < 2 || den < 1e-6) return {};
+        return {static_cast<float>((n * stx - st * sx) / den), static_cast<float>((n * sty - st * sy) / den)};
     }
 
     static void stopLongPress(Window& w) {
@@ -441,32 +477,43 @@ struct WindowGtkAccess {
         const double now = frame::realNow();
         switch (action) {
         case kActionDown: {
-            const bool wasFlinging = g.fling != 0;
-            stopFling(w);
+            const bool wasFlinging = st::ui::touch::begin();   // stops a fling where it is
             stopLongPress(w);
+            stopPressFeedback(w);
+            w.updateHover(nullptr);   // a tap's pressed look still showing
             g_fingerDown = true;
             g.down = g.last = p;
             g.samples.clear();
             g.samples.push_back({now, p});
             if (wasFlinging) {   // a touch that stops a fling is not a tap
                 g.touch = Gtk::Touch::Scroll;
+                w.invalidate();
                 return;
             }
             g.touch = Gtk::Touch::Pending;   // the left press waits for the gesture (the top of the file)
             g.longPress = g_timeout_add(static_cast<guint>(kLongPressMs), &WindowGtkAccess::longPressFired, &w);
+            g.pressFeedback = g_timeout_add(static_cast<guint>(kPressFeedbackMs), &WindowGtkAccess::pressFeedbackFired, &w);
             return;
         }
         case kActionMove: {
             if (g.touch == Gtk::Touch::Pending) {
                 const float dx = p.x - g.down.x, dy = p.y - g.down.y;
-                if (std::hypot(dx, dy) < kSlopDip) return;
+                const float dist = std::hypot(dx, dy);
+                if (dist < kSlopDip) return;
                 stopLongPress(w);
+                stopPressFeedback(w);
+                w.updateHover(nullptr);   // scrolling, not pressing
                 g.lastTapAt = -1e9;
+                // The content starts moving from here, not with a jump of the slop: the first delta is what lies past it.
+                const float k = (dist - kSlopDip) / dist;
+                const Point past{g.down.x + dx * (1 - k), g.down.y + dy * (1 - k)};
                 if (std::abs(dy) >= std::abs(dx)) {
                     g.touch = Gtk::Touch::Scroll;
-                } else if (wheel(w, g.down, 0, -dx / kNotchDip, 0)) {
+                    g.last = past;
+                } else if (wheel(w, g.down, 0, -(dx > 0 ? std::max(0.5f, dx * k) : std::min(-0.5f, dx * k)) / kNotchDip, 0)) {
                     g.touch = Gtk::Touch::HScroll;
                     g.last = p;
+                    g.samples.push_back({now, p});
                     return;
                 } else {
                     press(w, g.down, MouseButton::Left, 1);   // a slider / the seek bar: pressed where the finger came down
@@ -488,32 +535,34 @@ struct WindowGtkAccess {
         case kActionUp: {
             g_fingerDown = false;
             stopLongPress(w);
+            stopPressFeedback(w);
             const auto kind = g.touch;
             g.touch = Gtk::Touch::None;
+            float velocity = 0;   // the scroll offset's, DIP/s: the content moves against the finger's coordinates
+            if (kind == Gtk::Touch::Scroll || kind == Gtk::Touch::HScroll) {
+                g.samples.push_back({now, p});
+                const Point v = releaseVelocity(g.samples, now);
+                velocity = -1000.f * (kind == Gtk::Touch::Scroll ? v.y : v.x);
+            }
+            st::ui::touch::end(velocity);
             if (kind == Gtk::Touch::Pending) {   // a tap: the press now, where the finger came down
                 const bool dbl = now - g.lastTapAt <= kDoubleTapMs && std::abs(g.down.x - g.lastTap.x) <= kDoubleTapDip &&
                                  std::abs(g.down.y - g.lastTap.y) <= kDoubleTapDip;
+                showPressed(w, g.down);   // a quick tap shows it too, for a moment
                 press(w, g.down, MouseButton::Left, dbl ? 2 : 1);
                 g.lastTapAt = dbl ? -1e9 : now;
                 g.lastTap = g.down;
             }
             if (kind == Gtk::Touch::Pending || kind == Gtk::Touch::Drag) {
-                release(w, kind == Gtk::Touch::Pending ? g.down : p, MouseButton::Left);
-                w.updateHover(nullptr);   // no pointer stays behind a lifted finger
-            } else if (kind == Gtk::Touch::Scroll || kind == Gtk::Touch::HScroll) {
-                g.samples.push_back({now, p});
-                const auto& a = g.samples.front();
-                const double dt = now - a.t;
-                if (dt > 5) {
-                    g.vy = kind == Gtk::Touch::Scroll ? static_cast<float>((p.y - a.p.y) / dt) : 0.f;
-                    g.vx = kind == Gtk::Touch::HScroll ? static_cast<float>((p.x - a.p.x) / dt) : 0.f;
-                    if (std::abs(g.vy) >= kFlingMin || std::abs(g.vx) >= kFlingMin) {
-                        g.flingAt = g.down;
-                        g.flingLast = now;
-                        g.fling = g_timeout_add(8, &WindowGtkAccess::flingTick, &w);
-                    }
+                const bool tap = kind == Gtk::Touch::Pending;
+                release(w, tap ? g.down : p, MouseButton::Left);   // (clears the hover)
+                if (tap && w.isShown()) {   // the pressed look stays a moment, then no pointer stays behind the finger
+                    showPressed(w, g.down);
+                    g.pressFeedback = g_timeout_add(static_cast<guint>(kTapFeedbackMs), &WindowGtkAccess::pressFeedbackFired, &w);
                 }
+            } else {
                 w.updateHover(nullptr);
+                w.invalidate();   // the fling's first frame (its value() asks for the next ones)
             }
             syncKeyboard(w);
             return;
@@ -522,6 +571,8 @@ struct WindowGtkAccess {
         default:
             g_fingerDown = false;
             stopLongPress(w);
+            stopPressFeedback(w);
+            st::ui::touch::end(0);
             g.touch = Gtk::Touch::None;
             captureLost(w);
             w.updateHover(nullptr);
@@ -544,29 +595,6 @@ struct WindowGtkAccess {
             ST_LOG_ERROR("ui", "long press handler failed: {}", e.what());
         }
         return G_SOURCE_REMOVE;
-    }
-
-    static gboolean flingTick(gpointer data) {
-        auto& w = *static_cast<Window*>(data);
-        auto& g = *w.gtk_;
-        const double now = frame::realNow();
-        const double dt = std::min(50.0, now - g.flingLast);
-        g.flingLast = now;
-        bool taken = false;
-        try {
-            if (g.vy != 0) taken = wheel(w, g.flingAt, static_cast<float>(g.vy * dt / kNotchDip), 0, 0);
-            if (g.vx != 0) taken = wheel(w, g.flingAt, 0, static_cast<float>(-g.vx * dt / kNotchDip), 0);
-        } catch (const std::exception& e) {
-            ST_LOG_ERROR("ui", "fling handler failed: {}", e.what());
-        }
-        const float decay = static_cast<float>(std::exp(-dt / kFlingDecayMs));
-        g.vy *= decay;
-        g.vx *= decay;
-        if (!taken || (std::abs(g.vy) < kFlingMin && std::abs(g.vx) < kFlingMin)) {
-            g.fling = 0;
-            return G_SOURCE_REMOVE;
-        }
-        return G_SOURCE_CONTINUE;
     }
 
     static gboolean holdFired(gpointer data) {
@@ -833,7 +861,7 @@ Window::~Window() {
     auto& g = *gtk_;
     if (g.holdTimer) g_source_remove(g.holdTimer);
     if (g.longPress) g_source_remove(g.longPress);
-    if (g.fling) g_source_remove(g.fling);
+    if (g.pressFeedback) g_source_remove(g.pressFeedback);
     if (g_bound == this) {
         g_bound = nullptr;
         g.shown = false;

@@ -194,7 +194,46 @@ bool SmoothScroll::moving() const {
 
 void SmoothScroll::setBounds(float lo, float hi) { p_.setBounds(lo, hi, frame::now()); }
 
+namespace {
+bool g_touchActive = false;
+SmoothScroll* g_touched = nullptr;   // the scroller the current / last finger moved (cleared when it goes away)
+} // namespace
+
+struct TouchAccess {
+    static ScrollPhysics& physics(SmoothScroll& s) { return s.p_; }
+};
+
+bool touch::begin() {
+    bool stopped = false;
+    if (g_touched) {
+        stopped = g_touched->flinging();
+        TouchAccess::physics(*g_touched).stop(frame::realNow());
+    }
+    g_touched = nullptr;
+    g_touchActive = true;
+    return stopped;
+}
+
+void touch::end(float velocity) {
+    g_touchActive = false;
+    if (!g_touched || velocity == 0) return;
+    auto& p = TouchAccess::physics(*g_touched);
+    p.setInstant(motion::reduced());
+    p.fling(velocity, frame::realNow());
+    if (p.moving()) frame::requestNext();
+}
+
+bool touch::active() { return g_touchActive; }
+
+SmoothScroll::~SmoothScroll() {
+    if (g_touched == this) g_touched = nullptr;
+}
+
 bool SmoothScroll::wheel(float notches, float notchDip, float page) {
+    if (g_touchActive) {   // a finger: its own distance, at once (the namespace touch above)
+        g_touched = this;
+        return p_.drag(-notches * touch::kNotchDip, frame::realNow());
+    }
     const float step = wheel::step(notchDip, page);
     p_.setInstant(motion::reduced());
     const bool moved = p_.wheel(notches, step, frame::realNow());

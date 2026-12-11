@@ -71,6 +71,7 @@ const char* feelName(ScrollFeel f) {
     case ScrollFeel::Wheel: return "wheel";
     case ScrollFeel::Precision: return "precise";
     case ScrollFeel::Glide: return "glide";
+    case ScrollFeel::Touch: return "touch";
     default: return "follow";
     }
 }

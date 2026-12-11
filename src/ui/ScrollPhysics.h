@@ -9,6 +9,9 @@
 // From rest it never overshoots its target; a position past a bound is clamped and its velocity dropped (hard stop).
 // Each kind of input has its own stiffness w (ScrollFeel): a notched wheel glides (~180 ms), a precision touchpad /
 // high-resolution wheel follows nearly 1:1, the keyboard and scrollTo glide a little slower, the lyrics follow slowest.
+// Touch is direct: a finger drags the position itself (no spring, no lag), and a lift with speed flings it on, the
+// speed decaying exponentially (v(t) = v0 e^(-t / tau), solved in closed form like the spring); it stops hard at a
+// bound.
 #include <cstdint>
 
 namespace st::ui {
@@ -18,6 +21,7 @@ enum class ScrollFeel {
     Precision,   // touchpad / high-resolution wheel (deltas below one notch): light smoothing, ~1 frame of lag
     Glide,       // keyboard, scrollbar track clicks, scrollTo(animate), focus reveal: ~250 ms
     Follow,      // automatic following (lyrics on the active line): ~420 ms
+    Touch,       // a finger: dragged 1:1, then flung
 };
 
 class ScrollPhysics {
@@ -34,6 +38,9 @@ public:
         double precisionHoldMs = 400;
         // Settled when this close (DIP) and this slow (DIP/s): the position lands exactly on the target.
         double settleDistance = 0.2, settleVelocity = 12;
+        // A fling: its speed's e-folding time (ms; it travels v0 * tau in all), the speed below which it stops or does
+        // not start, and the fastest one (DIP/s; Android's ViewConfiguration: 50 and 8000 dp/s).
+        double flingTauMs = 400, flingMinVelocity = 40, flingMaxVelocity = 8000;
     };
 
     ScrollPhysics() = default;
@@ -67,6 +74,15 @@ public:
     void glideTo(float y, ScrollFeel feel, double nowMs);
     // Jump: position = target = y, no velocity (scrollbar thumb drag, restoring a page, drag autoscroll).
     void snap(float y);
+    // Touch: the position moves by `delta` DIP at once, clamped (a finger dragging the content). Stops any motion.
+    // False when it could not move.
+    bool drag(float delta, double nowMs);
+    // The finger lifted at `velocity` DIP/s (the position's direction): it glides on and slows down. Too slow, or
+    // against the bound it rests on: no fling.
+    void fling(float velocity, double nowMs);
+    bool flinging() const { return moving_ && fling_; }
+    // A finger came down: whatever moves stops where it is.
+    void stop(double nowMs);
     // True while the last wheel input came from a precision device (for tests / logs).
     bool precisionActive(double nowMs) const { return nowMs < precisionUntil_; }
     // Current notch acceleration factor (1 = none), as the next fast notch in the same direction would get it.
@@ -88,6 +104,9 @@ private:
     double lastNotchAt_ = -1e30, precisionUntil_ = -1e30;
     int lastDir_ = 0;
     double streak_ = 0;              // notches of the current fast run before the next one
+    // Fling (moving_ && fling_): x = x0 + v0 tau (1 - e^(-t / tau)) since flingStart_
+    bool fling_ = false;
+    double flingX0_ = 0, flingV0_ = 0, flingStart_ = 0;
 };
 
 } // namespace st::ui

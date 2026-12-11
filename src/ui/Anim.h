@@ -86,6 +86,9 @@ float step(float notchDip, float page);
 class SmoothScroll {
 public:
     SmoothScroll() = default;
+    SmoothScroll(const SmoothScroll&) = default;
+    SmoothScroll& operator=(const SmoothScroll&) = default;
+    ~SmoothScroll();
     float value() const;
     operator float() const { return value(); }
     float target() const { return p_.target(); }   // where it settles (scrollIntoView, saved offsets)
@@ -100,9 +103,23 @@ public:
     void glideTo(float y, ScrollFeel feel = ScrollFeel::Glide);
     void scrollBy(float dy, ScrollFeel feel = ScrollFeel::Glide) { glideTo(target() + dy, feel); }
     void snap(float y) { p_.snap(y); }
+    bool flinging() const { return p_.flinging(); }
 
 private:
+    friend struct TouchAccess;
     mutable ScrollPhysics p_;
 };
+
+// Touch scrolling (Window_android.cpp): the platform turns a finger's drag into wheel deltas of kNotchDip per notch,
+// as for a touchpad. Between begin() and end(), SmoothScroll::wheel takes them as the finger's own DIPs (whatever step
+// the widget asks for: the content stays under the finger in every list) and moves without a spring; it remembers the
+// scroller it moved, and end() flings that one with the finger's speed. The fling runs on the frame clock like any
+// glide (no timer of its own), and stops when a finger comes down again.
+namespace touch {
+inline constexpr float kNotchDip = 120;
+bool begin();                // a finger came down; true if it stopped a fling (that touch is no tap)
+void end(float velocity);    // lifted (or cancelled: 0); `velocity` in DIP/s, in the scroll offset's direction
+bool active();
+} // namespace touch
 
 } // namespace st::ui

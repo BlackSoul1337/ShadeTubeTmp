@@ -12,6 +12,8 @@
 //   feels      Wheel < Glide < Follow in time to 95 %
 //   instant    reduce motion: every move lands at once
 //   frames     SmoothScroll (frame clock) asks for frames only while it moves; wheel::step follows the system setting
+//   touch      a finger drags the position 1:1 with no lag and stops a glide or fling where it is; a fling travels
+//              about v0 * tau, slows down monotonically, is the same at any frame rate, and stops hard at a bound
 //   scroll_test
 #include "ui/Anim.h"
 #include "ui/ScrollPhysics.h"
@@ -441,6 +443,113 @@ void testFrames() {
     else CHECK(std::abs(step - std::min(500.f, 40.f * static_cast<float>(lines))) < 1e-3f);
 }
 
+
+void testTouch() {
+    std::printf("touch\n");
+    ScrollPhysics p;
+    p.setBounds(0, 10000, 0);
+    p.snap(1000);
+    // Dragging: the position itself moves, at once, by exactly the finger's distance.
+    CHECK(p.drag(-37.5f, 10));
+    CHECK(p.position() == 962.5f && !p.moving() && p.feel() == ScrollFeel::Touch);
+    p.advance(30);
+    CHECK(p.position() == 962.5f);
+    CHECK(p.drag(-5000, 40) && p.position() == 0.f);   // clamped at the start
+    CHECK(!p.drag(-10, 50));                                     // nothing left to move
+    // A fling: travels about v0 * tau, monotonic, slower and slower, then rests.
+    p.snap(1000);
+    const double tau = p.tuning().flingTauMs;
+    p.fling(2000, 100);
+    CHECK(p.flinging());
+    const auto s = run(p, 100, 100 + tau * 8, kFrame60);
+    CHECK(monotonic(s, 1));
+    CHECK(!p.moving() && !p.flinging());
+    CHECK(std::abs(p.position() - (1000 + 2000 * tau / 1000)) < 25);
+    bool slowing = true;
+    for (size_t i = 2; i < s.size(); ++i)
+        if (s[i].x - s[i - 1].x > s[i - 1].x - s[i - 2].x + 1e-3f) slowing = false;
+    CHECK(slowing);
+    // The same fling at 144 Hz and at uneven frame times passes through the same positions.
+    ScrollPhysics a, b;
+    a.setBounds(0, 10000, 0);
+    b.setBounds(0, 10000, 0);
+    a.snap(500);
+    b.snap(500);
+    a.fling(-1500, 0);
+    b.fling(-1500, 0);
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> jitter(2, 30);
+    double tb = 0;
+    float worst = 0;
+    for (double t = 0; t < 600; t += 1000.0 / 144) {
+        a.advance(t);
+        while (tb + 30 < t) b.advance(tb += jitter(rng));
+        b.advance(t);
+        worst = std::max(worst, std::abs(a.position() - b.position()));
+    }
+    CHECK(worst < 1e-2f);
+    // A finger coming down stops the fling where it is. (Times only go forward: the runs above ended at ~3300 ms.)
+    double t = 4000;
+    p.snap(1000);
+    p.fling(3000, t);
+    p.advance(t + 100);
+    const float at = p.position();
+    p.stop(t + 116);
+    const float stopped = p.position();
+    CHECK(stopped > at && !p.moving() && p.target() == stopped);
+    p.advance(t + 300);
+    CHECK(p.position() == stopped);
+    // Into a bound: stops exactly there, without passing it.
+    t = 5000;
+    p.setBounds(0, 1200, t);
+    p.snap(1000);
+    p.fling(4000, t);
+    const auto e = run(p, t, t + 1200, kFrame60);
+    bool inside = true;
+    for (const auto& x : e)
+        if (x.x > 1200.f) inside = false;
+    CHECK(inside && p.position() == 1200.f && !p.moving() && p.velocity() == 0.f);
+    // Against the bound it rests on, or too slow: no fling.
+    p.fling(500, t + 1300);
+    CHECK(!p.moving());
+    p.fling(-10, t + 1400);
+    CHECK(!p.moving());
+    // A drag stops a wheel glide where it is (no spring pulls it on).
+    t = 7000;
+    p.setBounds(0, 10000, t);
+    p.snap(1000);
+    p.wheel(-1, 120, t);
+    p.advance(t + 40);
+    const float mid = p.position();
+    CHECK(mid > 1000.f && mid < 1120.f);
+    p.drag(5, t + 40);
+    p.advance(t + 200);
+    CHECK(std::abs(p.position() - (mid + 5)) < 1e-3f && !p.moving());
+    // Reduce motion: a lift never flings.
+    p.setInstant(true);
+    p.fling(3000, t + 300);
+    CHECK(!p.moving());
+    // SmoothScroll under a finger (ui/Anim.h touch::): every surface moves by the finger's own distance, whatever its
+    // notch size, and the lift flings the one it moved last; the next touch stops it.
+    frame::begin();
+    SmoothScroll q;
+    q.setBounds(0, 10000);
+    q.snap(1000);
+    CHECK(!touch::begin());
+    q.wheel(0.5f, 90.f, 500.f);   // the finger moved down 60 DIP (touch::kNotchDip a notch)
+    CHECK(q.value() == 940.f && !q.moving());
+    touch::end(-1500);
+    CHECK(q.flinging());
+    Sleep(50);
+    frame::begin();
+    const float flung = q.value();
+    CHECK(flung < 940.f);
+    CHECK(touch::begin());   // the next finger stops it
+    CHECK(!q.moving());
+    touch::end(0);
+    CHECK(!q.moving());
+}
+
 } // namespace
 
 int main() {
@@ -455,6 +564,7 @@ int main() {
     testFeels();
     testInstant();
     testFrames();
+    testTouch();
     std::printf(g_failures ? "\n%d FAILED\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

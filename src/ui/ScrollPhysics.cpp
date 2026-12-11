@@ -35,6 +35,19 @@ void ScrollPhysics::advance(double nowMs) {
         return;
     }
     if (nowMs <= base_) return;
+    if (fling_) {
+        base_ = nowMs;
+        const double tau = tuning_.flingTauMs * 0.001, k = std::exp(-(nowMs - flingStart_) * 0.001 / tau);
+        x_ = flingX0_ + flingV0_ * tau * (1 - k);
+        v_ = flingV0_ * k;
+        const bool atBound = x_ <= lo_ || x_ >= hi_;
+        if (atBound || std::abs(v_) < tuning_.flingMinVelocity) {
+            x_ = t_ = std::clamp(x_, lo_, hi_);
+            v_ = 0;
+            moving_ = fling_ = false;
+        }
+        return;
+    }
     const double dt = (nowMs - base_) * 0.001;
     base_ = nowMs;
     // Critically damped spring toward t_, exact for any dt: e(t) = (e0 + (v0 + w e0) t) e^(-w t).
@@ -58,16 +71,24 @@ void ScrollPhysics::setBounds(float lo, float hi, double nowMs) {
     advance(nowMs);
     lo_ = lo;
     hi_ = hi;
-    if (x_ < lo_ || x_ > hi_) {
+    const bool outside = x_ < lo_ || x_ > hi_;
+    if (outside) {
         x_ = std::clamp(x_, lo_, hi_);
         v_ = 0;
     }
     t_ = std::clamp(t_, lo_, hi_);
+    if (fling_) {   // the content changed under a fling: it goes on within the new range, or stops at its end
+        if (!outside) return;
+        t_ = x_;
+        moving_ = fling_ = false;
+        return;
+    }
     if (moving_ || x_ != t_) settleCheck();
 }
 
 void ScrollPhysics::retarget(double target, double omega, ScrollFeel feel, double nowMs) {
     advance(nowMs);
+    fling_ = false;   // a spring takes over from where the fling is, with its speed
     t_ = std::clamp(target, lo_, hi_);
     omega_ = omega;
     feel_ = feel;
@@ -117,7 +138,43 @@ void ScrollPhysics::glideTo(float y, ScrollFeel feel, double nowMs) { retarget(y
 void ScrollPhysics::snap(float y) {
     x_ = t_ = std::clamp(static_cast<double>(y), lo_, hi_);
     v_ = 0;
-    moving_ = false;
+    moving_ = fling_ = false;
+}
+
+bool ScrollPhysics::drag(float delta, double nowMs) {
+    advance(nowMs);
+    const double before = x_;
+    x_ = t_ = std::clamp(x_ + delta, lo_, hi_);
+    v_ = 0;
+    moving_ = fling_ = false;
+    feel_ = ScrollFeel::Touch;
+    lastDir_ = 0;
+    streak_ = 0;
+    return x_ != before;
+}
+
+void ScrollPhysics::fling(float velocity, double nowMs) {
+    advance(nowMs);
+    const double v = std::clamp(static_cast<double>(velocity), -tuning_.flingMaxVelocity, tuning_.flingMaxVelocity);
+    if (instant_ || std::abs(v) < tuning_.flingMinVelocity) return;
+    if ((v < 0 && x_ <= lo_) || (v > 0 && x_ >= hi_)) return;   // pushed against the end it rests on
+    const double tau = tuning_.flingTauMs * 0.001;
+    base_ = std::max(base_, nowMs);
+    flingX0_ = x_;
+    flingV0_ = v;
+    flingStart_ = base_;
+    v_ = v;
+    t_ = std::clamp(x_ + v * tau, lo_, hi_);   // where it comes to rest (target(): reveals, saved offsets)
+    feel_ = ScrollFeel::Touch;
+    moving_ = fling_ = true;
+}
+
+void ScrollPhysics::stop(double nowMs) {
+    advance(nowMs);
+    if (!moving_) return;
+    t_ = x_;
+    v_ = 0;
+    moving_ = fling_ = false;
 }
 
 } // namespace st::ui
