@@ -819,6 +819,41 @@ void NowPlayingView::layout() {
         y += playSize + kUtilGap;
         utilRow = {blockX, y, blockW, kUtilH};
         columnRect_ = {padX + leftW + gap, padTop, w - padX - (padX + leftW + gap), h - padTop - padBottom};
+    } else if (gfx::metrics::compact()) {
+        // A phone (Shell's compact layout): one column, the way phone players are laid out. The cover across the
+        // width, the title under it, the seek bar across, the transport spread over the width with a large play
+        // button (thumb-sized targets), the utilities centered under it; the tabs below take what is left.
+        constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
+        constexpr float kMinColumn = 220;   // the tab row and a few lines of lyrics / queue rows
+        const float pad = 20, iw = w - 2 * pad;
+        transport = 44;
+        playSize = 64;
+        gapT = std::floor(std::clamp((iw - 4 * transport - playSize) / 4, 8.f, 40.f));
+        titleSize_ = 24;
+        title_.setStyle(type::displayS.withSize(titleSize_));
+        sub_.setStyle(subStyle(titleSize_));
+        const float th = std::min(std::ceil(title_.measure(iw - 44).h), std::ceil(titleSize_ * 2.6f));
+        const float fixed = kTitleGap + th + kSubGap + kSubH + kMetaGap + kMetaH + kSeekGap + kSeekH + kTransGap + playSize +
+                            kUtilGap + kUtilH + 12;
+        const float cover = std::floor(std::clamp(h - padTop - fixed - kMinColumn - padBottom, 0.f, std::min(iw, 420.f)));
+        artRect_ = {std::round((w - cover) * 0.5f), padTop, cover, cover};
+        y = artRect_.bottom() + (cover > 0 ? kTitleGap : 0);
+        titleRect_ = {pad, y, iw - 44, th};
+        heart_->setRect({pad + iw - 40, y + std::round((std::min(th, titleSize_ * 1.05f) - 40) * 0.5f), 40, 40});
+        y += th + kSubGap;
+        subRect_ = {pad, y, iw - 44, kSubH};
+        y += kSubH + kMetaGap;
+        metaRect_ = {pad, y, iw, kMetaH};
+        y += kMetaH + kSeekGap;
+        seekRow = {pad, y, iw, kSeekH};
+        y += kSeekH + kTransGap;
+        transRow = {pad, y, iw, playSize};
+        y += playSize + kUtilGap;
+        utilRow = {pad, y, iw, kUtilH};
+        y += kUtilH;
+        infoRect_ = {pad, artRect_.bottom(), iw, y - artRect_.bottom()};
+        const float columnY = y + 12;
+        columnRect_ = {pad, columnY, iw, std::max(120.f, h - columnY - padBottom)};
     } else {
         // The compact header: the cover on the left, the text and the controls beside it.
         transport = 36;
@@ -866,16 +901,17 @@ void NowPlayingView::layout() {
     elapsedRect_ = {seekRow.x, seekRow.y, 46, seekRow.h};
     totalRect_ = {seekRow.right() - 46, seekRow.y, 46, seekRow.h};
     seek_->setRect({seekRow.x + 46 + 12, seekRow.cy() - 8, seekRow.w - 2 * (46 + 12), 16});
-    // Transport: centered under the cover (wide), from the left (compact).
+    // Transport: centered under the cover (wide, a phone), from the left (compact).
+    const bool phone = !wide_ && gfx::metrics::compact();
     {
         const float total = 4 * transport + playSize + 4 * gapT;
-        float x = wide_ ? std::round(transRow.cx() - total * 0.5f) : transRow.x;
+        float x = wide_ || phone ? std::round(transRow.cx() - total * 0.5f) : transRow.x;
         for (Widget* wd : std::initializer_list<Widget*>{shuffle_, prev_, play_, next_, repeat_}) {
             const float s = wd == play_ ? playSize : transport;
             wd->setRect({x, transRow.cy() - s * 0.5f, s, s});
             x += s + gapT;
         }
-        for (auto* b : {shuffle_, prev_, next_, repeat_}) b->setIconSize(wide_ ? 20.f : 18.f);
+        for (auto* b : {shuffle_, prev_, next_, repeat_}) b->setIconSize(wide_ ? 20.f : phone ? 22.f : 18.f);
     }
     // Utilities: sleep timer, speed, listen together on the left; volume knob and mini player on the right.
     {
@@ -923,6 +959,22 @@ void NowPlayingView::layout() {
         castLabel_->setVisible(castPill);
 #endif
         if (castPill) castLabel_->setRect({lx, cy - 16, castW, 32});
+        if (phone) {   // a phone: the row centered under the transport, thumb-sized buttons spread a little
+            constexpr float kBtn = 40, kGap = 14;
+            std::vector<Widget*> row;
+            for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_})
+                if (wd->visible()) row.push_back(wd);
+            float total = 0;
+            for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
+            total -= row.empty() ? 0 : kGap;
+            float x = std::round(utilRow.x + (rx - utilRow.x - total) * 0.5f);
+            for (Widget* wd : row) {
+                const bool pillLike = wd == speed_ || wd == jamLabel_;
+                const float bw = pillLike ? wd->rect().w : kBtn, bh = pillLike ? 32 : kBtn;
+                wd->setRect({x, cy - bh * 0.5f, bw, bh});
+                x += bw + kGap;
+            }
+        }
     }
     // The tab column: the tab row, its toolbar, the content below.
     const float tabsW = std::min(columnRect_.w, tabs_->naturalWidth());
