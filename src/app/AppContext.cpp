@@ -222,6 +222,10 @@ void Library::setLiked(const Track& t, bool liked) {
     if (liked) {
         Track copy = t;
         copy.addedAt = nowUnix();
+        // A queue item can carry the queue's own marks: a liked Smart Shuffle recommendation is the user's song now,
+        // so it must not show the recommendation badge or be dropped with the recommendations.
+        copy.recommended = false;
+        copy.queued = false;
         liked_.insert(liked_.begin(), std::move(copy));
         likedIds_.insert(t.id);
         toast(tr(L"Beğenilen Şarkılar'a eklendi"));
@@ -243,6 +247,8 @@ int Library::likeAll(const std::vector<Track>& tracks) {
     for (auto it = fresh.rbegin(); it != fresh.rend(); ++it) {
         Track copy = **it;
         copy.addedAt = nowUnix();
+        copy.recommended = false;
+        copy.queued = false;
         liked_.insert(liked_.begin(), std::move(copy));
         likedIds_.insert((*it)->id);
     }
@@ -488,7 +494,10 @@ void Library::recordPlay(const Track& t) {
     if (!history_.empty() && history_.front().track.id == t.id) {
         history_.front().playedAt = nowUnix();   // repeat-one: one entry
     } else {
-        history_.push_front({t, nowUnix()});
+        Track copy = t;
+        copy.recommended = false;   // the queue's marks: history replays it as an ordinary song
+        copy.queued = false;
+        history_.push_front({std::move(copy), nowUnix()});
         if (history_.size() > 300) history_.pop_back();
     }
     dirty_ = true;   // no notify: history shouldn't rebuild visible pages
@@ -709,6 +718,9 @@ void confirmDeletePlaylist(const std::string& id, const std::wstring& name) {
                         [id] {
                             ctx().library.deletePlaylist(id);
                             leavePlaylistPage(id);
+                            // A list kept offline: its sync rule would keep retrying a list that is gone ("Liste
+                            // bulunamadı") and hold its downloads. Ask, as turning sync off does, whether to keep them.
+                            if (sync::isSynced(id)) sync::confirmDisable(id);
                         },
                         true);
 }

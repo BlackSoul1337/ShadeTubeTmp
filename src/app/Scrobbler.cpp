@@ -676,6 +676,11 @@ void Scrobbler::onProgress(int64_t positionMs, bool playing, int64_t durationMs)
             restartCheck_ = false;
             // Jumped back to (near) the top after the same id started again: a repeat -> a new play.
             if (positionMs + 10'000 < lastPositionMs_) startPlay(ScrobbleTrack(track_), restartWallMs_);
+        } else if (listen_.fired() && positionMs < 10'000 && lastPositionMs_ > 10'000) {
+            // Back to the top of a song that already scrobbled, with no new start (Previous restarts the song with a
+            // seek, or the seek bar dragged to 0): a new play, the same rule the listening stats use. Before, the
+            // second full listen never scrobbled.
+            startPlay(ScrobbleTrack(track_), nowMonotonic());
         }
         lastPositionMs_ = positionMs;
         if (durationMs > 0 && track_.durationMs <= 0) {

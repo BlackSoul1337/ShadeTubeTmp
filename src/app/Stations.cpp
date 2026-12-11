@@ -5,11 +5,13 @@
 #include "app/AppContext.h"
 #include "app/Blacklist.h"
 #include "app/CatalogMatch.h"
+#include "app/ContentFilter.h"
 #include "app/InternetRadio.h"
 #include "app/ListenStats.h"
 #include "app/LocalLibrary.h"
 #include "app/Scrobbler.h"
 #include "app/SmartMix.h"
+#include "app/Snooze.h"
 #include "app/Source.h"
 #include "app/Taste.h"
 #include "catalog/TrackKind.h"
@@ -363,7 +365,10 @@ void mixAndResolve(const std::string& stationId, bool starting, uint64_t generat
     in.knob = s->discovery;
     in.eraFrom = s->eraFrom;
     in.eraTo = s->eraTo;
-    in.blocked = [](const Track& t) { return blacklist::isBlocked(t); };
+    // Like radio and Smart Shuffle: an automatic pick leaves out blocked, skipped-explicit, AI (when the filter is on)
+    // and snoozed songs. Before, only the blacklist was checked, so AI songs played and the others were queued and
+    // then skipped, which shrank the batches.
+    in.blocked = [](const Track& t) { return filters::keepOutOfPicks(t) || snooze::isSnoozed(t); };
     // Out: what the queue holds (a station never repeats itself within its queue).
     auto queued = std::make_shared<smartmix::Exclusions>();
     if (!starting)
@@ -418,7 +423,9 @@ void finishBatch(const std::string& stationId, bool starting, uint64_t generatio
     }
     if (!starting && p->context().uri != contextOf(*s).uri) return;
     // A block / a found song that turned out blocked in the catalog.
-    std::erase_if(tracks, [](const Track& t) { return blacklist::isBlocked(t) || !t.playable || t.name.empty(); });
+    std::erase_if(tracks, [](const Track& t) {
+        return filters::keepOutOfPicks(t) || snooze::isSnoozed(t) || !t.playable || t.name.empty();
+    });
     if (tracks.empty()) {
         if (starting) toast(tr(L"Bu istasyon için şarkı bulunamadı. Başka sanatçılar ya da türler dene."), true);
         return;
