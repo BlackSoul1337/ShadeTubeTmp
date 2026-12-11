@@ -1023,6 +1023,11 @@ private:
                       });
                       return;
                   }
+                  // Nothing at all: an old "spotify:artist:" id (no catalog answers for it), or the catalog lost it.
+                  if (r->artist.name.empty() && r->topTracks.empty() && r->albums.empty() && r->singles.empty()) {
+                      showError(tr(L"İçerik bulunamadı. Silinmiş ya da gizli olabilir."), {});
+                      return;
+                  }
                   build(*r);
               });
     }

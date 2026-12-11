@@ -1802,8 +1802,19 @@ void QueuePanel::showRowMenu(int i, gfx::Point windowPos) {
     const auto track = p->items()[p->order()[i]];
     // The row cursor's own keys as the hints (Enter plays the row, Delete takes it out), as menus show shortcuts.
     auto keyName = [](std::string_view k) { const auto c = shortcuts::parse(k); return c ? shortcuts::display(*c) : std::wstring(); };
-    std::vector<ui::MenuItem> items{{tr(L"Şimdi çal"), "play", keyName("Enter"), [i] { ctx().player->jumpTo(i); }},
-                                    {tr(L"Sıradan kaldır"), "minus", keyName("Delete"), [i] { ctx().player->removeAt(i); }}};
+    // The queue can move while the menu is open (a song ends, smart shuffle adds its picks, a listen-together host
+    // edits it): the actions find the row's song again, and do nothing if it left.
+    auto slotNow = [item = p->order()[i], id = track.id]() -> int {
+        auto* pl = ctx().player;
+        if (!pl || item < 0 || item >= static_cast<int>(pl->items().size()) || pl->items()[item].id != id) return -1;
+        const auto& order = pl->order();
+        const auto it = std::find(order.begin(), order.end(), item);
+        return it == order.end() ? -1 : static_cast<int>(it - order.begin());
+    };
+    std::vector<ui::MenuItem> items{{tr(L"Şimdi çal"), "play", keyName("Enter"),
+                                     [slotNow] { if (const int s = slotNow(); s >= 0) ctx().player->jumpTo(s); }},
+                                    {tr(L"Sıradan kaldır"), "minus", keyName("Delete"),
+                                     [slotNow] { if (const int s = slotNow(); s >= 0) ctx().player->removeAt(s); }}};
     // Öğrenen öneriler: why the app picked this song (app/Taste).
     if (std::wstring why = taste::reasonText(track.id); !why.empty()) {
         items.push_back(ui::MenuItem::sep());

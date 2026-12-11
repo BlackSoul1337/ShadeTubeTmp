@@ -961,7 +961,24 @@ void Toasts::paint(Canvas& c) {
         material_.release();   // nothing on screen: the backdrop goes
         return;
     }
-    frame::requestNext();   // progress lines and slides run at vsync while a toast is up
+    // Slides run at vsync (the restack's Anim asks for its own frames). The 2 px progress lines alone don't need it:
+    // a repaint of the toasts' area every ~33 ms, so an idle window isn't drawn at the display's rate for 4 s.
+    {
+        const double now = frame::now(), in = overlay::duration(kToastIn);
+        bool sliding = false;
+        Rect area{};
+        for (const auto& t : toasts_) {
+            const double outStart = t.dismissed ? t.dismissedAt : t.shownAt + kToastLife;
+            if (now < t.shownAt + in || now >= outStart) sliding = true;
+            if (area.empty()) area = t.rect;
+            else {
+                const float l = std::min(area.x, t.rect.x), tp = std::min(area.y, t.rect.y);
+                area = {l, tp, std::max(area.right(), t.rect.right()) - l, std::max(area.bottom(), t.rect.bottom()) - tp};
+            }
+        }
+        if (sliding) frame::requestNext();
+        else if (auto* w = window()) w->invalidateAfterShown(33, area);
+    }
     const auto& col = colors();
     // Oldest first: a toast sliding in from below passes under the ones above it.
     for (auto& t : toasts_) {
