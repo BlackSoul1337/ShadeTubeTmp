@@ -41,6 +41,13 @@ public:
     // The card's height changes (start of an animation; the ScrollView re-measures every frame while it runs).
     std::function<void()> onHeightChanged;
 
+    // Phone (app/SettingsPage): `link` turns the card into a row that opens its own page - the header asks to open
+    // (onToggle(true)) and its chevron points right; `headerless` drops the header (the card on its own page, whose
+    // title already names it), so only the body shows.
+    void setLink(bool on);
+    void setHeaderless(bool on);
+    float headerHeight() const { return headerless_ ? 0.f : kHeaderH; }
+
     // Rows the search matched, painted with a subtle accent highlight (empty = none).
     void setHighlights(std::set<const void*> rows);
 
@@ -64,6 +71,8 @@ private:
     bool open_ = false;
     bool animating_ = false;   // setOpen(animate) not settled yet (body hidden / onOpened when it ends)
     bool reveal_ = false;
+    bool link_ = false;
+    bool headerless_ = false;
     ui::Anim openness_;
     std::set<const void*> highlights_;
 };

@@ -47,6 +47,9 @@ public:
         hitTestVisible = false;
         gfx::TextOptions wrap;
         wrap.wrap = true;
+        // A phone keeps a row to its title and the start of the description (3 lines, "…"); the search still reads
+        // all of it.
+        if (gfx::metrics::phone()) wrap.maxLines = 3;
         desc_.setOptions(wrap);
     }
     // `w` is the width the Turkish label was designed for; a control with a natural width (buttons, segmented

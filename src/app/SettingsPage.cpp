@@ -128,7 +128,9 @@ public:
     // `route`: the id of a card to open scrolled to (kCardIds: "appearance", "keyboard"...), e.g. the start route
     // "settings:appearance".
     explicit SettingsPage(std::string route = {}) : route_(std::move(route)) {
-        if (isCardId(route_)) {
+        // A phone shows Ayarlar as a list of categories, each opening its own page (the route names it).
+        subpage_ = gfx::metrics::phone() && isCardId(route_);
+        if (isCardId(route_) && !subpage_) {
             focus_ = route_;
             openedByLink_ = openCards().insert(route_).second;
         }
@@ -198,6 +200,10 @@ public:
     // Back / Forward restore where the page was (not its deep link); selecting the current deep link again (y = 0)
     // opens its card and scrolls to it again instead of to the top.
     void restoreScroll(float y) override {
+        if (subpage_) {
+            ScrollPage::restoreScroll(y);
+            return;
+        }
         if (y > 0) {
             focus_.clear();
             if (openedByLink_) {   // the card is as it was when the page was left (the offset was measured so)
@@ -243,6 +249,7 @@ private:
         top_ = top;
         auto* title = top->add<ui::Label>(tr(L"Ayarlar"), type::displayM);
         title->setVAlign(gfx::VAlign::Center);
+        title_ = title;
         all_ = top->add<Button>(ButtonKind::Link, tr(L"Tümünü aç"));
         all_->onClick = [this] { toggleAll(); };
         search_ = top->add<ui::TextBox>(ui::TextBox::Look::Search, tr(L"Ayarlarda ara"));
@@ -252,9 +259,24 @@ private:
             if (!search_->text().empty()) search_->setText({}, true);
             else if (auto* w = window()) w->setFocus(nullptr);
         };
-        top->onPreferredHeight = [](float) { return gfx::metrics::compact() ? 116.f : 72.f; };
+        if (subpage_) {   // the category's own page: a back arrow and its name (set by card()), no search
+            search_->setVisible(false);
+            all_->setVisible(false);
+            back_ = top->add<Button>(ButtonKind::Icon, L"", "chevron-left");
+            back_->setTooltip(tr(L"Geri"));
+            back_->onClick = [] { ctx().router->back(); };
+        }
+        top->onPreferredHeight = [this](float) {
+            if (subpage_) return 56.f;
+            return gfx::metrics::compact() ? 116.f : 72.f;
+        };
         top->onLayout = [this, title](ui::Box& b) {
             const float w = b.rect().w, h = b.rect().h;
+            if (subpage_) {
+                back_->setRect({-8, h * 0.5f - 24, 48, 48});
+                title->setRect({44, 0, std::max(0.f, w - 44), h});
+                return;
+            }
             if (gfx::metrics::compact()) {   // a phone: the title and "Tümünü aç" above a full-width search box
                 const float lw = all_->visible() ? std::ceil(all_->naturalWidth()) : 0.f;
                 if (all_->visible()) all_->setRect({w - lw, 28 - 16, lw, 32});
@@ -272,7 +294,7 @@ private:
             }
             title->setRect({0, 0, std::max(0.f, x - 24), h});
         };
-        c->add<Spacer>(28.f);
+        c->add<Spacer>(subpage_ ? 12.f : gfx::metrics::phone() ? 20.f : 28.f);
         cards_ = c->add<ui::Column>(8.f);
     }
 
@@ -671,9 +693,24 @@ private:
 
     // Adds a card (open if it was open before) and returns the column its rows go into.
     ui::Column* card(const char* id, const char* icon, std::wstring title, std::wstring summary) {
-        auto* k = cards_->add<SettingsCard>(id, icon, std::move(title), std::move(summary), openCards().count(id) > 0);
+        const bool phone = gfx::metrics::phone();
+        if (subpage_ && route_ == id) title_->setText(title);
+        auto* k = cards_->add<SettingsCard>(id, icon, std::move(title), std::move(summary),
+                                            subpage_ ? route_ == id : !phone && openCards().count(id) > 0);
         cardList_.push_back(k);
-        k->onToggle = [this, k](bool open) {
+        if (subpage_) {   // only this page's card, its rows without the header
+            k->setVisible(route_ == id);
+            k->setHeaderless(true);
+            k->onHeightChanged = [this] { scroll_->contentChanged(); };
+            return k->body();
+        }
+        if (phone) k->setLink(true);
+        k->onToggle = [this, k, phone](bool open) {
+            // A phone opens the category's page; while searching, the matching rows open in place as everywhere.
+            if (phone && !filtering()) {
+                ctx().router->navigate({RouteKind::Settings, k->id()});
+                return;
+            }
             // While searching, a card opens / closes for this search only.
             if (!filtering()) {
                 if (open) openCards().insert(k->id());
@@ -722,7 +759,7 @@ private:
     void updateAllLink() {
         const bool anyClosed = std::any_of(cardList_.begin(), cardList_.end(), [](auto* k) { return !k->isOpen(); });
         all_->setLabel(anyClosed ? tr(L"Tümünü aç") : tr(L"Tümünü kapat"));
-        all_->setVisible(!filtering());
+        all_->setVisible(!filtering() && !gfx::metrics::phone());
         top_->requestLayout();
     }
 
@@ -747,8 +784,10 @@ private:
             empty_ = nullptr;
         }
         if (!filtering()) {
-            for (auto* k : cardList_) k->setOpen(openCards().count(k->id()) > 0, false);
+            for (auto* k : cardList_) k->setOpen(!gfx::metrics::phone() && openCards().count(k->id()) > 0, false);
+            for (auto* k : cardList_) k->setLink(gfx::metrics::phone());
         } else {
+            for (auto* k : cardList_) k->setLink(false);
             const int shown = filter_.apply(cardList_, words_);
             for (auto* k : cardList_)
                 if (k->visible()) k->setOpen(true, false);
@@ -1015,6 +1054,9 @@ private:
     bool openedByLink_ = false;       // the deep link opened its card (it was closed)
     float devScroll_ = -1;            // SHADETUBE_SETTINGS_SCROLL, applied at the first paint
     ui::Box* top_ = nullptr;          // title, "Tümünü aç", search box
+    ui::Label* title_ = nullptr;
+    Button* back_ = nullptr;          // phone category page: back to the list
+    bool subpage_ = false;            // phone: this page shows one category (route_)
     Button* all_ = nullptr;
     ui::TextBox* search_ = nullptr;
     ui::Column* cards_ = nullptr;     // rebuilt by build()

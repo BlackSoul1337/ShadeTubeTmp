@@ -333,7 +333,15 @@ NowPlayingView::NowPlayingView()
     tabs_->setLabel(Tab::About, tr(L"Hakkında"));
     tabs_->setLabel(Tab::Chapters, tr(L"Kısımlar"));
     tabs_->setShown(Tab::Chapters, false);
-    tabs_->onSelect = [this](Tab t) { showTab(t); };
+    tabs_->onSelect = [this](Tab t) {
+        // A phone: the folded row opens the tab picked; the open tab's own label folds it again.
+        if (phoneColumn_) {
+            if (phoneTabsUp_ && t == effectiveTab()) return setPhoneTabsUp(false);
+            showTab(t);
+            return setPhoneTabsUp(true);
+        }
+        showTab(t);
+    };
     buildToolbar();
     pickerFocus_ = add<ui::FocusProxy>();   // the painted link beside the lyrics label (its text is visible: no tooltip)
     pickerFocus_->onActivateFn = [this] {
@@ -737,7 +745,23 @@ ui::Widget* NowPlayingView::hitTest(gfx::Point pos) {
     return Widget::hitTest(pos);
 }
 
+void NowPlayingView::setPhoneTabsUp(bool up) {
+    if (up == phoneTabsUp_) return;
+    phoneTabsUp_ = up;
+    if (open_ && !ui::motion::reduced()) phoneUp_.to(up ? 1.f : 0.f, ui::motion::medium, ui::Ease::Standard);
+    else phoneUp_.snap(up ? 1.f : 0.f);
+    requestLayout();
+    invalidate();
+}
+
+bool NowPlayingView::foldPhoneTabs() {
+    if (!phoneColumn_ || !phoneTabsUp_) return false;
+    setPhoneTabsUp(false);
+    return true;
+}
+
 void NowPlayingView::toggleQueueTab() {
+    if (phoneColumn_) setPhoneTabsUp(true);   // the shortcut shows the queue, not just picks its tab
     const Tab cur = effectiveTab();
     if (cur == Tab::Queue) {
         showTab(beforeQueue_ == Tab::Queue ? Tab::Lyrics : beforeQueue_);
@@ -747,12 +771,12 @@ void NowPlayingView::toggleQueueTab() {
     showTab(Tab::Queue);
 }
 
-void NowPlayingView::layoutToolbar(const Rect& row, float leftLimit) {
+void NowPlayingView::layoutToolbar(const Rect& row, float leftLimit, bool hidden) {
     // Right-aligned on the tab row; when the tabs leave no room, on the row below (the label row).
     float total = 0;
     std::vector<std::pair<ToolbarItem*, float>> shown;
     for (auto& it : toolbar_) {
-        const bool on = (!it.tab || *it.tab == shownTab_) && (!it.shown || it.shown());
+        const bool on = !hidden && (!it.tab || *it.tab == shownTab_) && (!it.shown || it.shown());
         it.widget->setVisible(on);
         if (!on) continue;
         float w = 28;
@@ -786,6 +810,9 @@ void NowPlayingView::layout() {
     // A phone held upright: the one-column layout. On its side the column doesn't fit (about 290 DIPs high): the
     // compact header puts the cover beside the controls.
     const bool phoneColumn = gfx::metrics::phone() && h >= w;
+    phoneColumn_ = phoneColumn;
+    const float up = phoneColumn ? std::clamp(phoneUp_.value(), 0.f, 1.f) : 0.f;
+    if (phoneUp_.running()) requestLayout();   // the tabs opening / folding: laid out every frame
     // Rows under the title: artist line, match line, seek row, transport, utilities.
     constexpr float kSubGap = 6, kSubH = 26, kMetaGap = 6, kMetaH = 18;
     auto subStyle = [](float titleSize) {
@@ -829,9 +856,9 @@ void NowPlayingView::layout() {
     } else if (phoneColumn) {
         // A phone (Shell's compact layout): one column, the way phone players are laid out. The cover across the
         // width, the title under it, the seek bar across, the transport spread over the width with a large play
-        // button (thumb-sized targets), the utilities centered under it; the tabs below take what is left.
+        // button (thumb-sized targets), the utilities centered under it. The tabs are a row at the bottom; one
+        // opened takes the cover's place, the track block moving down to the bottom edge (`up` eases between).
         constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
-        constexpr float kMinColumn = 120;   // the tab row and two lines of lyrics: the cover takes the rest
         const float pad = 20, iw = w - 2 * pad;
         playSize = 64;
         transport = std::floor(std::min(44.f, (iw - playSize - 4 * 8) / 4));   // a 320 dp phone: a little smaller
@@ -840,11 +867,21 @@ void NowPlayingView::layout() {
         title_.setStyle(type::displayS.withSize(titleSize_));
         sub_.setStyle(subStyle(titleSize_));
         const float th = std::min(std::ceil(title_.measure(iw - 44).h), std::ceil(titleSize_ * 2.6f));
-        const float fixed = kTitleGap + th + kSubGap + kSubH + kMetaGap + kMetaH + kSeekGap + kSeekH + kTransGap + playSize +
-                            kUtilGap + kUtilH + 12;
-        const float cover = std::floor(std::clamp(h - padTop - fixed - kMinColumn - padBottom, 0.f, std::min(iw, 420.f)));
-        artRect_ = {std::round((w - cover) * 0.5f), padTop, cover, cover};
-        y = artRect_.bottom() + (cover > 0 ? kTitleGap : 0);
+        // The track block: title down to the utilities.
+        const float block = th + kSubGap + kSubH + kMetaGap + kMetaH + kSeekGap + kSeekH + kTransGap + playSize + kUtilGap + kUtilH;
+        // Folded: the cover, the block and the tab row at the bottom, the cover and block centered above the row.
+        const float tabsY = h - padBottom - kTabRowH;
+        const float room = tabsY - 16 - padTop;
+        const float cover = std::floor(std::clamp(room - kTitleGap - block, 0.f, std::min(iw, 420.f)));
+        const float used = (cover > 0 ? cover + kTitleGap : 0) + block;
+        const float top0 = padTop + std::max(0.f, std::round((room - used) * 0.5f));
+        const float block0 = top0 + (cover > 0 ? cover + kTitleGap : 0);
+        // Open: the block on the bottom edge, the tab column from the top down to it.
+        const float block1 = h - padBottom - block;
+        const float blockY = std::round(ui::lerp(block0, block1, up));
+        const float size = std::floor(cover * (1 - up));
+        artRect_ = {std::round((w - size) * 0.5f), blockY - (cover > 0 ? kTitleGap : 0) - size, size, size};
+        y = blockY;
         titleRect_ = {pad, y, iw - 44, th};
         heart_->setRect({pad + iw - 40, y + std::round((std::min(th, titleSize_ * 1.05f) - 40) * 0.5f), 40, 40});
         y += th + kSubGap;
@@ -859,8 +896,9 @@ void NowPlayingView::layout() {
         utilRow = {pad, y, iw, kUtilH};
         y += kUtilH;
         infoRect_ = {pad, artRect_.bottom(), iw, y - artRect_.bottom()};
-        const float columnY = y + 12;
-        columnRect_ = {pad, columnY, iw, std::max(120.f, h - columnY - padBottom)};
+        const Rect folded{pad, tabsY, iw, kTabRowH};
+        const Rect opened{pad, padTop, iw, std::max(kTabRowH, block1 - 16 - padTop)};
+        columnRect_ = {pad, std::round(ui::lerp(folded.y, opened.y, up)), iw, std::round(ui::lerp(folded.h, opened.h, up))};
     } else {
         // The compact header: the cover on the left, the text and the controls beside it.
         transport = 36;
@@ -994,7 +1032,8 @@ void NowPlayingView::layout() {
     // The tab column: the tab row, its toolbar, the content below.
     const float tabsW = std::min(columnRect_.w, tabs_->naturalWidth());
     tabs_->setRect({columnRect_.x, columnRect_.y, tabsW, kTabRowH});
-    layoutToolbar({columnRect_.x, columnRect_.y, columnRect_.w, kTabRowH}, columnRect_.x + tabsW);
+    // A phone's folded row: the tabs alone (their toolbar comes with the open tab).
+    layoutToolbar({columnRect_.x, columnRect_.y, columnRect_.w, kTabRowH}, columnRect_.x + tabsW, phoneColumn && !phoneTabsUp_);
     contentRect_ = {columnRect_.x, columnRect_.y + kTabRowH, columnRect_.w, std::max(0.f, columnRect_.h - kTabRowH)};
     // The queue's rows reach 20 DIP past the column on both sides (their hover fill), its text lines up with the tabs.
     queue_->setRect({contentRect_.x - 20, contentRect_.y + 14, contentRect_.w + 40, std::max(0.f, contentRect_.h - 14)});
@@ -1953,6 +1992,7 @@ void NowPlayingView::paintCover(Canvas& c, const Rect& r, bool outgoing) {
     // Video mode's picture is on screen in the cover's place (video_ paints it with the children): no cover, shadow or
     // outline under it, and none sliding with a track change either.
     if (video_->hidesHostArt()) return;
+    if (r.w < 2 || r.h < 2) return;   // a phone's cover gone under an open tab
     paintArtShadow(c, r);
     if (s.kind == Kind::Station) {
         // A station logo is a small favicon: shown at under half the size on the surface with the tiles' ring
@@ -2129,7 +2169,10 @@ void NowPlayingView::paint(Canvas& c) {
     }
     // The tab column: a hairline under the tab row, then the open tab's content.
     c.hline(columnRect_.x, columnRect_.right(), columnRect_.y + kTabRowH - 0.5f, col.hairSubtle);
-    switch (shownTab_) {
+    // A phone's folded row has no content; while it opens, the content is cut at the growing column.
+    const bool cutContent = phoneColumn_ && (phoneUp_.running() || !phoneTabsUp_);
+    if (cutContent) c.pushClip(contentRect_);
+    if (!(phoneColumn_ && contentRect_.h < 1)) switch (shownTab_) {
     case Tab::Lyrics:
         if (live) {
             paintLive(c, contentRect_);
@@ -2146,6 +2189,7 @@ void NowPlayingView::paint(Canvas& c) {
     case Tab::Queue: break;      // the queue panel (a child)
     case Tab::Chapters: break;   // the chapter list (a child)
     }
+    if (cutContent) c.popClip();
     c.popTransform();
     // Children; the queue panel fades in with its tab.
     c.pushTransform(gfx::Matrix::Translation(r.x, r.y));
@@ -2240,9 +2284,13 @@ bool NowPlayingView::onWheel(float dy, float dx, const ui::MouseEvent& e) {
         if (ui::touch::gesture() != pullGesture_) pullDown_ = 0, pullDone_ = false;
         pullGesture_ = ui::touch::gesture();
         pullDown_ += dy * 120;
+        // Held upright: pulled down an open tab folds first; pushed up the folded row opens the tab picked last.
         if (!pullDone_ && pullDown_ > 72) {
             pullDone_ = true;
-            ctx().toggleNowPlaying(false);
+            if (!foldPhoneTabs()) ctx().toggleNowPlaying(false);
+        } else if (!pullDone_ && pullDown_ < -72 && phoneColumn_ && !phoneTabsUp_) {
+            pullDone_ = true;
+            setPhoneTabsUp(true);
         }
         return true;
     }

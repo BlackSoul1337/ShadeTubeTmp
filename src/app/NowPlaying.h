@@ -49,6 +49,9 @@ public:
     void showTab(Tab tab);
     // The queue shortcut while the view is open: Sıradaki, or back to the tab before it.
     void toggleQueueTab();
+    // A phone held upright keeps the tabs folded to their row under the controls; a tab opens over the cover (the
+    // title, seek bar and transport stay, at the bottom). Back folds them again: true when it did.
+    bool foldPhoneTabs();
     // The view spans the whole window, its backdrop behind the title bar too: the top `inset` DIPs are the title bar's
     // (painted over the view by the Shell, hit-tested through it).
     void setTopInset(float inset);
@@ -83,7 +86,8 @@ private:
     Tab effectiveTab() const;            // the chosen one, or the first available
     void syncTabs();                     // labels / visibility for the item; selects effectiveTab()
     void buildToolbar();
-    void layoutToolbar(const Rect& row, float leftLimit);
+    void layoutToolbar(const Rect& row, float leftLimit, bool hidden = false);
+    void setPhoneTabsUp(bool up);
     // Lyrics.
     enum class LyricsState { None, Loading, Synced, Plain, Instrumental, Missing };
     void fetchLyrics();
@@ -161,6 +165,9 @@ private:
     ui::Anim lyricsIn_{1.f};             // a new track's lyrics fading in once they are there
     ui::Anim aboutIn_{1.f};              // Hakkında brightening once the catalog details arrive
     bool open_ = false;                  // activate() ran, deactivate() not yet
+    bool phoneColumn_ = false;           // the last layout was a phone held upright
+    bool phoneTabsUp_ = false;           // ... with a tab opened over the cover (phoneUp_ eases to it)
+    ui::Anim phoneUp_{0.f};
 
     // Track text (and the outgoing track's during a change).
     gfx::Text title_, sub_, meta_, elapsed_, total_;

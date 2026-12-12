@@ -875,6 +875,9 @@ std::vector<catalog::Track> TrackTable::displayedTracks() const {
 TrackTable::RowMetrics TrackTable::rowMetrics() {
     // Sıkı: the two text lines (16.9 + 14.3 DIP line boxes) sit 4 DIP from the row's edges, the art 6.
     if (display::compactLists()) return {true, 40, 28, 10, 4, 17, 21, 15};
+    // A phone: 64 DIP rows with a 48 DIP cover, the usual list row of phone music apps (thumb-sized, the larger text
+    // of gfx::setPhoneText fits).
+    if (gfx::metrics::phone()) return {false, 64, 48, 12, 12, 21, 34, 18};
     return {false, gfx::metrics::trackRowH, gfx::metrics::trackArt, 12, 9, 20, 29, 16};
 }
 

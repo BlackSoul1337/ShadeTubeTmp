@@ -17,7 +17,7 @@ namespace type = gfx::type;
 namespace metrics = gfx::metrics;
 
 namespace {
-constexpr float kPadX = 24;        // body rows and header content
+inline float padX() { return gfx::metrics::phone() ? 16.f : 24.f; }   // body rows and header content
 constexpr float kBodyBottom = 0;   // the last row's hairline meets the card border
 constexpr float kIconTile = 36;
 } // namespace
@@ -62,19 +62,19 @@ public:
         if (press_.value() > 0.01f) c.fillRect(r, col.overlayPressed.mulAlpha(press_.value()));
 
         // Icon tile: neutral when closed, accent-tinted while open.
-        const Rect tile{r.x + kPadX, r.cy() - kIconTile * 0.5f, kIconTile, kIconTile};
+        const Rect tile{r.x + padX(), r.cy() - kIconTile * 0.5f, kIconTile, kIconTile};
         c.fillRounded(tile, metrics::radiusSurface, col.overlaySelected);
         if (open > 0.01f) c.fillRounded(tile, metrics::radiusSurface, acc.tint12.mulAlpha(open));
         c.icon(card_->icon_, tile.center(20, 20), gfx::Color::lerp(col.fgSecondary, acc.base, open));
 
         const float tx = tile.right() + 16;
-        const float tw = std::max(0.f, r.right() - kPadX - 16 - 16 - tx);
+        const float tw = std::max(0.f, r.right() - padX() - 16 - 16 - tx);
         c.text(title_, {tx, r.y + 12, tw, 22}, col.fgPrimary);
         c.text(summary_, {tx, r.y + 35, tw, 18}, col.fgSecondary);
 
-        // Chevron (drawn, so it can turn): points down when closed, up when open.
-        const gfx::Point ch{r.right() - kPadX - 8, r.cy()};
-        const float a = open * std::numbers::pi_v<float>;
+        // Chevron (drawn, so it can turn): points down when closed, up when open; right on a link card.
+        const gfx::Point ch{r.right() - padX() - 8, r.cy()};
+        const float a = card_->link_ ? -std::numbers::pi_v<float> * 0.5f : open * std::numbers::pi_v<float>;
         const float ca = std::cos(a), sa = std::sin(a);
         auto pt = [&](float x, float y) { return gfx::Point{ch.x + x * ca - y * sa, ch.y + x * sa + y * ca}; };
         const Color chevron = gfx::Color::lerp(col.fgTertiary, col.fgPrimary, std::max(hover, open));
@@ -97,7 +97,7 @@ SettingsCard::SettingsCard(std::string id, std::string icon, std::wstring title,
     hitTestVisible = false;
     clipsChildren = true;   // the body is cut at the animated height
     header_ = add<Header>(this);
-    body_ = add<ui::Column>(0.f, kPadX, 0.f, kBodyBottom);
+    body_ = add<ui::Column>(0.f, padX(), 0.f, kBodyBottom);
     body_->setVisible(open);
 }
 
@@ -124,8 +124,22 @@ void SettingsCard::setOpen(bool open, bool animate, bool reveal) {
     if (onHeightChanged) onHeightChanged();
 }
 
+void SettingsCard::setLink(bool on) {
+    if (link_ == on) return;
+    link_ = on;
+    invalidate();
+}
+
+void SettingsCard::setHeaderless(bool on) {
+    if (headerless_ == on) return;
+    headerless_ = on;
+    header_->setVisible(!on);
+    requestLayout();
+    invalidate();
+}
+
 void SettingsCard::requestToggle() {
-    const bool open = !open_;
+    const bool open = link_ || !open_;
     // Collapsing around the keyboard focus: it goes to the header (the body is about to be hidden).
     if (!open)
         if (auto* w = window())
@@ -146,14 +160,14 @@ void SettingsCard::setHighlights(std::set<const void*> rows) {
 
 float SettingsCard::preferredHeight(float width) {
     const float o = std::clamp(openness_.value(), 0.f, 1.f);
-    if (o <= 0 || !body_->visible()) return kHeaderH;
-    return kHeaderH + std::round(o * body_->preferredHeight(width));
+    if (o <= 0 || !body_->visible()) return headerHeight();
+    return headerHeight() + std::round(o * body_->preferredHeight(width));
 }
 
 void SettingsCard::layout() {
     const Rect r = rect();
-    header_->setRect({0, 0, r.w, kHeaderH});
-    if (body_->visible()) body_->setRect({0, kHeaderH, r.w, body_->preferredHeight(r.w)});
+    header_->setRect({0, 0, r.w, headerHeight()});
+    if (body_->visible()) body_->setRect({0, headerHeight(), r.w, body_->preferredHeight(r.w)});
     settle();
 }
 
@@ -179,7 +193,7 @@ void SettingsCard::paint(Canvas& c) {
     const auto& col = colors();
     c.fillRounded(r, metrics::radiusSurface, col.bgRaised);
     const float o = std::clamp(openness_.value(), 0.f, 1.f);
-    if (o > 0.01f && r.h > kHeaderH + 1) c.hline(r.x + kPadX, r.right() - kPadX, r.y + kHeaderH, col.hairSubtle.mulAlpha(o));
+    if (!headerless_ && o > 0.01f && r.h > kHeaderH + 1) c.hline(r.x + padX(), r.right() - padX(), r.y + kHeaderH, col.hairSubtle.mulAlpha(o));
     paintHighlights(c);
     paintChildren(c);
     c.strokeRounded(r, metrics::radiusSurface, col.hairDefault);

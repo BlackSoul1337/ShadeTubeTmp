@@ -411,7 +411,10 @@ App::App(LaunchOptions options) : options_(std::move(options)) {
 #ifdef __ANDROID__
         // The back gesture: Now Playing, then an open panel, then the page history; on the first page the app goes to
         // the background (it keeps playing), as Android apps do.
-        if (shell_ && shell_->nowPlaying()) return ctx().toggleNowPlaying(false);
+        if (shell_ && shell_->nowPlaying()) {
+            if (auto* np = shell_->nowPlayingView(); np && np->foldPhoneTabs()) return;   // an open tab folds first
+            return ctx().toggleNowPlaying(false);
+        }
         if (shell_ && shell_->jamOpen()) return shell_->setJamOpen(false);
         if (shell_ && shell_->queueOpen()) return shell_->setQueueOpen(false);
         if (!ctx().router->canBack()) return window_->minimize();
