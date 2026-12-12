@@ -131,6 +131,7 @@ Color tileFill(Color tone) {
 
 namespace {
 constexpr float kSwapShift = 10;   // DIP
+constexpr float kPhoneSwapSplit = 0.45f;   // a phone: the outgoing layer ends, the incoming one starts
 }
 
 bool TrackSwap::update(const player::Player* p) {
@@ -160,12 +161,15 @@ bool TrackSwap::update(const player::Player* p) {
 TrackSwap::Layer TrackSwap::outgoing() const {
     const float t = t_.value();
     if (t >= 1.f) return {0, 0};
-    const float u = std::clamp(t / 0.55f, 0.f, 1.f);
+    const float u = std::clamp(t / (gfx::metrics::compact() ? kPhoneSwapSplit : 0.55f), 0.f, 1.f);
     return {1 - u, -dir_ * kSwapShift * ui::ease(ui::Ease::Accelerate, u)};
 }
 
 TrackSwap::Layer TrackSwap::incoming() const {
-    const float u = std::clamp((t_.value() - 0.3f) / 0.7f, 0.f, 1.f);
+    // A phone: the old title is gone before the new one shows (two titles over each other read as one garbled line
+    // on a narrow screen); a desktop overlaps them a little.
+    const float from = gfx::metrics::compact() ? kPhoneSwapSplit : 0.3f;
+    const float u = std::clamp((t_.value() - from) / (1 - from), 0.f, 1.f);
     const float e = ui::ease(ui::Ease::Decelerate, u);
     return {e, dir_ * kSwapShift * (1 - e)};
 }
