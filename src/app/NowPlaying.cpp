@@ -1234,29 +1234,10 @@ float NowPlayingView::lineHeight(int i, float width) {
         lineHW_ = width;
     }
     if (lineH_[i] < 0) {
-        if (state_ == LyricsState::Synced) matchSungRows(i, width);
         lineH_[i] = lines_[i].measure(width).h;
         if (!shapes_[i].built()) lines_[i].reset();
     }
     return lineH_[i];
-}
-
-void NowPlayingView::matchSungRows(int i, float width) {
-    if (i < 0 || i >= static_cast<int>(lines_.size()) || i >= static_cast<int>(lyrics_.lines.size())) return;
-    const auto& l = lyrics_.lines[static_cast<size_t>(i)];
-    std::wstring text = l.text.empty() ? L"♪" : toWide(l.text);   // as laid out by the lyrics' load (no breaks yet)
-    gfx::TextOptions wrap;
-    wrap.wrap = true;
-    wrap.align = i < static_cast<int>(aligns_.size()) ? aligns_[i] : gfx::TextAlign::Leading;
-    gfx::Text sung(text, wide_ ? type::lyricActive : type::lyricActive.withSize(32), wrap);
-    text = gfx::hardenRowBreaks(sung.layout(width), std::move(text));
-    if (text == lines_[i].text()) return;
-    lines_[i].setText(text);   // its layout goes; the shape builds again for the new one
-    for (auto& b : big_)
-        if (b.line == i) {
-            b.text.setText(text);
-            b.shape.reset();
-        }
 }
 
 void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
@@ -1381,8 +1362,7 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
     const float ratio = (wide_ ? type::lyricActive.size : 32.f) / smallStyle.size;   // the big style's size to the small one's
     // Growing / shrinking: the small layout scaled up and the big one scaled down to the same size `k`, cross-faded by
     // `w` (the weight changes with it) in a short stretch around the middle, so the two - whose letters differ in width
-    // - are seen together only briefly. Both wrap into the same rows (matchSungRows), so the line's height grows with
-    // it and nothing moves to another row.
+    // and may wrap differently - are seen together only briefly.
     auto grow = [&](float e, float& k, float& w) {
         k = ui::lerp(1.f, ratio, e);
         w = lyricsview::smoothstep(0.35f, 0.65f, e);
