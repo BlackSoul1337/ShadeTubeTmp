@@ -15,6 +15,7 @@
 #include "ui/Window.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -74,8 +75,40 @@ void setLyricsExtraProvider(std::function<lyrics::Ranges()> provider) { g_extraP
 int lyricsClockMs(const std::string& trackId) {
     const auto* p = ctx().player;
     if (!p) return 0;
-    const int64_t pos = p->positionMs();
-    const int64_t song = g_extraProvider ? lyrics::songTime(pos, g_extraProvider()) : pos;
+    const int64_t reported = p->positionMs();
+    // The position at the moment this frame shows, moving smoothly: the reported one moves in steps of an audio block
+    // (20-40 ms, more on a phone), and a word's fill drawn from it crept forward in jerks. The engine's clock runs
+    // smoothly but behind by the output's latency (what is heard now), so it is shifted by its average distance from
+    // the reported position: the lyrics keep the timing (and the saved per-song offsets) they had. A new track, a seek
+    // or a jump by kSnapMs: that distance taken anew.
+    constexpr double kSnapMs = 300;
+    double pos = static_cast<double>(reported);
+    static uint64_t lagTag = 0;
+    static double lag = 0;
+    static int64_t lastReported = 0;
+    static double last = 0;
+    static std::string lastTrack;
+    const auto c = p->clock();
+    const bool smooth = c.tag == p->clockTag() && c.rate != 0;
+    if (smooth) {
+        // Between frames (a remote, a key) frame::now() is the last frame's time: never earlier than now.
+        const double heard = c.at(std::max(ui::frame::now(), audio::AudioEngine::qpcNowMs()));
+        const double d = static_cast<double>(reported) - heard;
+        if (lagTag != c.tag || std::abs(d - lag) >= kSnapMs) {
+            lag = d;
+            lagTag = c.tag;
+        } else {
+            lag += (d - lag) * 0.05;
+        }
+        pos = heard + lag;
+        // No step back while it plays on (the average settling would shake the fill); a seek back is no hold.
+        if (trackId == lastTrack && reported >= lastReported && pos < last && last - pos < kSnapMs) pos = last;
+    }
+    lastTrack = trackId;
+    lastReported = reported;
+    last = pos;
+    const auto ipos = static_cast<int64_t>(pos);
+    const int64_t song = g_extraProvider ? lyrics::songTime(ipos, g_extraProvider()) : ipos;
     return static_cast<int>(song) - lyricsOffset(trackId);
 }
 

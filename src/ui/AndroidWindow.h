@@ -17,7 +17,7 @@ void setSurface(ANativeWindow* surface, int widthPx, int heightPx);
 void setForeground(bool on);
 
 // MotionEvent: ACTION_DOWN 0, UP 1, MOVE 2, CANCEL 3 for the first pointer (others are ignored), in surface pixels.
-void touch(int action, float xPx, float yPx);
+void touch(int action, float xPx, float yPx, double eventMs = 0);   // eventMs: when the screen sampled it (uptime)
 // A KeyEvent of a hardware keyboard or the soft keyboard's named keys: its key code, the character it types (0: none),
 // its meta state, pressed or released.
 void key(int keyCode, int unicodeChar, int metaState, bool down);

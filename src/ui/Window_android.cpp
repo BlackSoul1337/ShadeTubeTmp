@@ -76,7 +76,9 @@ constexpr float kSlopDip = 8;           // a finger that moved less is still a t
 constexpr double kLongPressMs = 450;
 constexpr double kDoubleTapMs = 300;
 constexpr float kDoubleTapDip = 24;
-constexpr double kVelocityWindowMs = 100;   // the release speed: a line fitted to the finger's last 100 ms
+constexpr double kVelocityWindowMs = 100;   // the release speed: a curve fitted to the finger's last 100 ms
+constexpr double kVelocityGapMs = 40;       // a pause this long: the finger had stopped (no speed from before it)
+constexpr int kVelocitySamples = 20;
 constexpr double kPressFeedbackMs = 90;     // a resting finger shows the pressed (hover) look after this
 constexpr double kTapFeedbackMs = 140;      // ... and a tap keeps it this long after the lift
 
@@ -456,24 +458,48 @@ struct WindowGtkAccess {
         return G_SOURCE_REMOVE;
     }
 
-    // The finger's speed at the lift (DIP/ms): a least-squares line through the last kVelocityWindowMs of samples. A
-    // finger that rested before lifting has no samples left there: no speed.
-    static Point releaseVelocity(const std::deque<Gtk::Sample>& samples, double now) {
-        double n = 0, st = 0, sx = 0, sy = 0, stt = 0, stx = 0, sty = 0;
-        for (const auto& s : samples) {
-            if (now - s.t > kVelocityWindowMs) continue;
-            const double t = s.t - now;
-            n += 1;
-            st += t;
-            sx += s.p.x;
-            sy += s.p.y;
-            stt += t * t;
-            stx += t * s.p.x;
-            sty += t * s.p.y;
+    // The finger's speed at the lift (DIP/ms), as Android works it out (VelocityTracker, Compose's too): a curve
+    // (x = a + b t + c t^2, least squares) through the newest samples, its slope at the newest one. A straight line
+    // through the same samples gives the average speed over them: on a flick, which speeds up to the lift, that was
+    // about two thirds of the real speed and a fling of half the distance, the "slow, sticky" scroll. At most
+    // kVelocitySamples within kVelocityWindowMs of the newest, and none before a pause of kVelocityGapMs (the finger
+    // rested, then moved off again). A finger that rested before lifting (kVelocityGapMs) has no speed.
+    static Point releaseVelocity(const std::deque<Gtk::Sample>& samples, double liftAt) {
+        if (samples.empty() || liftAt - samples.back().t > kVelocityGapMs) return {};
+        const double newest = samples.back().t;
+        double m[5] = {};   // sums of t^0..t^4
+        double rx[3] = {}, ry[3] = {};   // sums of x t^k, y t^k
+        int n = 0;
+        double after = newest;
+        for (auto it = samples.rbegin(); it != samples.rend() && n < kVelocitySamples; ++it) {
+            if (newest - it->t > kVelocityWindowMs || after - it->t > kVelocityGapMs) break;
+            after = it->t;
+            const double t = it->t - newest;
+            double tk = 1;
+            for (int k = 0; k < 5; ++k, tk *= t) m[k] += tk;
+            tk = 1;
+            for (int k = 0; k < 3; ++k, tk *= t) {
+                rx[k] += it->p.x * tk;
+                ry[k] += it->p.y * tk;
+            }
+            ++n;
         }
-        const double den = n * stt - st * st;
-        if (n < 2 || den < 1e-6) return {};
-        return {static_cast<float>((n * stx - st * sx) / den), static_cast<float>((n * sty - st * sy) / den)};
+        if (n < 2) return {};
+        if (n >= 3) {
+            // Normal equations [m0 m1 m2; m1 m2 m3; m2 m3 m4] (a b c) = (r0 r1 r2): b by Cramer's rule.
+            const double det = m[0] * (m[2] * m[4] - m[3] * m[3]) - m[1] * (m[1] * m[4] - m[3] * m[2]) +
+                               m[2] * (m[1] * m[3] - m[2] * m[2]);
+            if (std::abs(det) > 1e-9) {
+                auto slope = [&](const double* r) {
+                    return (m[0] * (r[1] * m[4] - m[3] * r[2]) - r[0] * (m[1] * m[4] - m[3] * m[2]) +
+                            m[2] * (m[1] * r[2] - r[1] * m[2])) / det;
+                };
+                return {static_cast<float>(slope(rx)), static_cast<float>(slope(ry))};
+            }
+        }
+        const double den = m[0] * m[2] - m[1] * m[1];   // two samples (or all at one moment): a line
+        if (den < 1e-9) return {};
+        return {static_cast<float>((m[0] * rx[1] - m[1] * rx[0]) / den), static_cast<float>((m[0] * ry[1] - m[1] * ry[0]) / den)};
     }
 
     // Whether the widget under the finger (or one around it) is dragged by a sideways move.
@@ -496,9 +522,10 @@ struct WindowGtkAccess {
         g.longPress = 0;
     }
 
-    static void touch(Window& w, int action, Point p) {
+    static void touch(Window& w, int action, Point p, double eventMs) {
         auto& g = *w.gtk_;
         const double now = frame::realNow();
+        const double at = eventMs > 0 ? eventMs : now;   // when the screen sampled the point (the speed's clock)
         switch (action) {
         case kActionDown: {
             const bool wasFlinging = st::ui::touch::begin();   // stops a fling where it is
@@ -508,7 +535,7 @@ struct WindowGtkAccess {
             g_fingerDown = true;
             g.down = g.last = p;
             g.samples.clear();
-            g.samples.push_back({now, p});
+            g.samples.push_back({at, p});
             if (wasFlinging) {   // a touch that stops a fling is not a tap
                 g.touch = Gtk::Touch::Scroll;
                 w.invalidate();
@@ -545,7 +572,7 @@ struct WindowGtkAccess {
                 if (hscroll) {
                     g.touch = Gtk::Touch::HScroll;
                     g.last = p;
-                    g.samples.push_back({now, p});
+                    g.samples.push_back({at, p});
                     return;
                 }
                 if (sideways && dragsByTouch(w, g.down)) {
@@ -567,8 +594,10 @@ struct WindowGtkAccess {
                 const float dy = p.y - g.last.y, dx = p.x - g.last.x;
                 if (g.touch == Gtk::Touch::Scroll && dy != 0) wheel(w, g.down, dy / kNotchDip, 0, 0);
                 if (g.touch == Gtk::Touch::HScroll && dx != 0) wheel(w, g.down, 0, -dx / kNotchDip, 0);
-                g.samples.push_back({now, p});
-                while (g.samples.size() > 2 && now - g.samples.front().t > 100) g.samples.pop_front();
+                g.samples.push_back({at, p});
+                while (g.samples.size() > 2 && (at - g.samples.front().t > kVelocityWindowMs ||
+                                                g.samples.size() > static_cast<size_t>(kVelocitySamples)))
+                    g.samples.pop_front();
             } else if (g.touch == Gtk::Touch::Drag) {
                 move(w, p);
             }
@@ -583,8 +612,8 @@ struct WindowGtkAccess {
             g.touch = Gtk::Touch::None;
             float velocity = 0;   // the scroll offset's, DIP/s: the content moves against the finger's coordinates
             if (kind == Gtk::Touch::Scroll || kind == Gtk::Touch::HScroll) {
-                g.samples.push_back({now, p});
-                const Point v = releaseVelocity(g.samples, now);
+                // The lift point itself is left out (as Android does): it often repeats the last move, or lands late.
+                const Point v = releaseVelocity(g.samples, at);
                 velocity = -1000.f * (kind == Gtk::Touch::Scroll ? v.y : v.x);
             }
             st::ui::touch::end(velocity);
@@ -887,10 +916,10 @@ void setForeground(bool on) {
     if (g_bound) WindowGtkAccess::foreground(*g_bound, on);
 }
 
-void touch(int action, float xPx, float yPx) {
+void touch(int action, float xPx, float yPx, double eventMs) {
     if (!g_bound) return;
     try {
-        WindowGtkAccess::touch(*g_bound, action, WindowGtkAccess::dip(*g_bound, xPx, yPx));
+        WindowGtkAccess::touch(*g_bound, action, WindowGtkAccess::dip(*g_bound, xPx, yPx), eventMs);
     } catch (const std::exception& e) {
         ST_LOG_ERROR("ui", "touch handler failed: {}", e.what());
     }
@@ -1349,6 +1378,7 @@ void Window::resizeClient(float, float) {}
 
 void Window::resized() {
     scale_ = dpiScale() * zoom_;
+    ScrollPhysics::setDpPerDip(kPhoneScale * zoom_);
     if (this == g_bound && g_surfW > 0) {
         widthDip_ = g_surfW / scale_;
         heightDip_ = std::max(1, g_surfH - g_imePx) / scale_;

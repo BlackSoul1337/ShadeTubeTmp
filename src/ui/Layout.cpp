@@ -141,7 +141,12 @@ void ScrollView::revealRect(const Rect& r) {
     showScrollbar();
 }
 
+// A phone has no scrollbar (as its other apps have none at rest): the finger moves the page, a thumb on the edge only
+// took room from the rows and caught taps meant for the buttons along it.
+static bool hasBar() { return !gfx::metrics::phone(); }
+
 void ScrollView::showScrollbar() {
+    if (!hasBar()) return;
     lastActivity_ = frame::realNow();
     barAlpha_.to(1, motion::fast);
     if (auto* w = window()) w->invalidateAfter(1250);
@@ -187,12 +192,12 @@ Rect ScrollView::thumbRect() const {
 Widget* ScrollView::hitTest(Point p) {
     if (!visible() || !rect().contains(p)) return nullptr;
     // The scrollbar strip belongs to us (for thumb dragging) when scrollable.
-    if (maxScroll() > 0 && p.x >= rect().right() - 12) return this;
+    if (hasBar() && maxScroll() > 0 && p.x >= rect().right() - 12) return this;
     return Widget::hitTest(p);
 }
 
 bool ScrollView::onMouseDown(const MouseEvent& e) {
-    if (maxScroll() <= 0 || e.pos.x < rect().right() - 12) return false;
+    if (!hasBar() || maxScroll() <= 0 || e.pos.x < rect().right() - 12) return false;
     const Rect thumb = thumbRect();
     if (e.pos.y < thumb.y || e.pos.y > thumb.bottom()) {
         // Page jump toward the click.
@@ -208,7 +213,7 @@ bool ScrollView::onMouseDown(const MouseEvent& e) {
 }
 
 void ScrollView::onMouseMove(const MouseEvent& e) {
-    const bool overBar = e.pos.x >= rect().right() - 12;
+    const bool overBar = hasBar() && e.pos.x >= rect().right() - 12;
     if (overBar != thumbHover_) {
         thumbHover_ = overBar;
         invalidate();
@@ -247,7 +252,7 @@ void ScrollView::paint(Canvas& c) {
     if (scrollTraceOn() && (moving || wasMoving_))
         traceScrollFrame(this, y, offset_.target(), offset_.velocity(), offset_.feel(), moving);
     wasMoving_ = moving;
-    if (maxScroll() <= 0) return;
+    if (maxScroll() <= 0 || (!hasBar() && !barAlways)) return;
     if (frame::realNow() - lastActivity_ > 1200 && !draggingThumb_ && !thumbHover_ && barAlpha_.target() > 0)
         barAlpha_.to(0, 400);
     const float a = barAlways ? 1.f : barAlpha_.value();

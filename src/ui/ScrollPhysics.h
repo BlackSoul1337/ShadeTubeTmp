@@ -48,6 +48,9 @@ public:
     explicit ScrollPhysics(const Tuning& t) : tuning_(t) {}
     const Tuning& tuning() const { return tuning_; }
     void setTuning(const Tuning& t) { tuning_ = t; }
+    // Android dp per DIP (the phone's DIP is 1.1 dp times the zoom), for every instance: a fling's friction and its
+    // speed limits are Android's in dp, so the same flick travels the same distance on screen as in other apps.
+    static void setDpPerDip(double v) { dpPerDip_ = v > 0 ? v : 1; }
     // Reduce motion: every move lands at once (no glide).
     void setInstant(bool on) { instant_ = on; }
     bool instant() const { return instant_; }
@@ -95,6 +98,7 @@ private:
     void settleCheck();
 
     Tuning tuning_;
+    static inline double dpPerDip_ = 1;
     double x_ = 0, v_ = 0, t_ = 0;   // position, velocity (DIP/s), target
     double omega_ = 27;
     double base_ = 0;                // time (ms) the state above belongs to

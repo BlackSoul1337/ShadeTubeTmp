@@ -478,7 +478,7 @@ void LyricsFullscreen::paintLyrics(Canvas& c, const Rect& area) {
     // The top and bottom fade out: lines are clipped to a band a little taller than the area.
     const Rect band{0, area.y - 24, rect().w, area.h + 48};
     const Color accentC = accent().base;
-    const float feather = style_.size * 0.6f;
+    const float feather = style_.size * (gfx::metrics::phone() ? 1.f : 0.6f);   // a phone: no visible step per frame
     c.pushClip(band);
     for (int i = 0; i < static_cast<int>(lines_.size()); ++i) {
         const size_t li = static_cast<size_t>(i);
@@ -546,15 +546,21 @@ void LyricsFullscreen::paintLyrics(Canvas& c, const Rect& area) {
         }
     }
     c.popClip();
-    // The fill's soft edge moves smoothly at ~60 frames a second while it plays (each one a few draw calls); with
-    // Hareketi azalt a word-timed line steps at its next word.
+    // The fill's soft edge moves on every display refresh while it plays (each frame a few draw calls), timed from
+    // when the last frame was shown: a 16 ms timer on a 120 Hz screen landed on every second or third refresh in turn,
+    // and the fill moved in uneven steps. With Hareketi azalt a word-timed line steps at its next word.
     if (synced && p && p->isPlaying()) {
-        double next = ui::motion::reduced() ? 250 : 16;
-        if (ui::motion::reduced() && active_ >= 0 && active_ < static_cast<int>(words_.size())) {
-            if (const int w = lyricsview::nextWordStart(words_[active_], pos + 150); w >= 0)
-                next = std::clamp(static_cast<double>(w - (pos + 150)), 16.0, 250.0);
+        if (auto* w = window()) {
+            if (!ui::motion::reduced()) {
+                w->invalidateAfterShown(ui::frame::alignToRefresh(std::max(ui::frame::refreshMs(), 1000.0 / 120)));
+            } else {
+                double next = 250;
+                if (active_ >= 0 && active_ < static_cast<int>(words_.size()))
+                    if (const int nw = lyricsview::nextWordStart(words_[active_], pos + 150); nw >= 0)
+                        next = std::clamp(static_cast<double>(nw - (pos + 150)), 16.0, 250.0);
+                w->invalidateAfter(next);
+            }
         }
-        if (auto* w = window()) w->invalidateAfter(next);
     }
 }
 

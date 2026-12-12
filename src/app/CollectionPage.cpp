@@ -130,6 +130,10 @@ public:
         if (!desc_.empty()) ty += descH_ + 6;
         ownerY_ = ty;
         const float y = rowTop(ownerY_ + 22);
+        if (gfx::metrics::phone()) {
+            layoutPhoneRow(r, y);
+            return;
+        }
         play_->setRect({0, y, 56, 56});
         // A phone: the icons alone, so the row fits (the tooltips name them).
         shuffle_->setLabel(stacked() ? L"" : tr(L"Karıştır"));
@@ -160,6 +164,36 @@ public:
         sort_->setRect({r.w - 32 - 8 - sortW, y + 10, sortW, 36});
         filterBox_->setRect({r.w - 32 - 8 - 240, y + 8, 240, 40});
         sortLabelX_ = r.w - 32 - 8 - sortW - 8;
+    }
+
+    // A phone's row, as music apps lay it out there: the list's own actions (Geliştir, keep, add, the menu, its search)
+    // from the left edge, shuffle and the big play button at the right one, under the thumb. The row spans the width
+    // instead of leaving its right half empty.
+    void layoutPhoneRow(const Rect& r, float y) {
+        shuffle_->setLabel(L"");
+        enhance_->setLabel(L"");
+        constexpr float kIcon = 40, kGap = 8;
+        play_->setRect({r.w - 56, y, 56, 56});
+        float right = r.w - 56 - 12;
+        if (shuffle_->visible()) {
+            shuffle_->setRect({right - kIcon, y + 8, kIcon, kIcon});
+            right -= kIcon + 12;
+        }
+        float x = -6;   // the icons' glyphs (not their round hit areas) line up with the title's left edge
+        int n = 0;
+        for (Button* b : {enhance_, save_, static_cast<Button*>(offline_), add_, more_}) n += b->visible() ? 1 : 0;
+        // A large zoom: the gaps close before the icons would reach shuffle.
+        const float gap = n > 1 ? std::clamp((right - 4 - x - n * kIcon) / (n - 1), 0.f, kGap) : kGap;
+        for (Button* b : {enhance_, save_, static_cast<Button*>(offline_), add_, more_}) {
+            if (!b->visible()) continue;
+            b->setRect({x, y + 8, kIcon, kIcon});
+            x += kIcon + gap;
+        }
+        // The sort stays in the column header's own menu; the search icon after the others when it fits, its field below.
+        sort_->setRect({});
+        sortLabelX_ = -1;
+        filter_->setRect(x + kIcon <= right + 4 ? Rect{x + 4, y + 12, 32, 32} : Rect{});
+        filterBox_->setRect({0, y + 56 + 8, r.w, 40});
     }
 
     // Liked Songs: the accent tile with the heart; the others: the cover. Drawn by the bar (CollapseBar).

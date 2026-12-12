@@ -173,8 +173,9 @@ bool ScrollPhysics::drag(float delta, double nowMs) {
 
 void ScrollPhysics::fling(float velocity, double nowMs) {
     advance(nowMs);
-    const double v = std::clamp(static_cast<double>(velocity), -tuning_.flingMaxVelocity, tuning_.flingMaxVelocity);
-    if (instant_ || std::abs(v) < tuning_.flingMinVelocity) return;
+    const double vmax = tuning_.flingMaxVelocity / dpPerDip_;
+    const double v = std::clamp(static_cast<double>(velocity), -vmax, vmax);
+    if (instant_ || std::abs(v) < tuning_.flingMinVelocity / dpPerDip_) return;
     if ((v < 0 && x_ <= lo_) || (v > 0 && x_ >= hi_)) return;   // pushed against the end it rests on
     base_ = std::max(base_, nowMs);
     planFling(v);
@@ -187,7 +188,7 @@ void ScrollPhysics::fling(float velocity, double nowMs) {
 // end (a short list, a settings page, used to stop dead against its end or creep up to it).
 void ScrollPhysics::planFling(double v) {
     const double speed = std::abs(v);
-    double dur = std::exp(std::log(0.35 * speed / (tuning_.flingFriction * kFrictionScale)) / (kDecelerationRate - 1));
+    double dur = std::exp(std::log(0.35 * speed / (tuning_.flingFriction * kFrictionScale / dpPerDip_)) / (kDecelerationRate - 1));
     double dist = speed * dur / kStartSpeed;
     const double end = v > 0 ? hi_ : lo_;
     const double room = std::abs(end - x_);

@@ -905,7 +905,7 @@ private:
                         return;
                     }
                     lyricsview::fillRows(t.layout(w1), static_cast<uint32_t>(t.text().size()), lyrWords_, clock, ui::motion::reduced(), lyrFill_);
-                    lyricsview::drawFill(c, t, shape, w1, place, lyrFill_, cl, cl.mulAlpha(0.42f), t.style().size * 0.5f);
+                    lyricsview::drawFill(c, t, shape, w1, place, lyrFill_, cl, cl.mulAlpha(0.42f), t.style().size * (gfx::metrics::phone() ? 1.f : 0.5f));
                 };
                 if (k >= 0.999f) {
                     line(lyrCur_, lyrCurShape_, at(lyrCur_, cy, 1), colr, 1.f);

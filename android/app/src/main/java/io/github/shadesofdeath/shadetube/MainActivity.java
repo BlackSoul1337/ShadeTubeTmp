@@ -35,6 +35,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeSurfaceDestroyed();
     native void nativeForeground(boolean on);
     native void nativeRefreshRate(float hz);   // the display's refresh rate: frames are paced on it
-    native void nativeTouch(int action, float x, float y);
+    native void nativeTouch(int action, float x, float y, long timeNs);
     native void nativeKey(int keyCode, int unicodeChar, int meta, boolean down);
     native void nativeCommitText(String text);
     native void nativeDeleteBefore(int before);
@@ -150,6 +151,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         nativeStart(getFilesDir().getAbsolutePath(), getCacheDir().getAbsolutePath(),
                 music != null ? music.getAbsolutePath() : "", locale, getResources().getDisplayMetrics().density);
         // The refresh rate, now and whenever it changes (60 <-> 90 / 120 Hz on many phones): frames are paced on it.
+        preferFastestMode();
         reportRefreshRate();
         getSystemService(DisplayManager.class).registerDisplayListener(new DisplayManager.DisplayListener() {
             @Override public void onDisplayAdded(int id) {}
@@ -159,6 +161,22 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
         }, ui);
         handleIntent(getIntent());
+    }
+
+    // The display's fastest mode at its current resolution (120 Hz on the phones that have it): a phone that picks the
+    // rate per app otherwise leaves one that draws itself at 60, and scrolling looks half as smooth as elsewhere.
+    private void preferFastestMode() {
+        Display d = getWindowManager().getDefaultDisplay();
+        Display.Mode cur = d.getMode(), best = cur;
+        for (Display.Mode m : d.getSupportedModes()) {
+            if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight() &&
+                m.getRefreshRate() > best.getRefreshRate())
+                best = m;
+        }
+        // The rate alone (not the mode id, which would also hold the display at today's resolution).
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.preferredRefreshRate = best.getRefreshRate();
+        getWindow().setAttributes(lp);
     }
 
     private void reportRefreshRate() {
@@ -634,11 +652,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 action = MotionEvent.ACTION_UP;
             }
             if (action > MotionEvent.ACTION_CANCEL) return true;
+            // Each point with the time the screen sampled it (not when it reached us): the release speed of a scroll
+            // comes from these, and a batch of points delivered at once would otherwise look like one instant.
+            final boolean nanos = Build.VERSION.SDK_INT >= 34;
             if (action == MotionEvent.ACTION_MOVE) {
                 for (int i = 0; i < e.getHistorySize(); ++i)
-                    nativeTouch(action, e.getHistoricalX(0, i), e.getHistoricalY(0, i));
+                    nativeTouch(action, e.getHistoricalX(0, i), e.getHistoricalY(0, i),
+                            nanos ? e.getHistoricalEventTimeNanos(i) : e.getHistoricalEventTime(i) * 1_000_000L);
             }
-            nativeTouch(action, e.getX(0), e.getY(0));
+            nativeTouch(action, e.getX(0), e.getY(0), nanos ? e.getEventTimeNanos() : e.getEventTime() * 1_000_000L);
             return true;
         }
 

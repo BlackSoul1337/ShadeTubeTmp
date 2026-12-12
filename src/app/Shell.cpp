@@ -2742,6 +2742,13 @@ void BottomNav::onMouseUp(const ui::MouseEvent& e) {
     const auto& it = navItems()[static_cast<size_t>(i)];
     if (it.kind != RouteKind::Settings) {
         ctx().router->navigate({it.kind});
+        // The Search tab opens with the keyboard up, ready to type (as phone apps do); coming back to the page by the
+        // back gesture leaves it down. Once the page is in place: navigate() may build it on the next turn.
+        if (it.kind == RouteKind::Search)
+            Dispatcher::post([] {
+                if (auto* r = ctx().router; r && r->currentPage && r->current().kind == RouteKind::Search)
+                    if (auto* page = r->currentPage()) page->focusSearch();
+            });
         return;
     }
     const Sidebar* sb = static_cast<Shell*>(parent())->sidebar();

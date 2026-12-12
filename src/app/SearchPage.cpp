@@ -729,7 +729,8 @@ public:
     }
 
     void onShown() override {
-#ifndef __ANDROID__   // a phone: the keyboard comes up when the field is tapped, not each time the tab opens
+#ifndef __ANDROID__   // a phone: the keyboard comes up from the Search tab (BottomNav) or a tap on the field, not when
+                      // the page comes back by the back gesture
         box_->focus();
 #endif
     }
@@ -922,8 +923,14 @@ SearchPage::SearchPage(std::string initial) {
     else if (!initial.empty()) runSearch(toWide(initial));
 }
 
+namespace {
+// The search box's top: on a phone right under the status bar (the page has no title above it, and a strip of nothing
+// over the one field to tap read as a layout gap), on a desktop with the room the other pages' titles have.
+float boxTop() { return metrics::phone() ? 10.f : 28.f; }
+} // namespace
+
 float SearchPage::headerBottom() const {
-    const float boxBottom = 28 + metrics::searchH;
+    const float boxBottom = boxTop() + metrics::searchH;
     return tabs_ && tabs_->visible() ? tabs_->rect().bottom() + 12 : boxBottom + 12;
 }
 
@@ -932,9 +939,10 @@ void SearchPage::layout() {
     const float x = metrics::pageX, w = std::max(0.f, r.w - metrics::pageX * 2);
     const float bw = metrics::searchH;   // the recognize button: a circle as tall as the box, 12 to its right
     const float boxW = std::max(0.f, std::min(720.f, w - bw - 12));
-    box_->setRect({x, 28, boxW, metrics::searchH});
-    recognize_->setRect({x + boxW + 12, 28, bw, metrics::searchH});
-    if (tabs_) tabs_->setRect({x, 28 + metrics::searchH + 16, w, tabs_->preferredHeight(w)});
+    const float y = boxTop();
+    box_->setRect({x, y, boxW, metrics::searchH});
+    recognize_->setRect({x + boxW + 12, y, bw, metrics::searchH});
+    if (tabs_) tabs_->setRect({x, y + metrics::searchH + (metrics::phone() ? 12.f : 16.f), w, tabs_->preferredHeight(w)});
     const float top = headerBottom();
     scroll_->setRect({0, top, r.w, std::max(0.f, r.h - top)});
 }

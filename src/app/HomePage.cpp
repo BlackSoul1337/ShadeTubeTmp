@@ -324,6 +324,8 @@ std::vector<Item> quickItems(const std::string& skip) {
 void addTop(ui::Column* c, std::wstring meta1, std::wstring meta2) {
     c->add<home::Greeting>(std::move(meta1), std::move(meta2));
     auto* hero = c->add<home::Hero>([] { return heroItem(); });
+    // A phone: the card right under the question it answers (a section's gap there read as a hole in the page).
+    if (gfx::metrics::phone()) c->setSpacingBefore(hero, 14);
     // The hero's context is the first tile otherwise; the grid follows it at the next visit.
     const auto now = heroItem();
     auto items = quickItems(now ? now->context : std::string());

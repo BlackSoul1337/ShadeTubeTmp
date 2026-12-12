@@ -204,8 +204,9 @@ ST_JNI(nativeForeground)(JNIEnv*, jobject, jboolean on) {
     post([on] { st::ui::androidwin::setForeground(on); });
 }
 
-ST_JNI(nativeTouch)(JNIEnv*, jobject, jint action, jfloat x, jfloat y) {
-    post([action, x, y] { st::ui::androidwin::touch(action, x, y); });
+ST_JNI(nativeTouch)(JNIEnv*, jobject, jint action, jfloat x, jfloat y, jlong timeNs) {
+    const double ms = static_cast<double>(timeNs) / 1e6;
+    post([action, x, y, ms] { st::ui::androidwin::touch(action, x, y, ms); });
 }
 
 ST_JNI(nativeKey)(JNIEnv*, jobject, jint keyCode, jint unicodeChar, jint meta, jboolean down) {

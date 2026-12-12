@@ -1,6 +1,7 @@
 #include "app/HomeWidgets.h"
 
 #include "app/SpotifyExport.h"
+#include "app/WinShell.h"
 #include "core/Dispatcher.h"
 #include "core/I18n.h"
 #include "core/Settings.h"
@@ -81,6 +82,9 @@ Greeting::Greeting(std::wstring meta1, std::wstring meta2)
     line2_ = gfx::Text(b, type::displayM.withWeight(300));
 }
 
+// A phone has no title bar over Home: the app's name, small, above the greeting (the desktop's title bar shows it).
+static float brandH() { return metrics::phone() ? 28.f : 0.f; }
+
 float Greeting::size(float width) const { return width >= 900 ? 56.f : width >= 560 ? 44.f : 36.f; }
 
 // One line when "bold light" fits next to the meta column (wide pages) / in the width (narrow ones).
@@ -98,12 +102,20 @@ float Greeting::preferredHeight(float width) {
     const float lines = oneLine(width) || line2_.empty() ? 1.f : 2.f;
     // A phone goes without the mono date / counts lines: small print the greeting doesn't need.
     const float metaBelow = width >= 900 || metrics::phone() ? 0.f : 44.f;
-    return std::ceil(lines * s * 1.02f + 10 + metaBelow);
+    return std::ceil(brandH() + lines * s * 1.02f + 10 + metaBelow);
 }
 
 void Greeting::paint(Canvas& c) {
-    const Rect r = rect();
     const auto& col = colors();
+    Rect r = rect();
+    if (const float bh = brandH(); bh > 0) {
+        // The mark in the accent: it follows the playing song's cover with the rest of the UI, as in the title bar.
+        c.iconRecolored("logo/logo-mark", {r.x, r.y + 2, 16, 16}, Color::rgb(winshell::kLogoAccent), accent().base);
+        c.text(L"ShadeTube", type::body.withSize(13).withWeight(700), {r.x + 22, r.y, 120, 20}, col.fgSecondary,
+               gfx::TextAlign::Leading, gfx::VAlign::Center);
+        r.y += bh;
+        r.h -= bh;
+    }
     const float s = size(r.w);
     const bool one = oneLine(r.w);
     const float lh = std::ceil(s * 1.02f);

@@ -65,6 +65,9 @@ constexpr float kTranslationGap = 6;
 constexpr gfx::TextStyle kBgVocalStyle{20, 600, 1.15f, -0.02f};
 // Word-by-word lyrics: the sung line's words not sung yet, against the sung ones.
 constexpr float kUnsungAlpha = 0.42f;
+// The soft edge of a word's fill, times the font size. A phone: wide enough that a frame's move of the edge is not seen
+// as a step.
+static float fillEdge() { return gfx::metrics::phone() ? 1.f : 0.5f; }
 constexpr float kTabRowH = 40;      // the tab row (tabs + toolbar)
 constexpr float kTabGap = 24;       // between the tab row's labels
 constexpr float kAboutArt = 76;     // Hakkında: album / artist / show pictures
@@ -1243,17 +1246,16 @@ float NowPlayingView::subHeight(int i, float width) {
 }
 
 double NowPlayingView::lyricsFrameMs() {
-    // A line sung word by word fills at ~60 fps (Hareketi azalt: at its next word). Otherwise nothing moves once the
+    // A line sung word by word fills on every display refresh, up to 120 a second (Hareketi azalt: at its next word). Otherwise nothing moves once the
     // emphasis and the scroll have settled: 20 fps while they move, then a wake for the next line (or word) to start.
     const int pos = lyricsClockMs(trackId_) + 150;   // the lookahead updateActive uses
     const bool words = active_ >= 0 && active_ < static_cast<int>(words_.size()) && !words_[active_].empty();
     if (words && lyricsview::singing(words_[active_], pos)) {
         const double refresh = ui::frame::refreshMs();
-        // A frame each time the edge has moved ~4 DIPs (a quarter of its soft edge, half the font size: no visible
-        // step), at most one per display refresh: smooth on any display, and only as many frames as the singing needs
-        // (a held note, a pause between words: none until the next word starts).
-        constexpr double kStepDip = 4;
-        if (!ui::motion::reduced() && fillSpeed_ > 0) return std::clamp(kStepDip / fillSpeed_, refresh, 50.0);
+        // A frame on every display refresh while a word fills: the edge moves a little each frame instead of a few
+        // DIPs every few frames (that pacing read as a fill that crept forward in jerks on a 120 Hz phone). A held
+        // note or a pause between words still waits for the next word.
+        if (!ui::motion::reduced()) return std::max(refresh, 1000.0 / 120);
         const int next = lyricsview::nextWordStart(words_[active_], pos);
         return next < 0 ? 50 : std::clamp(static_cast<double>(next - pos), refresh, 50.0);
     }
@@ -1535,20 +1537,10 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
             if (i == active_) {
                 const auto len = static_cast<uint32_t>(t.text().size());
                 lyricsview::fillRows(t.layout(area.w), len, words_[li], pos + 150, ui::motion::reduced(), fill_);
-                // How fast the edge moves (lyricsFrameMs: a frame per few DIPs of it): where it is 20 ms on.
-                lyricsview::fillRows(t.layout(area.w), len, words_[li], pos + 170, ui::motion::reduced(), fillLater_);
-                float moved = 0;
-                for (size_t row = 0; row < std::min(fill_.size(), fillLater_.size()); ++row) {
-                    const float a = fill_[row], b = fillLater_[row];
-                    const bool aIn = a > -1e8f && a < 1e8f, bIn = b > -1e8f && b < 1e8f;
-                    if (aIn && bIn) moved += b - a;
-                    else if (aIn != bIn) moved += 20;   // a row starts or ends: as if fast
-                }
-                fillSpeed_ = std::max(0.f, moved) / 20.f;
             } else {
                 fill_.assign(64, i < active_ ? 1e9f : -1e9f);
             }
-            lyricsview::drawFill(c, t, shape, area.w, at, fill_, cl, cl.mulAlpha(kUnsungAlpha), t.style().size * 0.5f);
+            lyricsview::drawFill(c, t, shape, area.w, at, fill_, cl, cl.mulAlpha(kUnsungAlpha), t.style().size * fillEdge());
         };
         if (!big) {
             lyricsview::draw(c, lines_[i], shapes_[i], area.w, {{lr.x, lr.y}, 1.f, {ax, 0}}, colr, ratio);
@@ -2319,7 +2311,8 @@ void NowPlayingView::paint(Canvas& c) {
     }
     c.popClip();
 
-    // Frames while playing: the wave flows at ~30 fps, synced lyrics follow at 20 fps, the backdrop drifts at 12 fps;
+    // Frames while playing: the wave flows at ~30 fps, a word being sung fills on every refresh (other synced lyrics
+    // follow at 20 fps), the backdrop drifts at 12 fps;
     // otherwise the time label ticks 4 times a second. Paused: no wake-ups at all.
     if (playing && !covered) {
         double next = 250;
@@ -2330,6 +2323,7 @@ void NowPlayingView::paint(Canvas& c) {
             if (driftMs > 0) {   // the backdrop moves: whole frames
                 // the flowing wave alone: paced by presentation (~30 fps at any refresh rate)
                 if (next == ui::kWaveFrameMs) w->invalidateAfterShown(next);
+                else if (next < ui::kWaveFrameMs) w->invalidateAfterShown(ui::frame::alignToRefresh(next));   // the fill: even frames
                 else w->invalidateAfter(next);
             } else {   // a still backdrop: only the lyrics, the wave and the times change (Linux, Android: just those)
                 // (whole refresh periods: even frames on 90 / 120 Hz too)
