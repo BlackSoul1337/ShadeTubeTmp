@@ -436,15 +436,19 @@ void NowPlayingView::buildToolbar() {
     // An episode's transcript reads like lyrics but has no offset, translation, sharing or full-screen view.
     auto synced = [this] { return state_ == LyricsState::Synced && kind() != Kind::Episode; };
     auto hasText = [this] { return (state_ == LyricsState::Synced || state_ == LyricsState::Plain) && kind() != Kind::Episode; };
+    // A phone keeps the tab row to "Çeviri" and the full-screen button: the row ran off the screen's left edge, and the
+    // full-screen lyrics have the romanization and the timing controls.
+    auto roomy = [] { return !gfx::metrics::phone(); };
+    auto both = [](std::function<bool()> a, std::function<bool()> b) { return [a, b] { return a() && b(); }; };
     toolbar_ = {
         {prevChapter_, Tab::Chapters, nullptr, 2},
         {nextChapter_, Tab::Chapters, nullptr, 0},
         {syncLyrics_, Tab::Lyrics, [this] { return state_ == LyricsState::Plain && kind() == Kind::Song; }, 12},
-        {romanize_, Tab::Lyrics, [this, hasText] { return hasText() && romanization_.offered(); }, 6},
+        {romanize_, Tab::Lyrics, [this, hasText] { return !gfx::metrics::phone() && hasText() && romanization_.offered(); }, 6},
         {translate_, Tab::Lyrics, [this, hasText] { return hasText() && translation_.offered(); }, 12},
-        {earlier_, Tab::Lyrics, synced, 2},
-        {offset_, Tab::Lyrics, synced, 2},
-        {later_, Tab::Lyrics, synced, 12},
+        {earlier_, Tab::Lyrics, both(roomy, synced), 2},
+        {offset_, Tab::Lyrics, both(roomy, synced), 2},
+        {later_, Tab::Lyrics, both(roomy, synced), 12},
         {fullscreen_, Tab::Lyrics, hasText, 6},
 #ifdef __ANDROID__   // ponytail: its PNG / image copy need a file picker and an image clipboard; an Android share sheet would do
         {share_, Tab::Lyrics, [] { return false; }, 0},
@@ -2057,15 +2061,18 @@ void NowPlayingView::paintTrack(Canvas& c) {
             const int pct = static_cast<int>(std::round(std::clamp(m->score, 0.0, 100.0)));
             meta = i18n::format(tr(L"{} · EŞLEŞME %{}"), {meta, std::to_wstring(pct)});   // "03:42 · EŞLEŞME %87"
         }
-        meta_.setText(meta);
-        const float mw = std::ceil(meta_.measure().w);
-        c.text(meta_, {mx, y, mw + 1, metaRect_.h}, label, gfx::VAlign::Center);
+        // A phone leaves the duration and the match score out: the seek row has the length, and "Yanlış eşleşme?" is
+        // what the line is for there.
+        const bool phone = gfx::metrics::phone();
+        meta_.setText(phone ? std::wstring() : meta);
+        const float mw = phone ? 0.f : std::ceil(meta_.measure().w);
+        if (!phone) c.text(meta_, {mx, y, mw + 1, metaRect_.h}, label, gfx::VAlign::Center);
         matchRect_ = {};
         if (t->id.rfind("local:", 0) != 0) {   // the user's own file: nothing was matched
             const std::wstring wrongMatch = tr(L"Yanlış eşleşme?");
             auto wl = gfx::sharedLayout(wrongMatch, type::caption, 400);
             const gfx::TextMetrics wm = gfx::textMetrics(wl.Get());
-            matchRect_ = {mx + mw + 14, y - 1, std::ceil(wm.widthIncludingTrailingWhitespace) + 4, metaRect_.h + 2};
+            matchRect_ = {phone ? mx : mx + mw + 14, y - 1, std::ceil(wm.widthIncludingTrailingWhitespace) + 4, metaRect_.h + 2};
             c.text(wrongMatch, type::caption, matchRect_, hoverMatch_ ? accent().base : col.fgSecondary, gfx::TextAlign::Leading,
                    gfx::VAlign::Center);
         }

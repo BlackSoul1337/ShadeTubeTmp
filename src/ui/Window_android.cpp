@@ -103,6 +103,7 @@ std::vector<Window*>& allWindows() {
 // The surface and the window drawing on it (UI thread).
 ANativeWindow* g_surface = nullptr;
 int g_surfW = 0, g_surfH = 0;
+int g_imePx = 0;   // the soft keyboard's cover over the surface's bottom (px): the window's height leaves it out
 bool g_foreground = true;
 Window* g_bound = nullptr;
 
@@ -757,6 +758,7 @@ struct WindowGtkAccess {
             }
             g.keyboardShown = false;   // the system hid it meanwhile
             g.imeVisible = false;
+            if (std::exchange(g_imePx, 0) != 0) w.resized();
             syncKeyboard(w);
             w.invalidate();
         }
@@ -765,8 +767,13 @@ struct WindowGtkAccess {
 
     static bool imeShown(const Window& w) { return w.gtk_->imeVisible; }
 
-    static void imeVisible(Window& w, bool on) {
+    static void imeVisible(Window& w, bool on, int coverPx) {
         auto& g = *w.gtk_;
+        const int cover = on ? std::clamp(coverPx, 0, std::max(0, g_surfH - 1)) : 0;
+        if (cover != g_imePx) {
+            g_imePx = cover;
+            w.resized();   // the window's height above the keyboard (the surface keeps its size: no stretched frame)
+        }
         const bool was = g.imeVisible;
         g.imeVisible = on;
         // Put away by the user (Back, the home gesture) while a field wanted it: the field lets go, or Android shows the
@@ -893,10 +900,13 @@ void deleteBefore(int before) {
     }
 }
 
-void imeVisible(bool on) {
-    if (!g_bound) return;
+void imeVisible(bool on, int coverPx) {
+    if (!g_bound) {
+        g_imePx = on ? std::max(0, coverPx) : 0;
+        return;
+    }
     try {
-        WindowGtkAccess::imeVisible(*g_bound, on);
+        WindowGtkAccess::imeVisible(*g_bound, on, coverPx);
     } catch (const std::exception& e) {
         ST_LOG_ERROR("ui", "keyboard visibility handler failed: {}", e.what());
     }
@@ -1317,7 +1327,7 @@ void Window::resized() {
     scale_ = dpiScale() * zoom_;
     if (this == g_bound && g_surfW > 0) {
         widthDip_ = g_surfW / scale_;
-        heightDip_ = g_surfH / scale_;
+        heightDip_ = std::max(1, g_surfH - g_imePx) / scale_;
     } else {
         widthDip_ = options_.width / zoom_;
         heightDip_ = options_.height / zoom_;

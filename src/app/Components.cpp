@@ -411,7 +411,8 @@ void SectionHeader::paint(Canvas& c) {
     }
     const float tw = std::min(titleW_, room);
     c.text(title_, {r.x, r.y, tw + 1, 36}, colors().fgPrimary, gfx::VAlign::Center);
-    if (!meta_.empty() && tw + 14 + 24 < room)
+    // A phone leaves the meta out (a source tag, a count in tiny mono type next to every shelf's title is noise there).
+    if (!meta_.empty() && !gfx::metrics::phone() && tw + 14 + 24 < room)
         c.text(meta_, {r.x + tw + 14, r.y + 4, room - tw - 14, 36}, colors().fgTertiary, gfx::VAlign::Center);
     c.hline(r.x, r.right(), r.y + 44, colors().hairDefault);
     paintChildren(c);

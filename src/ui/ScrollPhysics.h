@@ -77,8 +77,8 @@ public:
     // Touch: the position moves by `delta` DIP at once, clamped (a finger dragging the content). Stops any motion.
     // False when it could not move.
     bool drag(float delta, double nowMs);
-    // The finger lifted at `velocity` DIP/s (the position's direction): it glides on and slows down. Too slow, or
-    // against the bound it rests on: no fling.
+    // The finger lifted at `velocity` DIP/s (the position's direction): it glides on and slows down. One that would
+    // run past a bound slows down sooner and reaches it crawling. Too slow, or against the bound it rests on: no fling.
     void fling(float velocity, double nowMs);
     bool flinging() const { return moving_ && fling_; }
     // A finger came down: whatever moves stops where it is.
@@ -106,7 +106,8 @@ private:
     double streak_ = 0;              // notches of the current fast run before the next one
     // Fling (moving_ && fling_): x = x0 + v0 tau (1 - e^(-t / tau)) since flingStart_
     bool fling_ = false;
-    double flingX0_ = 0, flingV0_ = 0, flingStart_ = 0;
+    double flingX0_ = 0, flingV0_ = 0, flingStart_ = 0, flingTau_ = 0.4;   // flingTau_: seconds (planFling)
+    void planFling(double v);
 };
 
 } // namespace st::ui

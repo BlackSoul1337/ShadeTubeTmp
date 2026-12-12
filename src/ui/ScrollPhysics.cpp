@@ -37,7 +37,7 @@ void ScrollPhysics::advance(double nowMs) {
     if (nowMs <= base_) return;
     if (fling_) {
         base_ = nowMs;
-        const double tau = tuning_.flingTauMs * 0.001, k = std::exp(-(nowMs - flingStart_) * 0.001 / tau);
+        const double tau = flingTau_, k = std::exp(-(nowMs - flingStart_) * 0.001 / tau);
         x_ = flingX0_ + flingV0_ * tau * (1 - k);
         v_ = flingV0_ * k;
         const bool atBound = x_ <= lo_ || x_ >= hi_;
@@ -78,7 +78,10 @@ void ScrollPhysics::setBounds(float lo, float hi, double nowMs) {
     }
     t_ = std::clamp(t_, lo_, hi_);
     if (fling_) {   // the content changed under a fling: it goes on within the new range, or stops at its end
-        if (!outside) return;
+        if (!outside) {
+            planFling(v_);   // eased into the new end, if it reaches it
+            return;
+        }
         t_ = x_;
         moving_ = fling_ = false;
         return;
@@ -158,15 +161,29 @@ void ScrollPhysics::fling(float velocity, double nowMs) {
     const double v = std::clamp(static_cast<double>(velocity), -tuning_.flingMaxVelocity, tuning_.flingMaxVelocity);
     if (instant_ || std::abs(v) < tuning_.flingMinVelocity) return;
     if ((v < 0 && x_ <= lo_) || (v > 0 && x_ >= hi_)) return;   // pushed against the end it rests on
-    const double tau = tuning_.flingTauMs * 0.001;
     base_ = std::max(base_, nowMs);
+    planFling(v);
+    feel_ = ScrollFeel::Touch;
+    moving_ = fling_ = true;
+}
+
+// A fling from x_ at velocity v, from base_: it travels v * tau. One that would run past an end glides into it
+// instead: a shorter tau brings it to the end just as it slows to flingMinVelocity, so it never hits the end at full
+// speed (a short list, a settings page, used to stop dead against its top or bottom).
+void ScrollPhysics::planFling(double v) {
+    double tau = tuning_.flingTauMs * 0.001;
+    const double vMin = tuning_.flingMinVelocity;
+    const double end = v > 0 ? hi_ : lo_;
+    const double room = end - x_;   // the same sign as v when the end is ahead
+    if (std::abs(v) > vMin && room * v > 0 && std::abs(v) * tau > std::abs(room) + vMin * tau)
+        tau = std::max(0.02, std::abs(room) / (std::abs(v) - vMin));
+    flingTau_ = tau;
     flingX0_ = x_;
     flingV0_ = v;
     flingStart_ = base_;
     v_ = v;
-    t_ = std::clamp(x_ + v * tau, lo_, hi_);   // where it comes to rest (target(): reveals, saved offsets)
-    feel_ = ScrollFeel::Touch;
-    moving_ = fling_ = true;
+    // Where it comes to rest (target(): reveals, saved offsets).
+    t_ = std::clamp(x_ + v * tau - (v > 0 ? vMin : -vMin) * tau, lo_, hi_);
 }
 
 void ScrollPhysics::stop(double nowMs) {

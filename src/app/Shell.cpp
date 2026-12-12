@@ -2528,6 +2528,8 @@ void Shell::layout() {
         return;
     }
     bottomNav_->setVisible(false);
+    titleBar_->setVisible(true);
+    phoneBarHidden_ = false;
     setToastInset(metrics::playerBarH + 16);
     const float top = metrics::titleBarH, bottom = r.h - metrics::playerBarH;
     titleBar_->setRect({0, 0, r.w, top});
@@ -2684,9 +2686,14 @@ void Shell::layoutCompact() {
 #else
     constexpr bool ime = false;
 #endif
-    const float top = metrics::titleBarH, navY = ime ? r.h : r.h - BottomNav::kHeight,
+    // A phone has no title bar over its pages: the logo and the catalog tag cost a row on every page (the catalog is
+    // in Ayarlar › Katalog, back is the system's gesture). It stays for Now Playing (its chevron and "playing from")
+    // and while a private session is on (its chip).
+    phoneBarHidden_ = metrics::phone() && !PrivateSessionChip::visibleNow();
+    const float barH = metrics::titleBarH, top = phoneBarHidden_ ? 0.f : barH, navY = ime ? r.h : r.h - BottomNav::kHeight,
                 barY = navY - (playing && !ime ? PlayerBar::kCompactH : 0.f);
-    titleBar_->setRect({0, 0, r.w, top});
+    titleBar_->setRect({0, 0, r.w, barH});
+    titleBar_->setVisible(!phoneBarHidden_ || nowPlaying_ || npAnim_.running());
     connect_->setVisible(false);
     sidebar_->setVisible(false);
     edge_->setVisible(false);
@@ -2706,7 +2713,7 @@ void Shell::layoutCompact() {
     pageHost_->setVisible(!nowPlaying_ && !queue && !jam);
     sideShown_ = nullptr;
     sideLeaving_ = nullptr;
-    nowPlayingView_->setTopInset(top);
+    nowPlayingView_->setTopInset(barH);
     nowPlayingView_->setRect({0, 0, r.w, r.h});
     nowPlayingView_->setVisible(nowPlaying_ || npAnim_.running());
     bottomNav_->setVisible(!nowPlaying_ && !ime);
@@ -2763,9 +2770,10 @@ void Shell::paint(Canvas& c) {
                 c.pushTransform(gfx::Matrix::Translation(0, std::round((1 - t) * child->rect().h)));
                 c.fillSurface(child->rect());
                 child->paint(c);
-                if (nowPlaying_) titleBar_->paint(c);
+                const bool rides = nowPlaying_ || phoneBarHidden_;   // no title bar of the page's to stay put
+                if (rides) titleBar_->paint(c);
                 c.popTransform();
-                if (!nowPlaying_) titleBar_->paint(c);
+                if (!rides) titleBar_->paint(c);
             } else {
                 c.pushOpacity(t);
                 child->paint(c);

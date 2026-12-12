@@ -777,10 +777,13 @@ ComPtr<TextLayout> makeFamilyLayout(std::wstring_view text, const std::wstring& 
     return layout;
 }
 
-ComPtr<TextLayout> makeLayout(std::wstring_view text, const TextStyle& style, float maxWidth, const TextOptions& opts,
+ComPtr<TextLayout> makeLayout(std::wstring_view text, const TextStyle& asked, float maxWidth, const TextOptions& opts,
                               float maxHeight) {
+    TextStyle style = asked;
+    style.size = displaySize(asked.size);   // a phone's larger small text (setPhoneText)
     const float lineH = style.size * style.lineHeight;
-    float h = maxHeight;
+    // A height the caller fit to the asked size holds as many lines at the larger one.
+    float h = maxHeight > 0 && asked.size > 0 ? maxHeight * (style.size / asked.size) : maxHeight;
     if (h <= 0) h = opts.wrap ? 100000.f : lineH;
     if (opts.wrap && opts.maxLines > 0) h = std::min(h, lineH * static_cast<float>(opts.maxLines) + 0.5f);
 

@@ -57,6 +57,7 @@
 #include "core/SafeFile.h"
 #include "core/Settings.h"
 #include "core/ThreadPool.h"
+#include "gfx/Text.h"
 #include "core/Utf.h"
 #include "gfx/Device.h"
 #include "gfx/Icons.h"
@@ -276,6 +277,13 @@ App::App(LaunchOptions options) : options_(std::move(options)) {
     // The phone layout from the first page on (Shell::layout switches it when the window's width crosses 600 DIPs).
 #ifdef __ANDROID__
     gfx::metrics::setCompact(android::callBool("isPhone", "()Z"));
+    {   // a phone's small text larger, and the system's font size setting (before the first text is laid out)
+        float fontScale = 1.f;
+        try {
+            fontScale = std::stof(android::callString("fontScale", "()Ljava/lang/String;"));
+        } catch (const std::exception&) {}
+        gfx::setPhoneText(gfx::metrics::compact(), fontScale);
+    }
 #else
     gfx::metrics::setCompact(window_->clientRect().w < 600);
 #endif

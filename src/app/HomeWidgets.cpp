@@ -96,7 +96,8 @@ bool Greeting::oneLine(float width) {
 float Greeting::preferredHeight(float width) {
     const float s = size(width);
     const float lines = oneLine(width) || line2_.empty() ? 1.f : 2.f;
-    const float metaBelow = width >= 900 ? 0.f : 44.f;
+    // A phone goes without the mono date / counts lines: small print the greeting doesn't need.
+    const float metaBelow = width >= 900 || metrics::phone() ? 0.f : 44.f;
     return std::ceil(lines * s * 1.02f + 10 + metaBelow);
 }
 
@@ -112,7 +113,8 @@ void Greeting::paint(Canvas& c) {
         if (one) c.text(line2_, {r.x - 2 + w1 + std::round(s * 0.24f), r.y, r.w, lh + 12}, col.fgPrimary);
         else c.text(line2_, {r.x - 2, r.y + lh, r.w, lh + 12}, col.fgPrimary);
     }
-    // Mono meta: right-aligned on the headline's last line (wide), else under it.
+    // Mono meta: right-aligned on the headline's last line (wide), else under it (not on a phone).
+    if (metrics::phone()) return;
     const float mw = std::ceil(std::max(meta1_.measure().w, meta2_.measure().w)) + 1;
     if (r.w >= 900) {
         const float bottom = r.y + (one || line2_.empty() ? lh : 2 * lh);

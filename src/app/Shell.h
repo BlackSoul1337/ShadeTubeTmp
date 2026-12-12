@@ -368,6 +368,7 @@ private:
     bool nowPlaying_ = false, queueOpen_ = false, connectMode_ = false;
     bool jamOpen_ = false;
     bool npActive_ = false;   // Now Playing holds its resources (activate() ran, deactivate() not yet)
+    bool phoneBarHidden_ = false;   // a phone's pages go without the title bar (layoutCompact)
     ui::Anim npAnim_;
     // The side panels (queue, "Birlikte dinle") open and close with the overlay family's motion: the
     // page takes its new width at once, the panel fades in sliding 16 DIP from the right (motion::medium, decelerate)

@@ -180,6 +180,13 @@ struct TextOptions {
     bool operator==(const TextOptions&) const = default;
 };
 
+// Phones: small text grows toward 15 DIP (a 10 DIP mono label is 12, a 12 DIP caption 13.2; 15 and up as they are),
+// then all text follows the system font size setting (`fontScale`, 0.85-1.3). Set once, before the first text is laid
+// out (App, from the activity); off (1:1) everywhere else.
+void setPhoneText(bool on, float fontScale = 1.f);
+// The size `size` is laid out at (setPhoneText).
+float displaySize(float size);
+
 class Fonts {
 public:
     static void init();       // builds the private collection from embedded fonts

@@ -224,8 +224,8 @@ ST_JNI(nativeBack)(JNIEnv*, jobject) {
     post([] { st::ui::androidwin::back(); });
 }
 
-ST_JNI(nativeImeVisible)(JNIEnv*, jobject, jboolean visible) {
-    post([on = static_cast<bool>(visible)] { st::ui::androidwin::imeVisible(on); });
+ST_JNI(nativeImeVisible)(JNIEnv*, jobject, jboolean visible, jint coverPx) {
+    post([on = static_cast<bool>(visible), coverPx] { st::ui::androidwin::imeVisible(on, coverPx); });
 }
 
 // A link the activity was opened with (shadetube: / Spotify / YouTube, a share).

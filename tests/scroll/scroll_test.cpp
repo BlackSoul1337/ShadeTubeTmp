@@ -13,7 +13,7 @@
 //   instant    reduce motion: every move lands at once
 //   frames     SmoothScroll (frame clock) asks for frames only while it moves; wheel::step follows the system setting
 //   touch      a finger drags the position 1:1 with no lag and stops a glide or fling where it is; a fling travels
-//              about v0 * tau, slows down monotonically, is the same at any frame rate, and stops hard at a bound
+//              about v0 * tau, slows down monotonically, is the same at any frame rate, and glides into a bound it would pass
 //   scroll_test
 #include "ui/Anim.h"
 #include "ui/ScrollPhysics.h"
@@ -509,6 +509,25 @@ void testTouch() {
     for (const auto& x : e)
         if (x.x > 1200.f) inside = false;
     CHECK(inside && p.position() == 1200.f && !p.moving() && p.velocity() == 0.f);
+    // A fling that would run far past the end glides into it: slower and slower, and only crawling when it gets there
+    // (a short page used to stop dead against its end at the finger's speed).
+    {
+        ScrollPhysics g;
+        g.setBounds(0, 1200, 0);
+        g.snap(400);
+        g.fling(3000, 0);
+        double prevX = g.position(), lastStep = 1e9;
+        bool easing = true;
+        for (double u = kFrame60; g.moving() && u < 3000; u += kFrame60) {
+            g.advance(u);
+            const double step = g.position() - prevX;
+            if (step > lastStep + 1e-3) easing = false;
+            lastStep = step;
+            prevX = g.position();
+        }
+        CHECK(easing && g.position() == 1200.f && !g.moving());
+        CHECK(lastStep < 3.0);   // under ~180 DIP/s on its last frame, not the 3000 it started with
+    }
     // Against the bound it rests on, or too slow: no fling.
     p.fling(500, t + 1300);
     CHECK(!p.moving());

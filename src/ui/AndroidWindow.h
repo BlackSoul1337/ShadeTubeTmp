@@ -27,9 +27,10 @@ void commitText(std::string_view utf8);
 void deleteBefore(int before);
 // The system back gesture / button: closes the topmost overlay (Esc), else goes back a page.
 void back();
-// The soft keyboard came up or went away (as the window's insets show it). Put away by the user (Back, the launcher)
-// while a text field wanted it: the field lets go of the focus, so it doesn't pop up again by itself.
-void imeVisible(bool on);
+// The soft keyboard came up or went away (as the window's insets show it), covering the surface's bottom `coverPx`
+// pixels (0: down). The surface keeps its size; the window lays out above the keyboard. Put away by the user (Back,
+// the launcher) while a text field wanted it: the field lets go of the focus, so it doesn't pop up again by itself.
+void imeVisible(bool on, int coverPx);
 // The soft keyboard is up: the phone layout hides its bottom bars above it.
 bool imeShown();
 

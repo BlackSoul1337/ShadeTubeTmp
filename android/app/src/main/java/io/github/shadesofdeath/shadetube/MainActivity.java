@@ -69,7 +69,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeCommitText(String text);
     native void nativeDeleteBefore(int before);
     native void nativeBack();
-    native void nativeImeVisible(boolean visible);   // the soft keyboard came up / went away (Back, the launcher...)
+    // The soft keyboard came up / went away (Back, the launcher...) and how much of the surface it covers (pixels above
+    // the surface's bottom edge, 0 when it is down).
+    native void nativeImeVisible(boolean visible, int coverPx);
     native void nativeOpenLink(String link);
     static native void nativeLoginResult(String cookieHeader);
     static native void nativeMediaButton(int button);   // Smtc_android.cpp (Media.java's session and notification)
@@ -100,34 +102,37 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         view = new AppView(this);
         root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        // The surface stays clear of the status bar, the navigation bar, a display cutout and the soft keyboard.
+        // The surface stays clear of the status bar, the navigation bar and a display cutout. The soft keyboard does
+        // not resize it: a new surface size costs a frame of the old picture stretched to the new size (the search
+        // field flashed larger when the keyboard went away), so the app lays out above the keyboard instead.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int l, t, r, b;
+            int l, t, r, b, ime;
+            boolean imeShown;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
                         | WindowInsets.Type.displayCutout());
-                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
                 l = bars.left;
                 t = bars.top;
                 r = bars.right;
-                b = Math.max(bars.bottom, ime.bottom);
-                boolean imeShown = insets.isVisible(WindowInsets.Type.ime());
-                if (imeShown != imeVisible) {
-                    imeVisible = imeShown;
-                    nativeImeVisible(imeShown);
-                }
+                b = bars.bottom;
+                ime = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom - b);
+                imeShown = insets.isVisible(WindowInsets.Type.ime());
             } else {
                 l = insets.getSystemWindowInsetLeft();
                 t = insets.getSystemWindowInsetTop();
                 r = insets.getSystemWindowInsetRight();
-                b = insets.getSystemWindowInsetBottom();
+                // The stable insets leave the keyboard out; the system window's bottom inset has it.
+                b = Math.min(insets.getStableInsetBottom(), insets.getSystemWindowInsetBottom());
+                ime = Math.max(0, insets.getSystemWindowInsetBottom() - b);
                 // Android 10 has no ime() type: a bottom inset this tall is the keyboard (the navigation bar is
                 // never near 15 % of the screen).
-                boolean imeShown = b > getResources().getDisplayMetrics().heightPixels * 0.15f;
-                if (imeShown != imeVisible) {
-                    imeVisible = imeShown;
-                    nativeImeVisible(imeShown);
-                }
+                imeShown = ime > getResources().getDisplayMetrics().heightPixels * 0.15f;
+            }
+            if (!imeShown) ime = 0;
+            if (imeShown != imeVisible || ime != imeCover) {
+                imeVisible = imeShown;
+                imeCover = ime;
+                nativeImeVisible(imeShown, ime);
             }
             v.setPadding(l, t, r, b);
             return insets;
@@ -232,6 +237,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private volatile boolean keyboardWanted;
     private boolean imeVisible;   // UI thread: the soft keyboard as the window's insets last showed it
+    private int imeCover;         // UI thread: the surface pixels it covers (nativeImeVisible's)
     private volatile boolean imeSearch;   // the focused field searches: the keyboard's Enter key is a search key
 
     public void setImeSearch(boolean search) {
@@ -354,6 +360,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // A phone (the compact layout from the start): its narrow side under 600 dp.
     public boolean isPhone() {
         return getResources().getConfiguration().smallestScreenWidthDp < 600;
+    }
+
+    // The system's font size setting (Settings > Display > Font size): 1 is the default.
+    public String fontScale() {
+        return Float.toString(getResources().getConfiguration().fontScale);
     }
 
     public boolean isNightMode() {

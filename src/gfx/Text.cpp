@@ -3,6 +3,7 @@
 #include "core/Utf.h"
 
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 #include <unordered_map>
 
@@ -51,6 +52,23 @@ Size Text::measure(float maxWidth, float maxHeight) {
     if (!l) return {};
     const TextMetrics m = textMetrics(l);
     return {m.widthIncludingTrailingWhitespace, m.height};
+}
+
+namespace {
+bool g_phoneText = false;
+float g_fontScale = 1.f;
+} // namespace
+
+void setPhoneText(bool on, float fontScale) {
+    g_phoneText = on;
+    g_fontScale = on ? std::clamp(std::isfinite(fontScale) ? fontScale : 1.f, 0.85f, 1.3f) : 1.f;
+}
+
+float displaySize(float size) {
+    if (!g_phoneText) return size;
+    constexpr float kFloor = 15.f;   // Material's body size: the smaller roles move 40 % of the way to it
+    if (size < kFloor) size += (kFloor - size) * 0.4f;
+    return size * g_fontScale;
 }
 
 bool Text::isTrimmed(float maxWidth) {
