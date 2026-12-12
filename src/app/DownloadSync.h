@@ -38,8 +38,9 @@ bool isSynced(const std::string& ruleId);
 // Adds the rule and syncs it right away (unless sync is paused). Toasts what happens.
 void enable(const Target& t);
 // Asks whether to keep the downloaded songs, then removes the rule (keep: they become the user's own downloads;
-// delete: their files go, unless another rule or the user wants them).
-void confirmDisable(const std::string& ruleId);
+// delete: their files go, unless another rule or the user wants them). listGone: the list itself was just deleted, so
+// the rule can't stay: no "Vazgeç", and closing the dialog keeps the songs.
+void confirmDisable(const std::string& ruleId, bool listGone = false);
 void syncNow(const std::string& ruleId = {});   // a forced pass over one rule ("" = all)
 void retryFailed(const std::string& ruleId);    // clears the failure count of its tracks and syncs it
 

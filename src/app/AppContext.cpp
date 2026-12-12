@@ -720,7 +720,7 @@ void confirmDeletePlaylist(const std::string& id, const std::wstring& name) {
                             leavePlaylistPage(id);
                             // A list kept offline: its sync rule would keep retrying a list that is gone ("Liste
                             // bulunamadı") and hold its downloads. Ask, as turning sync off does, whether to keep them.
-                            if (sync::isSynced(id)) sync::confirmDisable(id);
+                            if (sync::isSynced(id)) sync::confirmDisable(id, /*listGone=*/true);
                         },
                         true);
 }

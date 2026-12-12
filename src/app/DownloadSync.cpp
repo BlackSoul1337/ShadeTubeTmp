@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <unordered_set>
 
@@ -812,7 +813,7 @@ void enable(const Target& t) {
     else e.pass.push_back(t.id);
 }
 
-void confirmDisable(const std::string& ruleId) {
+void confirmDisable(const std::string& ruleId, bool listGone) {
     const Rule* r = findRule(engine().state, ruleId);
     if (!r) return;
     const Snapshot snap = snapshot();
@@ -828,9 +829,31 @@ void confirmDisable(const std::string& ruleId) {
                      {displayName(*r)}));
     if (!d) return;
     const std::string id = ruleId;
-    d->addButton(tr(L"Vazgeç"), ui::ButtonKind::Ghost, {});
-    d->addButton(tr(L"Şarkıları sil"), ui::ButtonKind::Secondary, [id] { removeRule(id, true); })->setDestructive(true);
-    d->addButton(tr(L"Şarkıları sakla"), ui::ButtonKind::Primary, [id] { removeRule(id, false); });
+    // The buttons close the dialog themselves, after they have chosen: a closing button runs onClosed first.
+    auto chosen = std::make_shared<bool>(false);
+    if (!listGone) d->addButton(tr(L"Vazgeç"), ui::ButtonKind::Ghost, {});
+    d->addButton(
+        tr(L"Şarkıları sil"), ui::ButtonKind::Secondary,
+        [d, id, chosen] {
+            *chosen = true;
+            d->close();
+            removeRule(id, true);
+        },
+        false)
+        ->setDestructive(true);
+    d->addButton(
+        tr(L"Şarkıları sakla"), ui::ButtonKind::Primary,
+        [d, id, chosen] {
+            *chosen = true;
+            d->close();
+            removeRule(id, false);
+        },
+        false);
+    // The list is gone: Escape or a click outside must not leave its rule retrying a list that no longer exists.
+    if (listGone)
+        d->onClosed = [id, chosen] {
+            if (!*chosen) removeRule(id, false);
+        };
 }
 
 void syncNow(const std::string& ruleId) {
