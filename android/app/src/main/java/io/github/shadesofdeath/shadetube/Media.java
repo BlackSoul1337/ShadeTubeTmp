@@ -24,9 +24,6 @@ import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 
 final class Media {
     static final int NOTIFICATION_ID = 1;
@@ -41,7 +38,7 @@ final class Media {
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
     private static MediaSession session;
-    private static String metaKey = "", coverUrl = "";
+    private static String metaKey = "", coverFile = "";
     private static Bitmap cover;
     private static String title = "", artist = "";
     private static boolean playing, canPrev, canNext;
@@ -55,7 +52,7 @@ final class Media {
 
     private Media() {}
 
-    static void update(Context c, String t, String a, String album, String url, boolean play, long pos, long dur,
+    static void update(Context c, String t, String a, String album, String coverPath, boolean play, long pos, long dur,
                        boolean prev, boolean next) {
         ensure(c);
         if (play && !playing) resumeOnGain = false;   // playing again (the user, or the resume itself)
@@ -68,15 +65,17 @@ final class Media {
         playing = play;
         canPrev = prev;
         canNext = next;
+        // The cover is a local file (Smtc_android.cpp fetches it); it may arrive after the track's first update.
         final String key = t + '\u001f' + a + '\u001f' + album + '\u001f' + dur;
-        if (!key.equals(metaKey)) {
+        final boolean coverChanged = !coverPath.equals(coverFile);
+        if (coverChanged) {
+            coverFile = coverPath;
+            cover = null;
+        }
+        if (!key.equals(metaKey) || coverChanged) {
             metaKey = key;
-            if (!url.equals(coverUrl)) {
-                coverUrl = url;
-                cover = null;
-                if (!url.isEmpty()) loadCover(c, url);
-            }
             setMetadata(album, dur);
+            if (coverChanged && !coverPath.isEmpty()) loadCover(c, coverPath);
         }
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
@@ -163,22 +162,24 @@ final class Media {
         session.setMetadata(b.build());
     }
 
-    // ponytail: one cover download per track change, no cache; the native image cache could hand over its bitmap.
-    private static void loadCover(Context c, String url) {
+    // The cover decoded off the main thread, scaled down to about 512 px (the system's players draw it small).
+    private static void loadCover(Context c, String path) {
         new Thread(() -> {
             Bitmap bmp = null;
             try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(10000);
-                try (InputStream in = conn.getInputStream()) {
-                    bmp = BitmapFactory.decodeStream(in);
-                }
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(path, o);
+                int sample = 1;
+                while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= 512) sample *= 2;
+                o = new BitmapFactory.Options();
+                o.inSampleSize = sample;
+                bmp = BitmapFactory.decodeFile(path, o);
             } catch (Exception ignored) {
             }
             final Bitmap got = bmp;
             main.post(() -> {
-                if (got == null || !url.equals(coverUrl) || session == null) return;
+                if (got == null || !path.equals(coverFile) || session == null) return;
                 cover = got;
                 MediaMetadata m = session.getController().getMetadata();
                 MediaMetadata.Builder b = m != null ? new MediaMetadata.Builder(m) : new MediaMetadata.Builder();

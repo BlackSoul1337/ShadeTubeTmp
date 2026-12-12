@@ -3,18 +3,30 @@
 // activity keeps PlaybackService in the foreground so the system lets the app play on in the background.
 //
 // Buttons arrive on Android's main thread (MainActivity: nativeMediaButton / nativeMediaSeek) and are posted to the UI
-// thread, where they reach the one live Smtc (none after its destruction). The cover: its URL, loaded by the activity.
+// thread, where they reach the one live Smtc (none after its destruction). The cover: fetched through the app's own HTTP
+// stack (its proxy, like MPRIS on Linux) into <cache>/media, and the activity gets the local file ("" while it loads).
+// A cover that arrives with the track a moment later (the album's images filled in) counts as a change and is pushed.
 // Volume, shuffle and repeat have no notification controls here.
 #include "app/Smtc.h"
 
 #include "core/Android.h"
+#include "core/Async.h"
 #include "core/Dispatcher.h"
+#include "core/Http.h"
 #include "core/Log.h"
+#include "core/Paths.h"
 
+#include <glib.h>
 #include <jni.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <string>
+#include <vector>
 
 namespace st::app {
 
@@ -26,7 +38,29 @@ std::string coverUrl(const catalog::Track& t) {
     const auto* img = catalog::pickImage(t.album.images, 480);
     if (!img) return {};
     const std::string& u = img->url;
-    return u.rfind("https://", 0) == 0 || u.rfind("http://", 0) == 0 ? u : std::string{};
+    if (u.rfind("https://", 0) == 0 || u.rfind("http://", 0) == 0 || u.rfind("file://", 0) == 0) return u;
+    return {};
+}
+
+// The local library's cover (a file:// URL): its path when the file is there, else "".
+std::string localCoverPath(const std::string& cover) {
+    if (cover.rfind("file://", 0) != 0) return {};
+    gchar* path = g_filename_from_uri(cover.c_str(), nullptr, nullptr);
+    if (!path) return {};
+    std::string out;
+    if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) out = path;
+    g_free(path);
+    return out;
+}
+
+// FNV-1a: a stable, path-safe file name for a cover URL.
+std::string hashHex(std::string_view s) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : s) {
+        h ^= c;
+        h *= 1099511628211ull;
+    }
+    return std::format("{:016x}", h);
 }
 
 std::string joinArtists(const catalog::Track& t) {
@@ -43,7 +77,10 @@ std::string joinArtists(const catalog::Track& t) {
 
 struct Smtc::Impl {
     bool ready = false;
-    std::string trackKey, title, artist, album, cover;
+    Lifetime life;          // cover downloads
+    std::string trackKey, title, artist, album;
+    std::string coverFor;   // the cover URL of the track on screen
+    std::string cover;      // its local file, handed to the activity ("" while it loads / none)
     bool playing = false, canPrev = true, canNext = true;
     int64_t position = 0, duration = 0;
 
@@ -87,16 +124,70 @@ bool Smtc::ready() const { return impl_->ready; }
 
 void Smtc::setTrack(const catalog::Track& t) {
     auto& i = *impl_;
-    const std::string key = t.id + '\x1f' + t.name;
+    const std::string url = coverUrl(t);
+    const std::string artist = joinArtists(t);
+    const std::string id = t.id + '\x1f' + t.name;
+    const std::string key = id + '\x1f' + artist + '\x1f' + t.album.name + '\x1f' + url;
     if (key == i.trackKey) return;
+    const bool newTrack = i.trackKey.rfind(id + '\x1f', 0) != 0;
     i.trackKey = key;
     i.title = t.name;
-    i.artist = joinArtists(t);
+    i.artist = artist;
     i.album = t.album.name;
-    i.cover = coverUrl(t);
-    i.position = 0;
-    i.duration = t.durationMs;
+    if (newTrack) {
+        i.position = 0;
+        i.duration = t.durationMs;
+    }
+    if (url != i.coverFor) {
+        i.coverFor = url;
+        i.cover = localCoverPath(url);
+    }
     i.push();
+    if (url.empty() || !i.cover.empty() || url.rfind("file://", 0) == 0) return;
+
+    // The cover to <cache>/media/<hash>.img, reused while it is there; the newest few files stay.
+    const std::filesystem::path dir = paths::cacheDir() / "media";
+    const std::filesystem::path file = dir / (hashHex(url) + ".img");
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec) && std::filesystem::file_size(file, ec) > 0) {
+        i.cover = file.string();
+        i.push();
+        return;
+    }
+    async(
+        Priority::Low, i.life.ref(),
+        [url, dir, file] {
+            http::Limits limits;
+            limits.maxBytes = 4 * 1024 * 1024;
+            limits.timeout = std::chrono::seconds(20);
+            limits.accept = [](std::string_view type) { return type.starts_with("image/"); };
+            auto r = http::getLimited(url, limits);
+            if (r.statusCode < 200 || r.statusCode >= 300 || r.body.empty()) throw std::runtime_error(std::format("HTTP {}", r.statusCode));
+            std::error_code ec2;
+            std::filesystem::create_directories(dir, ec2);
+            std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> old;
+            for (const auto& e : std::filesystem::directory_iterator(dir, ec2))
+                if (e.is_regular_file(ec2)) old.emplace_back(e.last_write_time(ec2), e.path());
+            std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            for (size_t k = 3; k < old.size(); ++k) std::filesystem::remove(old[k].second, ec2);
+            const std::filesystem::path tmp = file.string() + ".tmp";
+            {
+                std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+                out.write(r.body.data(), static_cast<std::streamsize>(r.body.size()));
+                if (!out) throw std::runtime_error("cover not written");
+            }
+            std::filesystem::rename(tmp, file);
+            return file;
+        },
+        [this, url](Result<std::filesystem::path> r) {
+            if (!r) {
+                ST_LOG_WARN("smtc", "cover not loaded: {}", r.errorMessage());
+                return;
+            }
+            if (impl_->coverFor != url) return;   // another track by now
+            impl_->cover = r->string();
+            impl_->push();
+        });
 }
 
 void Smtc::setPlaying(bool playing) {

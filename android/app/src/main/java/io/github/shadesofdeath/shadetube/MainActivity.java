@@ -367,12 +367,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // The media session (Smtc_android.cpp -> Media.java).
-    public void mediaUpdate(String title, String artist, String album, String coverUrl, boolean playing, long positionMs,
+    public void mediaUpdate(String title, String artist, String album, String coverPath, boolean playing, long positionMs,
                             long durationMs, boolean canPrev, boolean canNext) {
         final Context app = getApplicationContext();
         ui.post(() -> {
             if (playing) askNotifications();
-            Media.update(app, title, artist, album, coverUrl, playing, positionMs, durationMs, canPrev, canNext);
+            Media.update(app, title, artist, album, coverPath, playing, positionMs, durationMs, canPrev, canNext);
         });
     }
 
