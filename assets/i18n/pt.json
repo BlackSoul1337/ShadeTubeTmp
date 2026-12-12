@@ -1,6 +1,6 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "App nativo para Android escrito em C++. Catálogo: MusicBrainz, Cover Art Archive, ListenBrainz e Wikimedia Commons (dados abertos). Áudio: YouTube (YoutubeExplode C++). Letras: LRCLIB.",
-  "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "O áudio nunca sai deste dispositivo; só a sua impressão digital é enviada para o reconhecimento.",
+  "Yalnızca sesin parmak izi gönderilir.": "Só é enviada a impressão digital do áudio.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} foi lançado; ainda sem pacote para Android",
   "Bu sürümde Android paketi yok.": "Esta versão não tem pacote para Android.",
   "İndirilen dosya doğrulanır; ardından Android güncellemeyi onaylamanı ister.": "O download é verificado; depois o Android pede para você confirmar a atualização.",

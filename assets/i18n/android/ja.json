@@ -53,5 +53,6 @@
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "出発点を選び、帯域をドラッグして微調整します。",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "別のウィンドウで Google アカウントにログインします。この端末にはパスワードではなくセッションだけが暗号化して保存されます。",
   "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "セッションを YouTube Music に問い合わせて確認し、この端末に暗号化して保存します。",
-  "Kaldığın yerden devam et": "続きから"
+  "Kaldığın yerden devam et": "続きから",
+  "Ayarları aç": "設定を開く"
 }

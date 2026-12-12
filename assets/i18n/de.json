@@ -1,6 +1,6 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "Native Android-App, entwickelt in C++. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz und Wikimedia Commons (offene Daten). Audio: YouTube (YoutubeExplode C++). Songtexte: LRCLIB.",
-  "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "Der Ton verlässt dieses Gerät nie; zur Erkennung wird nur sein Fingerabdruck gesendet.",
+  "Yalnızca sesin parmak izi gönderilir.": "Gesendet wird nur der akustische Fingerabdruck.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} ist erschienen; noch kein Android-Paket",
   "Bu sürümde Android paketi yok.": "Diese Version hat kein Android-Paket.",
   "İndirilen dosya doğrulanır; ardından Android güncellemeyi onaylamanı ister.": "Die Datei wird geprüft; danach bittet Android dich, das Update zu bestätigen.",
@@ -3315,7 +3315,7 @@
   "Spotify girişi artık yok.": "Die Anmeldung bei Spotify gibt es nicht mehr.",
   "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Sammle deine Lieblingssongs und Playlists in deiner Bibliothek: Alles bleibt auf diesem Gerät.",
   "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Benachrichtigungen sind aus, deshalb erscheint der Player weder auf dem Sperrbildschirm noch in den Benachrichtigungen.",
-  "Mikrofon izni bekleniyor": "Warte auf Mikrofonzugriff",
+  "Mikrofon izni bekleniyor": "Warten auf Mikrofonzugriff",
   "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Erlaube das Mikrofon im Dialog, dann startet das Zuhören von selbst.",
   "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Erlaube ShadeTube in den App-Einstellungen, das Mikrofon zu verwenden."
 }

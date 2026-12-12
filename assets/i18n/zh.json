@@ -1,6 +1,6 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "用 C++ 编写的原生 Android 应用。曲库：MusicBrainz、Cover Art Archive、ListenBrainz 和 Wikimedia Commons（开放数据）。音频：YouTube（YoutubeExplode C++）。歌词：LRCLIB。",
-  "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "音频不会离开这台设备，只有它的指纹会被发送用于识别。",
+  "Yalnızca sesin parmak izi gönderilir.": "只发送音频指纹。",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} 已发布，但还没有 Android 安装包",
   "Bu sürümde Android paketi yok.": "此版本没有 Android 安装包。",
   "İndirilen dosya doğrulanır; ardından Android güncellemeyi onaylamanı ister.": "下载内容会先经过校验，然后 Android 会请你确认更新。",

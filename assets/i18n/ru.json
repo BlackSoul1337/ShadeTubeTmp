@@ -1,6 +1,6 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "Нативное приложение для Android на C++. Каталог: MusicBrainz, Cover Art Archive, ListenBrainz и Wikimedia Commons (открытые данные). Звук: YouTube (YoutubeExplode C++). Тексты: LRCLIB.",
-  "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "Звук не покидает это устройство: для распознавания отправляется только его отпечаток.",
+  "Yalnızca sesin parmak izi gönderilir.": "Отправляется только аудиоотпечаток.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "Вышел ShadeTube {}; пакета для Android пока нет",
   "Bu sürümde Android paketi yok.": "В этой версии нет пакета для Android.",
   "İndirilen dosya doğrulanır; ardından Android güncellemeyi onaylamanı ister.": "Загруженный файл проверяется, затем Android попросит подтвердить обновление.",
@@ -3598,8 +3598,8 @@
   "Arama, albümler ve sanatçıların kaynağı": "Источник поиска, альбомов и исполнителей",
   "Spotify girişi artık yok.": "Входа через Spotify больше нет.",
   "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Собирай любимые треки и плейлисты в медиатеке: всё остаётся на этом устройстве.",
-  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Уведомления выключены, поэтому плеер не виден на экране блокировки и в уведомлениях.",
-  "Mikrofon izni bekleniyor": "Ждём доступ к микрофону",
-  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Разрешите микрофон в появившемся окне, и прослушивание начнётся само.",
-  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Разрешите ShadeTube использовать микрофон в настройках приложения."
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Уведомления выключены, поэтому плеера нет ни на заблокированном экране, ни в уведомлениях.",
+  "Mikrofon izni bekleniyor": "Ждём доступа к микрофону",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Разреши доступ к микрофону в появившемся окне, и ShadeTube сразу начнёт слушать.",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Разреши ShadeTube использовать микрофон в настройках приложения."
 }

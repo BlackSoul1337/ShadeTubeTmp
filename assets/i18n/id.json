@@ -1,6 +1,6 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "Aplikasi Android native yang ditulis dengan C++. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz, dan Wikimedia Commons (data terbuka). Audio: YouTube (YoutubeExplode C++). Lirik: LRCLIB.",
-  "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "Audio tidak pernah keluar dari perangkat ini; hanya sidik jarinya yang dikirim untuk pengenalan.",
+  "Yalnızca sesin parmak izi gönderilir.": "Hanya sidik jari audio yang dikirim.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} sudah rilis; paket Android belum ada",
   "Bu sürümde Android paketi yok.": "Rilis ini tidak punya paket Android.",
   "İndirilen dosya doğrulanır; ardından Android güncellemeyi onaylamanı ister.": "Unduhan diverifikasi; lalu Android memintamu mengonfirmasi pembaruan.",
@@ -2965,6 +2965,6 @@
   "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Kumpulkan lagu yang kamu sukai dan playlist di koleksimu: semuanya tetap di perangkat ini.",
   "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Notifikasi nonaktif, jadi pemutar tidak muncul di layar kunci maupun di notifikasi.",
   "Mikrofon izni bekleniyor": "Menunggu akses mikrofon",
-  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Izinkan mikrofon di jendela yang muncul, lalu pendengaran dimulai sendiri.",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Izinkan mikrofon di jendela yang muncul, lalu ShadeTube langsung mulai mendengarkan.",
   "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Izinkan ShadeTube memakai mikrofon di setelan aplikasi."
 }

@@ -203,10 +203,10 @@ public:
         mic_ = add<ui::Button>(ui::ButtonKind::Chip, tr(L"Mikrofon"));
         mic_->setTooltip(tr(L"Odada çalan müziği mikrofonla dinle"));
         mic_->onClick = [this] { pickSource(Source::Microphone); };
-#ifdef __ANDROID__   // the microphone only: nothing to choose
-        sys_->setVisible(false);
-        mic_->setVisible(false);
-#endif
+        if (gfx::metrics::phone()) {   // the microphone only: nothing to choose
+            sys_->setVisible(false);
+            mic_->setVisible(false);
+        }
         stage_ = add<Stage>(this);
         // Reading order (Tab): the card's link under the title, then the buttons under the cover.
         retry_ = stage_->add<ui::Button>(ui::ButtonKind::Link, tr(L"Yanlış mı? Tekrar dene"));
@@ -229,17 +229,10 @@ public:
         scroll_ = add<ui::ScrollView>();
         scroll_->barAlways = true;   // a short list in a dialog: shows there is more
         list_ = scroll_->setContent<ui::Column>(2.f);
-#ifdef __ANDROID__
-        privacy_ = gfx::Text(tr(L"Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir."), type::caption);
-#else
-        privacy_ = gfx::Text(tr(L"Ses bu bilgisayardan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir."), type::caption);
-#endif
-        if (gfx::metrics::phone()) {   // a phone's narrow sheet: the whole line, on two
-            gfx::TextOptions wrap;
-            wrap.wrap = true;
-            wrap.maxLines = 2;
-            privacy_.setOptions(wrap);
-        }
+        // A phone's narrow sheet: the short line, on one.
+        privacy_ = gfx::metrics::phone()
+                       ? gfx::Text(tr(L"Yalnızca sesin parmak izi gönderilir."), type::caption)
+                       : gfx::Text(tr(L"Ses bu bilgisayardan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir."), type::caption);
         histHeader_ = gfx::Text(toUpperTr(tr(L"Son tanınanlar")), type::monoLabel);
         gfx::TextOptions centered;
         centered.align = gfx::TextAlign::Center;
@@ -351,6 +344,9 @@ public:
         onEvent(e);
     }
 
+    // Dev: entries added behind the sheet's back (SHADETUBE_RECOGNIZE_DEMO history=<n>).
+    void historyChanged() { rebuildHistory(); }
+
     // Dev: the result card's buttons (SHADETUBE_RECOGNIZE_DEMO act=play|like|radio|add).
     void demoAct(const std::string& what) {
         if (what == "play") playSong();
@@ -363,6 +359,7 @@ public:
     void layoutStage(const Rect& r);
 
     float preferredHeight(float w) override {   // two history rows (the list scrolls)
+        if (bareHistory()) return top() + stageH(w) + 12 + privacyH(w) + 4;
         return top() + stageH(w) + 12 + privacyH(w) + 22 + 20 + 8 + 52 * 2 + 2;
     }
 
@@ -381,6 +378,7 @@ public:
         clear_->setVisible(!history().entries().empty());
         const float ly = hy + 20 + 8;
         scroll_->setRect({0, ly, r.w, std::max(0.f, r.h - ly)});
+        scroll_->setVisible(!bareHistory());
     }
 
     void paint(Canvas& c) override {
@@ -392,6 +390,7 @@ public:
         const float ph = privacyH(r.w);
         c.icon("lock", {r.x, py + 1, 14, 14}, col.fgTertiary);
         c.text(privacy_, {r.x + 20, py, r.w - 20, ph - 2}, col.fgTertiary, gfx::VAlign::Center);
+        if (bareHistory()) return;   // a phone with nothing recognized yet: no header, no placeholder
         // The history's header.
         const float hy = py + ph + 22;
         c.text(histHeader_, {r.x, hy, r.w * 0.6f, 16}, col.fgTertiary, gfx::VAlign::Center);
@@ -406,12 +405,13 @@ private:
     // The stage grows with a message a phone lays out taller (larger text, a narrow sheet): its button never runs over
     // the frame.
     float stageH(float w) const {
+        if (gfx::metrics::phone() && view_ == View::Listening) return 180;   // the wave and the status, no second line
         if (!gfx::metrics::phone() || view_ != View::Message || !message_) return kStageH;
         return std::max(kStageH, std::ceil(message_->preferredHeight(w - 2)) + 2);
     }
-    float privacyH(float w) {
-        return gfx::metrics::phone() ? std::max(18.f, std::ceil(privacy_.measure(w - 20).h) + 2) : 18.f;
-    }
+    float privacyH(float) { return 18.f; }
+    // A phone's sheet leaves out the empty history (its header and placeholder): less to read.
+    bool bareHistory() const { return gfx::metrics::phone() && history().entries().empty(); }
     enum class View { Listening, Result, Message };
     friend class Stage;
 
@@ -459,7 +459,9 @@ private:
                             : requests_ > 0              ? tr(L"Biraz daha dinleniyor…")
                                                          : tr(L"Dinleniyor…"),
                             type::sectionTitle, centeredOptions());
-        std::wstring line = mic ? tr(L"Odada çalan müzik mikrofondan dinleniyor") : tr(L"Bu bilgisayarda çalan ses dinleniyor");
+        // A phone listens to the microphone only: the status says enough.
+        std::wstring line = gfx::metrics::phone() ? std::wstring()
+                            : mic ? tr(L"Odada çalan müzik mikrofondan dinleniyor") : tr(L"Bu bilgisayarda çalan ses dinleniyor");
         noteWarn_ = false;
         if (!mic && shadeTubePlaying()) {
             if (ownIncluded_) {
@@ -773,7 +775,7 @@ void Body::layoutStage(const Rect& r) {
 
 void Body::paintStage(Canvas& c, const Rect& r) {
     const auto& col = colors();
-    c.strokeRounded(r, gfx::radii().surface, col.hairDefault);
+    if (!gfx::metrics::phone()) c.strokeRounded(r, gfx::radii().surface, col.hairDefault);   // a phone's sheet: no frame
     if (view_ == View::Message) return;
     if (view_ == View::Result) {
         const float pad = 24, art = 128;
@@ -850,7 +852,7 @@ void openDialog() {
     auto* d = ui::Dialog::open(w, tr(L"Şarkıyı tanı"), {}, 560);
     if (!d) return;
     auto* body = d->body()->add<Body>(d);
-    d->addButton(tr(L"Kapat"), ui::ButtonKind::Ghost, {});
+    if (!gfx::metrics::phone()) d->addButton(tr(L"Kapat"), ui::ButtonKind::Ghost, {});   // a sheet: swipe it down
     d->onClosed = [] {
         if (auto* b = mod().body) b->stopListening();   // the capture stops with the dialog
     };
@@ -896,6 +898,7 @@ void startDemo() {
                     e.song.album = songs[i][2];
                     history().add(e);
                 }
+                if (auto* b = mod().body) b->historyChanged();
             } else if (action == "act") {
                 if (auto* b = mod().body) b->demoAct(arg);
             } else if (action == "close") {

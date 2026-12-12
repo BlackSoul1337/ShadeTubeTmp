@@ -1,12 +1,12 @@
 {
   "ÇALMA LİSTESİ · BU BİLGİSAYARDA": "PLAYLIST · SUR CET APPAREIL",
-  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Cherchez un titre ou écoutez une station de radio. Ce que vous écoutez vous attend ici, là où vous vous êtes arrêté.",
+  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Cherche un titre ou écoute une station de radio. Ce que tu écoutes t'attend ici, là où tu en étais.",
   "Şarkılara sağ tıklayıp \"Çalma listesine ekle\" ile doldur.": "Appuie longuement sur un titre, puis choisis « Ajouter à une playlist ».",
   "Bir şarkıya sağ tıklayıp \"İndir\" de; internet olmadan da buradan çalsın.": "Appuie longuement sur un titre, puis « Télécharger » : il se lira d'ici, même sans Internet.",
   "Bir şarkıya sağ tıklayıp \"Bu şarkıyı engelle\" ya da \"Sanatçıyı engelle\" seç. Engellenenler sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listede tıkladığın şarkı yine çalar.": "Appuie longuement sur un titre et choisis « Bloquer ce titre » ou « Bloquer l'artiste ». Les éléments bloqués sont ignorés dans la file d'attente, en lecture aléatoire, à la radio et en lecture automatique ; un titre que tu touches dans une liste est quand même lu.",
   "Sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listelerde soluk görünür. Listede tıkladığın şarkı yine çalar.": "Ignorés dans la file d'attente, en lecture aléatoire, à la radio et en lecture automatique ; ils apparaissent estompés dans les listes. Un titre que tu touches dans une liste est quand même lu.",
   "30 gün boyunca sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; süre dolunca kendiliğinden geri gelir. Listede tıkladığın şarkı yine çalar.": "Ignorés dans la file d'attente, la lecture aléatoire, la radio et la lecture automatique pendant 30 jours ; ils reviennent d'eux-mêmes une fois le délai écoulé. Un titre que tu touches dans une liste est quand même lu.",
-  "Atla: YouTube Music'in müstehcen (E) olarak işaretlediği şarkılar soluk görünür; sırada, radyoda, sonsuz çalmada ve önerilerde atlanır. Listede tıkladığın şarkı yine çalar. MusicBrainz ve yerel dosyalar bu bilgiyi vermez: onlar her zaman çalar.": "Ignorer : les titres que YouTube Music marque comme explicites (E) sont grisés et ignorés dans la file d'attente, la radio, la lecture automatique et les recommandations. Un titre que vous touchez dans une liste est quand même lu. MusicBrainz et les fichiers locaux ne fournissent pas cette information : ils sont toujours lus.",
+  "Atla: YouTube Music'in müstehcen (E) olarak işaretlediği şarkılar soluk görünür; sırada, radyoda, sonsuz çalmada ve önerilerde atlanır. Listede tıkladığın şarkı yine çalar. MusicBrainz ve yerel dosyalar bu bilgiyi vermez: onlar her zaman çalar.": "Ignorer : les titres que YouTube Music marque comme explicites (E) sont grisés et ignorés dans la file d'attente, la radio, la lecture automatique et les recommandations. Un titre que tu touches dans une liste est quand même lu. MusicBrainz et les fichiers locaux ne fournissent pas cette information : ils sont toujours lus.",
   "Bir istasyonun kalbine tıkla; favorilerin burada toplanır.": "Touche le cœur d'une station ; tes favoris se retrouvent ici.",
   "Şarkıların yanındaki kalbe dokun, burada toplansınlar.": "Touche le cœur à côté des titres pour les retrouver ici.",
   "Bir şarkı çal ya da şarkıları buraya sürükle.": "Lance un titre ou choisis « Ajouter à la file d'attente » dans le menu d'un titre.",
@@ -39,8 +39,8 @@
   "Sonuna kadar indirilen şarkılar bu bilgisayarda saklanır; tekrar çalınca beklemeden ve internet olmadan başlar. Sınıra gelince en uzun süredir çalınmayanlar silinir. İndirdiğin şarkılar burada yer kaplamaz.": "Les titres chargés en entier sont conservés sur cet appareil : réécoutés, ils démarrent aussitôt, même sans Internet. À la limite, ceux qui n'ont pas été écoutés depuis le plus longtemps sont supprimés en premier. Tes titres téléchargés ne prennent pas de place ici.",
   "Kitaplığın bu bilgisayarda": "Ta bibliothèque est sur cet appareil",
   "Bu bilgisayarda": "Sur cet appareil",
-  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Écoutez la même chanson au même moment avec vos amis. Personne n'a besoin d'un compte : les chansons sont lues depuis le même enregistrement YouTube sur l'appareil de chacun.",
-  "Bağlantıya sahip olan herkes katılabilir. Arkadaşın bağlantıya tıklayabilir ya da ShadeTube'da aramaya yapıştırabilir.": "Toute personne ayant le lien peut rejoindre la session. Votre ami peut l'ouvrir ou le coller dans la recherche de ShadeTube.",
+  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Écoute la même chanson au même moment avec tes amis. Personne n'a besoin d'un compte : les chansons sont lues depuis le même enregistrement YouTube sur l'appareil de chacun.",
+  "Bağlantıya sahip olan herkes katılabilir. Arkadaşın bağlantıya tıklayabilir ya da ShadeTube'da aramaya yapıştırabilir.": "Toute personne ayant le lien peut rejoindre la session. Ton ami peut l'ouvrir ou le coller dans la recherche de ShadeTube.",
   "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir.": "La bibliothèque, les titres téléchargés, les paramètres, les sessions et le cache seront supprimés de cet appareil.",
   "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir. Bu seçenekle ShadeTube kapanır.": "La bibliothèque, les titres téléchargés, les paramètres, les sessions et le cache seront supprimés de cet appareil. Avec cette option, ShadeTube va se fermer.",
   "\"{}\" bu bilgisayardan silinir. Kullanılıyorsa varsayılan temaya dönülür.": "« {} » sera supprimé de cet appareil. S'il est utilisé, le thème par défaut revient.",
@@ -56,8 +56,8 @@
     "other": "Les fichiers de {} titres seront supprimés de cet appareil. Tu pourras les retélécharger quand tu veux."
   },
   "Etiketinde BPM olmayan yerel dosyaların, indirilenlerin ve önbellekteki şarkıların temposunu bu bilgisayarda, arka planda ölçer: dakikada birkaç şarkı, çalmayı yavaşlatmadan. Kapalıyken yalnızca dosyaların BPM etiketleri okunur.": "Mesure en arrière-plan, sur cet appareil, le tempo des fichiers locaux, des téléchargements et des titres en cache sans tag BPM : quelques titres par minute, sans ralentir la lecture. Désactivé, seuls les tags BPM des fichiers sont lus.",
-  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "Vous avez quitté le Blend ou il a été supprimé de cet appareil.",
-  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "Ce Blend est supprimé de cet appareil et vos goûts quittent la liste des autres (ils le verront à leur prochaine connexion). Vous pouvez revenir avec le même lien d'invitation.",
+  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "Tu as quitté le Blend ou il a été supprimé de cet appareil.",
+  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "Ce Blend est supprimé de cet appareil et tes goûts quittent la liste des autres (ils le verront à leur prochaine connexion). Tu peux revenir avec le même lien d'invitation.",
   "Bilgisayarındaki müziği ekle": "Ajoute la musique de ton téléphone",
   "Bilgisayarındaki bir .lrc ya da .txt dosyasını kullan": "Utiliser un fichier .lrc ou .txt de ton téléphone",
   "Bu bilgisayarda olmayanları indir": "Télécharger ceux absents de cet appareil",
@@ -72,5 +72,6 @@
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Choisis un point de départ, puis affine en faisant glisser les bandes.",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Tu te connectes avec ton compte Google dans une fenêtre à part. Seule la session (pas ton mot de passe) est conservée, chiffrée, sur cet appareil.",
   "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "La session est vérifiée auprès de YouTube Music, puis conservée, chiffrée, sur cet appareil.",
-  "Kaldığın yerden devam et": "Reprendre"
+  "Kaldığın yerden devam et": "Reprendre",
+  "Ayarları aç": "Ouvrir les paramètres"
 }

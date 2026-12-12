@@ -103,10 +103,16 @@ struct AboutFetch {
 class TabButton : public Button {
 public:
     TabButton() : Button(ButtonKind::Tab) {}
+    bool centered = false;   // a phone's spread row: the label in the middle of its share
     void paint(Canvas& c) override {
         const auto& col = colors();
         const Color fg = Color::lerp(Color::lerp(col.fgSecondary, col.fgPrimary, hover_.value()), col.fgPrimary, activeA_.value());
         const Rect r = rect();
+        if (centered) {
+            const float w = std::ceil(label_.measure().w);
+            c.text(label_, {std::round(r.cx() - w * 0.5f), r.y, w + 1, r.h}, fg, gfx::VAlign::Center);
+            return;
+        }
         c.text(label_, {r.x, r.y, r.w + 1, r.h}, fg, gfx::VAlign::Center);
     }
 };
@@ -169,13 +175,22 @@ public:
             if (b->visible()) w += std::ceil(b->naturalWidth()) + kTabGap;
         return std::max(0.f, w - kTabGap);
     }
+    // A phone: the tabs share the row's width equally (a thumb finds each across the bottom edge), labels centered.
+    void setSpread(bool on) {
+        if (spread_ == on) return;
+        spread_ = on;
+        for (auto* b : buttons_) static_cast<TabButton*>(b)->centered = on;
+        requestLayout();
+    }
     void layout() override {
+        int n = 0;
+        for (auto* b : buttons_) n += b->visible() ? 1 : 0;
         float x = 0;
         for (auto* b : buttons_) {
             if (!b->visible()) continue;
-            const float w = std::ceil(b->naturalWidth());
+            const float w = spread_ ? std::floor(rect().w / std::max(1, n)) : std::ceil(b->naturalWidth());
             b->setRect({x, 0, w, rect().h});
-            x += w + kTabGap;
+            x += w + (spread_ ? 0.f : kTabGap);
         }
         if (!slide_.running()) from_ = target();
         placed_ = true;
@@ -188,8 +203,12 @@ public:
 
 private:
     Rect target() const {
-        const auto* b = buttons_[selected_];
-        return b->visible() ? b->rect() : Rect{};
+        auto* b = buttons_[selected_];
+        if (!b->visible()) return Rect{};
+        if (!spread_) return b->rect();
+        const Rect r = b->rect();   // under the label only
+        const float w = std::ceil(b->naturalWidth());
+        return {std::round(r.cx() - w * 0.5f), r.y, w, r.h};
     }
     Rect indicator() const {
         const Rect to = target();
@@ -198,6 +217,7 @@ private:
         return {ui::lerp(from_.x, to.x, p), 0, ui::lerp(from_.w, to.w, p), 0};
     }
     Button* buttons_[kTabCount]{};
+    bool spread_ = false;
     std::wstring labels_[kTabCount];
     int selected_ = 0;
     bool placed_ = false;
@@ -298,6 +318,18 @@ NowPlayingView::NowPlayingView()
     jam_ = add<Button>(ButtonKind::Icon, L"", "users");
     jam_->setTooltip(tr(L"Birlikte dinle"));
     jam_->onClick = [] { commands::run("listen-together"); };
+    // A phone: the song's menu (add to playlist, another YouTube source, share...) behind "⋯" on the utility row, where
+    // a desktop has right click and the "Yanlış eşleşme?" line under the title.
+    more_ = add<Button>(ButtonKind::Icon, L"", "more");
+    more_->setTooltip(tr(L"Diğer seçenekler"));
+    more_->onClick = [this] {
+        const auto* t = ctx().player ? ctx().player->current() : nullptr;
+        if (!t) return;
+        const Rect br = more_->toWindow(more_->rect());
+        const gfx::Point at{br.cx(), br.y - 6};
+        if (radio::isStationId(t->id)) showStationMenu(*t, at);
+        else showTrackMenu({*t}, at);
+    };
     jamLabel_ = add<Button>(ButtonKind::Ghost, L"", "users");
     jamLabel_->setTooltip(tr(L"Birlikte dinle"));
     jamLabel_->onClick = [] { commands::run("listen-together"); };
@@ -860,6 +892,11 @@ void NowPlayingView::layout() {
         // stay there, under the thumb: one opened takes the cover's place, the track block moving down onto the tab
         // row (`up` eases between).
         constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
+        // No match line on a phone (its "Yanlış eşleşme?" is in the "⋯" menu): only a station's "CANLI" badge keeps it.
+        const auto* cur = ctx().player ? ctx().player->current() : nullptr;
+        const bool metaRow = cur && radio::isStationId(cur->id);
+        const float kMetaGap = metaRow ? 6.f : 0.f, kMetaH = metaRow ? 18.f : 0.f;
+        const float padBottom = 6;   // the tab row sits on the bottom edge (the system's bar is below the view)
         const float pad = 20, iw = w - 2 * pad;
         playSize = 64;
         transport = std::floor(std::min(44.f, (iw - playSize - 4 * 8) / 4));   // a 320 dp phone: a little smaller
@@ -899,8 +936,9 @@ void NowPlayingView::layout() {
         infoRect_ = {pad, artRect_.bottom(), iw, y - artRect_.bottom()};
         // The column: the content growing down from the top (the tab row itself is below the block, tabRowRect_).
         tabRowRect_ = {pad, tabsY, iw, kTabRowH};
-        const float contentH = std::max(0.f, block1 - 16 - padTop);
-        columnRect_ = {pad, padTop, iw, std::round(contentH * up)};
+        const float contentTop = topInset_ + 4;   // right under the header: no empty band over the lyrics
+        const float contentH = std::max(0.f, block1 - 16 - contentTop);
+        columnRect_ = {pad, contentTop, iw, std::round(contentH * up)};
     } else {
         // The compact header: the cover on the left, the text and the controls beside it.
         transport = 36;
@@ -994,8 +1032,9 @@ void NowPlayingView::layout() {
         const float pillW = std::min(240.f, std::ceil(jamLabel_->naturalWidth()));
         bool pill = together::active() && lx + pillW <= rx;
         constexpr float kBtn = 40, kGap = 14;   // a phone's spread row (below)
+        more_->setVisible(phone);
         if (pill && phone) {   // ... has it room for the pill? Decided once: a visibility set twice a layout loops.
-            float total = pillW;
+            float total = pillW + kBtn + kGap;   // and "⋯"
             for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_})
                 if (wd->visible()) total += kBtn + kGap;
             if (speed_->visible()) total += speed_->rect().w + kGap;
@@ -1017,7 +1056,7 @@ void NowPlayingView::layout() {
         if (castPill) castLabel_->setRect({lx, cy - 16, castW, 32});
         if (phone) {   // a phone: the row centered under the transport, thumb-sized buttons spread a little
             std::vector<Widget*> row;
-            for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_})
+            for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_, more_})
                 if (wd->visible()) row.push_back(wd);
             float total = 0;
             for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
@@ -1037,12 +1076,14 @@ void NowPlayingView::layout() {
         // A phone: the tabs centered on their bottom row; the open tab's toolbar on the content's first row, at its
         // right (the label row: never beside the tabs, where it crowds them).
         const Rect& row = tabRowRect_;
-        tabs_->setRect({std::round(row.cx() - tabsW * 0.5f), row.y, tabsW, kTabRowH});
+        tabs_->setSpread(true);
+        tabs_->setRect({row.x, row.y, row.w, kTabRowH});
         contentRect_ = columnRect_;
         layoutToolbar({contentRect_.x, contentRect_.y - kTabRowH, contentRect_.w, kTabRowH}, contentRect_.right(),
                       !phoneTabsUp_ || contentRect_.h < 60);
     } else {
         tabRowRect_ = {columnRect_.x, columnRect_.y, columnRect_.w, kTabRowH};
+        tabs_->setSpread(false);
         tabs_->setRect({columnRect_.x, columnRect_.y, tabsW, kTabRowH});
         layoutToolbar(tabRowRect_, columnRect_.x + tabsW, false);
         contentRect_ = {columnRect_.x, columnRect_.y + kTabRowH, columnRect_.w, std::max(0.f, columnRect_.h - kTabRowH)};
@@ -1331,7 +1372,8 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
             ui::frame::requestNext();
         }
     }
-    const float top = lyricsview::snap(c, labelY + 44);   // lines at rest on whole pixels
+    // A phone: the lines start right under the link (their note row only when there is a note).
+    const float top = lyricsview::snap(c, bare ? labelY + (note.empty() ? 28.f : 44.f) : labelY + 44);   // lines at rest on whole pixels
     const Rect area{lyricsview::snap(c, r.x), top, r.w, std::max(0.f, r.bottom() - top)};
     auto centered = [&](const wchar_t* big, const wchar_t* note) {
         c.text(big, type::headline, {area.x, area.cy() - 40, area.w, 34}, col.fgSecondary.mulAlpha(fade));
@@ -1432,8 +1474,11 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
     scroll_.setBounds(lo, hi);
     if (ui::frame::realNow() >= manualUntil_) {   // the wheel's offset holds for 3 s, then the active line leads again
         float target = scroll_.target();
-        if (synced && active_ >= 0) target = lyricsview::snap(c, activeTop + activeH * 0.5f - area.h * 0.42f);
-        else if (synced) target = lyricsview::snap(c, -area.h * 0.3f);
+        // A phone: the sung line leads from the top of the column (nobody taps the lines, so they need no room above
+        // them), a sliver of the line before it showing; before the first line, the first line is at the top.
+        if (synced && active_ >= 0)
+            target = lyricsview::snap(c, bare ? activeTop - 24.f : activeTop + activeH * 0.5f - area.h * 0.42f);
+        else if (synced) target = lyricsview::snap(c, bare ? 0.f : -area.h * 0.3f);
         target = std::clamp(target, lo, hi);
         if (std::abs(target - scroll_.target()) > 0.5f) {
             // Freshly loaded lyrics start at the active line instead of scrolling there from the top.
@@ -1444,6 +1489,7 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
     const float off = scroll_.value();
     // Lines fade out towards the area's edges (a line at a time: no layer over the backdrop).
     const float edge = std::min(72.f, area.h * 0.18f);
+    const float edgeTop = bare ? std::min(edge, 20.f) : edge;   // a phone's lines lead from the top: a short fade there
     c.pushClip(area);
     for (int i = 0; i < static_cast<int>(lines_.size()); ++i) {
         const size_t li = static_cast<size_t>(i);
@@ -1459,7 +1505,7 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
         }
         Color colr = synced ? col.fgPrimary.withAlpha(motion_.alpha(li)) : col.fgSecondary;
         if (i == hoverLine_ && synced && i != active_) colr = col.fgPrimary.withAlpha(std::max(0.72f, colr.a));
-        const float edgeA = smooth((lr.cy() - area.y) / edge) * smooth((area.bottom() - lr.cy()) / edge);
+        const float edgeA = smooth((lr.cy() - area.y) / edgeTop) * smooth((area.bottom() - lr.cy()) / edge);
         colr = colr.mulAlpha(fade * (0.15f + 0.85f * edgeA));
         const float e = synced ? motion_.emphasis(li) : 0.f;
         Big* big = e > 0.001f ? bigFor(i) : nullptr;
@@ -2107,9 +2153,11 @@ void NowPlayingView::paintTrack(Canvas& c) {
         c.popClip();
     }
 
-    // The match line (changes in place).
+    // The match line (changes in place); a phone has none for a song (its "Yanlış eşleşme?" is in the "⋯" menu).
     const float y = metaRect_.y;
-    if (radio::isStationId(t->id)) {
+    if (metaRect_.h <= 0) {
+        matchRect_ = {};
+    } else if (radio::isStationId(t->id)) {
         // "CANLI" + the stream's codec / bitrate; nothing was matched, so no "Yanlış eşleşme?".
         const float bw = drawLiveBadge(c, {metaRect_.x, metaRect_.cy()}, p->isPlaying());
         if (const auto* s = radio::store().find(radio::uuidOf(t->id)))

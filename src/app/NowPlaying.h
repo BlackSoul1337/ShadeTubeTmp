@@ -128,6 +128,7 @@ private:
     ui::Button *cast_, *castLabel_;      // cast to device (app/Casting): the picker; the device's name while one plays
     ui::Button* videoBtn_;               // video mode's toggle (songs only), beside the sleep timer
     ui::Button* vizBtn_;                 // the full-screen visualizer (app/Visualizer), after it
+    ui::Button* more_;                   // a phone: the song's menu on the utility row
     VideoView* video_;                   // video mode's picture over the cover (app/VideoView)
     ui::Knob* knob_;
     NowPlayingTabs* tabs_;

@@ -1,13 +1,13 @@
 {
   "ÇALMA LİSTESİ · BU BİLGİSAYARDA": "ПЛЕЙЛИСТ · НА ЭТОМ УСТРОЙСТВЕ",
-  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Найдите песню или включите радиостанцию. Всё, что вы слушаете, ждёт вас здесь, с того же места.",
+  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Найди песню или включи радиостанцию. Всё, что ты слушаешь, ждёт тебя здесь, с того же места.",
   "Şarkılara sağ tıklayıp \"Çalma listesine ekle\" ile doldur.": "Нажми и удерживай трек, потом выбери «Добавить в плейлист».",
   "Bir şarkıya sağ tıklayıp \"İndir\" de; internet olmadan da buradan çalsın.": "Нажми и удерживай трек, потом выбери «Скачать»: он будет играть отсюда даже без интернета.",
   "Bir şarkıya sağ tıklayıp \"Bu şarkıyı engelle\" ya da \"Sanatçıyı engelle\" seç. Engellenenler sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listede tıkladığın şarkı yine çalar.": "Нажми и удерживай трек, потом выбери «Заблокировать этот трек» или «Заблокировать исполнителя». Заблокированное пропускается в очереди, при перемешивании, в радио и автовоспроизведении; трек, который ты выберешь в списке, всё равно заиграет.",
   "Sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listelerde soluk görünür. Listede tıkladığın şarkı yine çalar.": "Пропускаются в очереди, при перемешивании, в радио и автовоспроизведении; в списках выглядят бледнее. Трек, который ты выберешь в списке, всё равно заиграет.",
   "Bir şarkı çal ya da şarkıları buraya sürükle.": "Включи трек или выбери «Добавить в очередь» в меню трека.",
-  "“{}” sırası boş: bir şey çal ya da şarkıları sıraya sürükle": "Очередь «{}» пуста: включите что-нибудь или добавьте в неё треки",
-  "“{}” sırası hazır: bir şey çal ya da şarkıları sıraya sürükle": "Очередь «{}» готова: включите что-нибудь или добавьте в неё треки",
+  "“{}” sırası boş: bir şey çal ya da şarkıları sıraya sürükle": "Очередь «{}» пуста: включи что-нибудь или добавь в неё треки",
+  "“{}” sırası hazır: bir şey çal ya da şarkıları sıraya sürükle": "Очередь «{}» готова: включи что-нибудь или добавь в неё треки",
   "Bu bilgisayarda çaldıkların · 30 saniyeyi geçen her çalma bir dinleme sayılır": "Прослушивания на этом устройстве · засчитывается каждое воспроизведение дольше 30 секунд",
   "Bu bilgisayarda çaldıkların ve Spotify'dan içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
     "one": "Прослушивания на этом устройстве и {} прослушивание, импортированное из Spotify · засчитывается каждое воспроизведение дольше 30 секунд",
@@ -40,12 +40,12 @@
     "other": "{} прослушиваний, импортированных из ListenBrainz, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта."
   },
   "İstatistiklerdeki tüm dinlemeler bu bilgisayardan kalıcı olarak silinecek. Bu işlem geri alınamaz.": "Все прослушивания из статистики будут навсегда удалены с этого устройства. Это действие нельзя отменить.",
-  "Spotify'dan verilerini indir (Hesap › Gizlilik › Verilerini indir: \"Uzun süreli yayın geçmişi\") ve gelen ZIP dosyasını seç. Yıllar öncesine kadar dinlediklerin istatistiklere eklenir; dosyalar yalnızca bu bilgisayarda okunur.": "Скачайте свои данные в Spotify (Аккаунт › Конфиденциальность › Скачать данные: «Расширенная история прослушиваний») и выберите полученный ZIP-файл. Годы прослушиваний добавятся в статистику; файлы читаются только на этом устройстве.",
+  "Spotify'dan verilerini indir (Hesap › Gizlilik › Verilerini indir: \"Uzun süreli yayın geçmişi\") ve gelen ZIP dosyasını seç. Yıllar öncesine kadar dinlediklerin istatistiklere eklenir; dosyalar yalnızca bu bilgisayarda okunur.": "Скачай свои данные в Spotify (Аккаунт › Конфиденциальность › Скачать данные: «Расширенная история прослушиваний») и выбери полученный ZIP-файл. Годы прослушиваний добавятся в статистику; файлы читаются только на этом устройстве.",
   "Nasıl dinlediğinden bu bilgisayarda öğrenir: sonuna kadar dinlediğin, atladığın, beğendiğin ve engellediğin şarkılar. Akıllı karıştırma, sonsuz çalma, radyo ve istasyonlar önerilerini buna göre sıralar. Hiçbir şey bir sunucuya gönderilmez; gizli oturumda öğrenmez.": "Учится на этом устройстве по тому, как ты слушаешь: какие треки дослушиваешь, пропускаешь, лайкаешь и блокируешь. Умное перемешивание, бесконечное воспроизведение, радио и станции упорядочивают рекомендации по этому. Ничего не отправляется на сервер; в приватном сеансе не учится.",
   "Sonuna kadar indirilen şarkılar bu bilgisayarda saklanır; tekrar çalınca beklemeden ve internet olmadan başlar. Sınıra gelince en uzun süredir çalınmayanlar silinir. İndirdiğin şarkılar burada yer kaplamaz.": "Полностью загруженные треки сохраняются на этом устройстве: при повторном воспроизведении они запускаются сразу, даже без интернета. При достижении лимита первыми удаляются те, что дольше всего не звучали. Скачанные треки здесь места не занимают.",
   "Kitaplığın bu bilgisayarda": "Твоя медиатека на этом устройстве",
   "Bu bilgisayarda": "На этом устройстве",
-  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Слушайте одну и ту же песню одновременно с друзьями. Аккаунт никому не нужен: песни играют из одной и той же записи на YouTube на устройстве каждого.",
+  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Слушай одну и ту же песню одновременно с друзьями. Аккаунт никому не нужен: песни играют из одной и той же записи на YouTube на устройстве каждого.",
   "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir.": "Медиатека, скачанные треки, настройки, сеансы и кэш будут удалены с этого устройства.",
   "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir. Bu seçenekle ShadeTube kapanır.": "Медиатека, скачанные треки, настройки, сеансы и кэш будут удалены с этого устройства. При этом ShadeTube закроется.",
   "\"{}\" bu bilgisayardan silinir. Kullanılıyorsa varsayılan temaya dönülür.": "«{}» будет удалена с этого устройства. Если она используется, вернётся тема по умолчанию.",
@@ -63,8 +63,8 @@
     "other": "Файлы {} трека будут удалены с этого устройства. Их можно скачать снова в любой момент."
   },
   "Etiketinde BPM olmayan yerel dosyaların, indirilenlerin ve önbellekteki şarkıların temposunu bu bilgisayarda, arka planda ölçer: dakikada birkaç şarkı, çalmayı yavaşlatmadan. Kapalıyken yalnızca dosyaların BPM etiketleri okunur.": "Измеряет в фоне на этом устройстве темп локальных файлов, загрузок и треков из кэша без тега BPM: несколько треков в минуту, не замедляя воспроизведение. Если выключено, читаются только теги BPM файлов.",
-  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "Вы вышли из Blend, или он удалён с этого устройства.",
-  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "Этот Blend удалится с этого устройства, а ваши вкусы исчезнут из списка остальных (они увидят это при следующем подключении). Вернуться можно по той же ссылке-приглашению.",
+  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "Blend покинут или удалён с этого устройства.",
+  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "Этот Blend удалится с этого устройства, а твои вкусы исчезнут из списка остальных (они увидят это при следующем подключении). Вернуться можно по той же ссылке-приглашению.",
   "Bilgisayarındaki müziği ekle": "Добавь музыку со своего телефона",
   "Bilgisayarındaki bir .lrc ya da .txt dosyasını kullan": "Использовать файл .lrc или .txt с телефона",
   "Bu bilgisayarda olmayanları indir": "Скачать отсутствующие на этом устройстве",
@@ -78,8 +78,9 @@
   "Bu bilgisayarda çal": "Воспроизвести на этом устройстве",
   "Bu bilgisayarda çalıyor": "Воспроизводится на этом устройстве",
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Связь с {} потеряна — пауза на этом устройстве",
-  "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Выберите основу, а затем настройте её, перетаскивая полосы.",
-  "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Вы входите в аккаунт Google в отдельном окне. На этом устройстве в зашифрованном виде хранится только сеанс, а не пароль.",
+  "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Выбери основу, а затем настрой её, перетаскивая полосы.",
+  "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Ты входишь в аккаунт Google в отдельном окне. На этом устройстве в зашифрованном виде хранится только сеанс, а не пароль.",
   "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Сеанс проверяется на YouTube Music, а затем хранится на этом устройстве в зашифрованном виде.",
-  "Kaldığın yerden devam et": "Продолжить"
+  "Kaldığın yerden devam et": "Продолжить",
+  "Ayarları aç": "Открыть настройки"
 }
