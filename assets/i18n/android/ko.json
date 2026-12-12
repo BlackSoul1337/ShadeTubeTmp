@@ -51,5 +51,6 @@
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "{}와(과) 연결이 끊겼습니다 — 이 기기에서 일시 정지됨",
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "시작점을 고른 뒤 대역을 드래그해 미세 조정하세요.",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "별도의 창에서 Google 계정으로 로그인해요. 비밀번호가 아닌 세션만 이 기기에 암호화되어 저장돼요.",
-  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "세션을 YouTube Music에 확인한 뒤 이 기기에 암호화해서 저장해요."
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "세션을 YouTube Music에 확인한 뒤 이 기기에 암호화해서 저장해요.",
+  "Kaldığın yerden devam et": "이어서 듣기"
 }

@@ -134,6 +134,9 @@ void SettingsCard::setHeaderless(bool on) {
     if (headerless_ == on) return;
     headerless_ = on;
     header_->setVisible(!on);
+    // A phone's category page is the card's rows alone: a plain list on the page, no panel around it (the page's
+    // margins are its edges), as Android's own settings pages are.
+    body_->setPadding(flat() ? 0.f : padX(), 0.f, kBodyBottom);
     requestLayout();
     invalidate();
 }
@@ -188,9 +191,16 @@ void SettingsCard::settle() {
     }
 }
 
+bool SettingsCard::flat() const { return headerless_ && metrics::phone(); }
+
 void SettingsCard::paint(Canvas& c) {
     const Rect r = rect();
     const auto& col = colors();
+    if (flat()) {
+        paintHighlights(c);
+        paintChildren(c);
+        return;
+    }
     c.fillRounded(r, metrics::radiusSurface, col.bgRaised);
     const float o = std::clamp(openness_.value(), 0.f, 1.f);
     if (!headerless_ && o > 0.01f && r.h > kHeaderH + 1) c.hline(r.x + padX(), r.right() - padX(), r.y + kHeaderH, col.hairSubtle.mulAlpha(o));

@@ -71,5 +71,6 @@
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Verbindung zu {} verloren – auf diesem Gerät pausiert",
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Wähle einen Ausgangspunkt und passe ihn an, indem du die Bänder ziehst.",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Du meldest dich in einem eigenen Fenster mit deinem Google-Konto an. Nur die Sitzung (nicht dein Passwort) wird verschlüsselt auf diesem Gerät gespeichert.",
-  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Die Sitzung wird bei YouTube Music geprüft und dann verschlüsselt auf diesem Gerät gespeichert."
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Die Sitzung wird bei YouTube Music geprüft und dann verschlüsselt auf diesem Gerät gespeichert.",
+  "Kaldığın yerden devam et": "Weiter"
 }

@@ -71,5 +71,6 @@
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Lost the connection to {} — paused on this device",
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Pick a starting point, then fine-tune by dragging the bands.",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "You sign in with your Google account in a separate window. Only the session (not your password) is kept on this device, encrypted.",
-  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "The session is checked with YouTube Music, then kept on this device, encrypted."
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "The session is checked with YouTube Music, then kept on this device, encrypted.",
+  "Kaldığın yerden devam et": "Continue"
 }

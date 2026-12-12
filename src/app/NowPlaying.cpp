@@ -856,8 +856,9 @@ void NowPlayingView::layout() {
     } else if (phoneColumn) {
         // A phone (Shell's compact layout): one column, the way phone players are laid out. The cover across the
         // width, the title under it, the seek bar across, the transport spread over the width with a large play
-        // button (thumb-sized targets), the utilities centered under it. The tabs are a row at the bottom; one
-        // opened takes the cover's place, the track block moving down to the bottom edge (`up` eases between).
+        // button (thumb-sized targets), the utilities centered under it. The tabs are a row at the bottom edge and
+        // stay there, under the thumb: one opened takes the cover's place, the track block moving down onto the tab
+        // row (`up` eases between).
         constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
         const float pad = 20, iw = w - 2 * pad;
         playSize = 64;
@@ -876,8 +877,8 @@ void NowPlayingView::layout() {
         const float used = (cover > 0 ? cover + kTitleGap : 0) + block;
         const float top0 = padTop + std::max(0.f, std::round((room - used) * 0.5f));
         const float block0 = top0 + (cover > 0 ? cover + kTitleGap : 0);
-        // Open: the block on the bottom edge, the tab column from the top down to it.
-        const float block1 = h - padBottom - block;
+        // Open: the block on the tab row, the tab's content from the top down to it.
+        const float block1 = tabsY - 12 - block;
         const float blockY = std::round(ui::lerp(block0, block1, up));
         const float size = std::floor(cover * (1 - up));
         artRect_ = {std::round((w - size) * 0.5f), blockY - (cover > 0 ? kTitleGap : 0) - size, size, size};
@@ -896,9 +897,10 @@ void NowPlayingView::layout() {
         utilRow = {pad, y, iw, kUtilH};
         y += kUtilH;
         infoRect_ = {pad, artRect_.bottom(), iw, y - artRect_.bottom()};
-        const Rect folded{pad, tabsY, iw, kTabRowH};
-        const Rect opened{pad, padTop, iw, std::max(kTabRowH, block1 - 16 - padTop)};
-        columnRect_ = {pad, std::round(ui::lerp(folded.y, opened.y, up)), iw, std::round(ui::lerp(folded.h, opened.h, up))};
+        // The column: the content growing down from the top (the tab row itself is below the block, tabRowRect_).
+        tabRowRect_ = {pad, tabsY, iw, kTabRowH};
+        const float contentH = std::max(0.f, block1 - 16 - padTop);
+        columnRect_ = {pad, padTop, iw, std::round(contentH * up)};
     } else {
         // The compact header: the cover on the left, the text and the controls beside it.
         transport = 36;
@@ -1031,10 +1033,20 @@ void NowPlayingView::layout() {
     }
     // The tab column: the tab row, its toolbar, the content below.
     const float tabsW = std::min(columnRect_.w, tabs_->naturalWidth());
-    tabs_->setRect({columnRect_.x, columnRect_.y, tabsW, kTabRowH});
-    // A phone's folded row: the tabs alone (their toolbar comes with the open tab).
-    layoutToolbar({columnRect_.x, columnRect_.y, columnRect_.w, kTabRowH}, columnRect_.x + tabsW, phoneColumn && !phoneTabsUp_);
-    contentRect_ = {columnRect_.x, columnRect_.y + kTabRowH, columnRect_.w, std::max(0.f, columnRect_.h - kTabRowH)};
+    if (phoneColumn) {
+        // A phone: the tabs centered on their bottom row; the open tab's toolbar on the content's first row, at its
+        // right (the label row: never beside the tabs, where it crowds them).
+        const Rect& row = tabRowRect_;
+        tabs_->setRect({std::round(row.cx() - tabsW * 0.5f), row.y, tabsW, kTabRowH});
+        contentRect_ = columnRect_;
+        layoutToolbar({contentRect_.x, contentRect_.y - kTabRowH, contentRect_.w, kTabRowH}, contentRect_.right(),
+                      !phoneTabsUp_ || contentRect_.h < 60);
+    } else {
+        tabRowRect_ = {columnRect_.x, columnRect_.y, columnRect_.w, kTabRowH};
+        tabs_->setRect({columnRect_.x, columnRect_.y, tabsW, kTabRowH});
+        layoutToolbar(tabRowRect_, columnRect_.x + tabsW, false);
+        contentRect_ = {columnRect_.x, columnRect_.y + kTabRowH, columnRect_.w, std::max(0.f, columnRect_.h - kTabRowH)};
+    }
     // The queue's rows reach 20 DIP past the column on both sides (their hover fill), its text lines up with the tabs.
     queue_->setRect({contentRect_.x - 20, contentRect_.y + 14, contentRect_.w + 40, std::max(0.f, contentRect_.h - 14)});
     chapters_->setRect({contentRect_.x - 14, contentRect_.y + 10, contentRect_.w + 28, std::max(0.f, contentRect_.h - 10)});
@@ -1116,6 +1128,9 @@ void NowPlayingView::fetchLyrics() {
               // Word times for the fill, background vocals under their line, a duet's second voice on the right.
               const size_t n = lyrics_.lines.size();
               const bool duet = lyrics_.duet();
+              // A phone's narrow column: every line from the left edge (a second voice on the right reads as a layout
+              // mistake there).
+              const bool phone = gfx::metrics::phone();
               words_.assign(n, {});
               bgWords_.assign(n, {});
               aligns_.assign(n, gfx::TextAlign::Leading);
@@ -1127,7 +1142,7 @@ void NowPlayingView::fetchLyrics() {
                       words_[i] = lyricsview::wordRanges(l.words, end);
                       bgWords_[i] = lyricsview::wordRanges(l.bg, std::max(end, l.bg.empty() ? 0 : l.bg.back().endMs));
                   }
-                  aligns_[i] = lyricsview::voiceAlign(l.voice, duet, gfx::TextAlign::Leading, gfx::TextAlign::Leading);
+                  aligns_[i] = lyricsview::voiceAlign(l.voice, duet && !phone, gfx::TextAlign::Leading, gfx::TextAlign::Leading);
                   bg[i] = toWide(l.bgText);
                   wrap.align = aligns_[i];
                   lines_.emplace_back(l.text.empty() ? L"♪" : toWide(l.text), inactive, wrap);
@@ -1276,7 +1291,18 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
     pickerRect_ = {};
     const bool lyricsShown = state_ == LyricsState::Synced || state_ == LyricsState::Plain || state_ == LyricsState::Instrumental;
     float labelW = avail;
-    if (lyricsShown && kind() != Kind::Episode) {   // a transcript comes from the feed: nothing to pick
+    // A phone: the tab under the thumb already says what this is, so the row keeps only the link (and the toolbar at
+    // its right): no "ŞARKI SÖZLERİ · SENKRONİZE · LRCLIB" run cut short beside it.
+    const bool bare = phoneColumn_;
+    if (bare && lyricsShown && kind() != Kind::Episode) {
+        const std::wstring link = tr(L"Yanlış sözler mi?");
+        auto ll = gfx::sharedLayout(link, type::caption, 400);
+        const float lw = std::min(avail, std::ceil(gfx::textMetrics(ll.Get()).widthIncludingTrailingWhitespace) + 4);
+        pickerRect_ = {r.x, labelY - 3, lw, 22};
+        c.text(link, type::caption, pickerRect_, (hoverPicker_ ? accent().base : col.fgSecondary).mulAlpha(tabIn_.value()),
+               gfx::TextAlign::Leading, gfx::VAlign::Center);
+        labelW = 0;
+    } else if (lyricsShown && kind() != Kind::Episode) {   // a transcript comes from the feed: nothing to pick
         const std::wstring link = tr(L"Yanlış sözler mi?");
         auto ll = gfx::sharedLayout(link, type::caption, 400);
         auto tl = gfx::sharedLayout(text, type::monoLabel, 4000);
@@ -1290,7 +1316,7 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
                    gfx::TextAlign::Leading, gfx::VAlign::Center);
         }
     }
-    c.text(text, type::monoLabel, {r.x, labelY, labelW, 16}, label);
+    if (!bare) c.text(text, type::monoLabel, {r.x, labelY, labelW, 16}, label);
     pickerFocus_->place(shownTab_ == Tab::Lyrics && kind() == Kind::Song ? pickerRect_ : Rect{});
     // The romanization's and the translation's state on the line below: "ÇEVRİLİYOR…", "ÇEVİRİ ALINAMADI", what is
     // shown.
@@ -2169,8 +2195,9 @@ void NowPlayingView::paint(Canvas& c) {
         }
         if (track.intersects(c.clip())) paintTrack(c);
     }
-    // The tab column: a hairline under the tab row, then the open tab's content.
-    c.hline(columnRect_.x, columnRect_.right(), columnRect_.y + kTabRowH - 0.5f, col.hairSubtle);
+    // The tab column: a hairline under the tab row (a phone's bottom row: over it), then the open tab's content.
+    if (phoneColumn_) c.hline(tabRowRect_.x, tabRowRect_.right(), tabRowRect_.y + 0.5f, col.hairSubtle);
+    else c.hline(columnRect_.x, columnRect_.right(), columnRect_.y + kTabRowH - 0.5f, col.hairSubtle);
     // A phone's folded row has no content; while it opens, the content is cut at the growing column.
     const bool cutContent = phoneColumn_ && (phoneUp_.running() || !phoneTabsUp_);
     if (cutContent) c.pushClip(contentRect_);

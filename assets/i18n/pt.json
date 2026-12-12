@@ -1,6 +1,5 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "App nativo para Android escrito em C++. Catálogo: MusicBrainz, Cover Art Archive, ListenBrainz e Wikimedia Commons (dados abertos). Áudio: YouTube (YoutubeExplode C++). Letras: LRCLIB.",
-  "İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › ShadeTube › İzinler › Mikrofon.": "Permita o microfone no pedido de permissão e tente de novo. O pedido não apareceu? Configurações › Apps › ShadeTube › Permissões › Microfone.",
   "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "O áudio nunca sai deste dispositivo; só a sua impressão digital é enviada para o reconhecimento.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} foi lançado; ainda sem pacote para Android",
   "Bu sürümde Android paketi yok.": "Esta versão não tem pacote para Android.",
@@ -3314,5 +3313,9 @@
   "Ayarlar, kitaplık, indirilen şarkılar ve önbellek de silindi.": "As configurações, a biblioteca, as músicas baixadas e o cache também foram removidos.",
   "Arama, albümler ve sanatçıların kaynağı": "Fonte da busca, dos álbuns e dos artistas",
   "Spotify girişi artık yok.": "O login com o Spotify não existe mais.",
-  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Reúna suas músicas curtidas e playlists na sua biblioteca: tudo fica neste aparelho."
+  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Reúna suas músicas curtidas e playlists na sua biblioteca: tudo fica neste aparelho.",
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "As notificações estão desativadas, então o player não aparece na tela de bloqueio nem nas notificações.",
+  "Mikrofon izni bekleniyor": "Aguardando acesso ao microfone",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Permita o microfone no pedido e a escuta começa sozinha.",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Permita que o ShadeTube use o microfone nas configurações do app."
 }

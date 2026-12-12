@@ -213,7 +213,7 @@ void LyricsFullscreen::load() {
                       words_[i] = lyricsview::wordRanges(l.words, end);
                       bgWords_[i] = lyricsview::wordRanges(l.bg, std::max(end, l.bg.empty() ? 0 : l.bg.back().endMs));
                   }
-                  aligns_[i] = lyricsview::voiceAlign(l.voice, duet, gfx::TextAlign::Center, gfx::TextAlign::Center);
+                  aligns_[i] = lyricsview::voiceAlign(l.voice, duet && !gfx::metrics::phone(), gfx::TextAlign::Center, gfx::TextAlign::Center);
                   bg[i] = toWide(l.bgText);
                   wrap.align = aligns_[i];
                   lines_.emplace_back(l.text.empty() ? L"♪" : toWide(l.text), style_, wrap);
@@ -297,7 +297,9 @@ void LyricsFullscreen::showControls() {
 void LyricsFullscreen::layout() {
     const Rect r = rect();
     // Type scales with the window: large enough to read across a room, quantized so resizing reuses layouts.
-    const float size = std::clamp(std::round(r.h * 0.056f / 4.f) * 4.f, 28.f, 64.f);
+    // A phone held upright: by the width (a few words to a line, not one): the height would make it 52 DIP.
+    const float size = gfx::metrics::phone() ? std::clamp(std::round(std::min(r.w, r.h) * 0.08f / 2.f) * 2.f, 26.f, 34.f)
+                                             : std::clamp(std::round(r.h * 0.056f / 4.f) * 4.f, 28.f, 64.f);
     gfx::TextStyle style{size, 800, 1.18f, -0.03f};
     if (!(style == style_)) {
         style_ = style;

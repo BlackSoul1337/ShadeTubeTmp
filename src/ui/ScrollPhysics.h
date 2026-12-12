@@ -9,9 +9,10 @@
 // From rest it never overshoots its target; a position past a bound is clamped and its velocity dropped (hard stop).
 // Each kind of input has its own stiffness w (ScrollFeel): a notched wheel glides (~180 ms), a precision touchpad /
 // high-resolution wheel follows nearly 1:1, the keyboard and scrollTo glide a little slower, the lyrics follow slowest.
-// Touch is direct: a finger drags the position itself (no spring, no lag), and a lift with speed flings it on, the
-// speed decaying exponentially (v(t) = v0 e^(-t / tau), solved in closed form like the spring); it stops hard at a
-// bound.
+// Touch is direct: a finger drags the position itself (no spring, no lag), and a lift with speed flings it on along
+// Android's own fling curve (OverScroller's spline, as Flutter's ClampingScrollSimulation writes it in closed form):
+// a quick start that comes to rest in a set time, so it never creeps the last few DIPs. A fling that would pass a
+// bound runs the same curve shortened to end there.
 #include <cstdint>
 
 namespace st::ui {
@@ -38,9 +39,9 @@ public:
         double precisionHoldMs = 400;
         // Settled when this close (DIP) and this slow (DIP/s): the position lands exactly on the target.
         double settleDistance = 0.2, settleVelocity = 12;
-        // A fling: its speed's e-folding time (ms; it travels v0 * tau in all), the speed below which it stops or does
-        // not start, and the fastest one (DIP/s; Android's ViewConfiguration: 50 and 8000 dp/s).
-        double flingTauMs = 400, flingMinVelocity = 40, flingMaxVelocity = 8000;
+        // A fling: Android's scroll friction (ViewConfiguration.getScrollFriction: the higher, the shorter a fling),
+        // the speed below which it does not start, and the fastest one (DIP/s; ViewConfiguration: 50 and 8000 dp/s).
+        double flingFriction = 0.015, flingMinVelocity = 40, flingMaxVelocity = 8000;
     };
 
     ScrollPhysics() = default;
@@ -77,8 +78,8 @@ public:
     // Touch: the position moves by `delta` DIP at once, clamped (a finger dragging the content). Stops any motion.
     // False when it could not move.
     bool drag(float delta, double nowMs);
-    // The finger lifted at `velocity` DIP/s (the position's direction): it glides on and slows down. One that would
-    // run past a bound slows down sooner and reaches it crawling. Too slow, or against the bound it rests on: no fling.
+    // The finger lifted at `velocity` DIP/s (the position's direction): it glides on and slows down to rest. One that
+    // would run past a bound comes to rest on it, a little sooner. Too slow, or against the bound it rests on: no fling.
     void fling(float velocity, double nowMs);
     bool flinging() const { return moving_ && fling_; }
     // A finger came down: whatever moves stops where it is.
@@ -104,9 +105,9 @@ private:
     double lastNotchAt_ = -1e30, precisionUntil_ = -1e30;
     int lastDir_ = 0;
     double streak_ = 0;              // notches of the current fast run before the next one
-    // Fling (moving_ && fling_): x = x0 + v0 tau (1 - e^(-t / tau)) since flingStart_
+    // Fling (moving_ && fling_): x = x0 + dir * dist * f(t / dur) since flingStart_ (planFling)
     bool fling_ = false;
-    double flingX0_ = 0, flingV0_ = 0, flingStart_ = 0, flingTau_ = 0.4;   // flingTau_: seconds (planFling)
+    double flingX0_ = 0, flingDir_ = 1, flingDist_ = 0, flingDur_ = 0, flingStart_ = 0;   // flingDur_: seconds
     void planFling(double v);
 };
 

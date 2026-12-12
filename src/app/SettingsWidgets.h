@@ -47,9 +47,9 @@ public:
         hitTestVisible = false;
         gfx::TextOptions wrap;
         wrap.wrap = true;
-        // A phone keeps a row to its title and the start of the description (3 lines, "…"); the search still reads
-        // all of it.
-        if (gfx::metrics::phone()) wrap.maxLines = 3;
+        // A phone keeps a row to its title and the start of the description (2 lines, "…"), as Android's own settings
+        // do; the search still reads all of it.
+        if (gfx::metrics::phone()) wrap.maxLines = 2;
         desc_.setOptions(wrap);
     }
     // `w` is the width the Turkish label was designed for; a control with a natural width (buttons, segmented
@@ -71,8 +71,9 @@ public:
         invalidate();
     }
     float preferredHeight(float w) override {
-        if (stacked(w)) return 22 + 20 + desc_.measure(w).h + 12 + controlH() + 18;
-        return std::max(64.f, 22 + 20 + desc_.measure(w - controlWidth() - 48).h + 18);
+        if (stacked(w)) return padTop() + 22 + desc_.measure(w).h + 12 + controlH() + padBottom();
+        return std::max(gfx::metrics::phone() ? 56.f : 64.f,
+                        padTop() + 22 + desc_.measure(w - controlWidth() - gap()).h + padBottom());
     }
     void layout() override {
         if (!control_) return;
@@ -82,7 +83,7 @@ public:
         // right end is the row's (the text column keeps the designed width either way).
         const float cw = std::min(r.w, hug_ && natural_ ? std::ceil(natural_()) : controlWidth());
         if (stacked(r.w)) {   // under the text, from its left edge
-            control_->setRect({0, r.h - 18 - h, cw, h});
+            control_->setRect({0, r.h - padBottom() - h, cw, h});
             return;
         }
         control_->setRect({r.w - cw, r.h * 0.5f - h * 0.5f, cw, h});
@@ -90,9 +91,10 @@ public:
     void paint(Canvas& c) override {
         const Rect r = rect();
         const auto& col = gfx::colors();
-        const float tw = stacked(r.w) ? r.w : r.w - controlWidth() - 48;
-        c.text(title_, {r.x, r.y + 18, tw, 20}, col.fgPrimary);
-        c.text(desc_, {r.x, r.y + 40, tw, stacked(r.w) ? std::ceil(desc_.measure(tw).h) + 2 : 60.f}, col.fgSecondary);
+        const float tw = stacked(r.w) ? r.w : r.w - controlWidth() - gap();
+        const float top = padTop() - 4;   // the title's line box starts a little above its cap height
+        c.text(title_, {r.x, r.y + top, tw, 20}, col.fgPrimary);
+        c.text(desc_, {r.x, r.y + top + 22, tw, stacked(r.w) ? std::ceil(desc_.measure(tw).h) + 2 : 60.f}, col.fgSecondary);
         c.hline(r.x, r.right(), r.bottom() - 1, col.hairSubtle);
         paintChildren(c);
     }
@@ -100,11 +102,15 @@ public:
 
 private:
     float controlH() const { return dynamic_cast<ui::Toggle*>(control_) ? 22.f : 40.f; }
+    // A phone's rows sit closer: a page of settings is a few thumb flicks, not a long scroll.
+    static float padTop() { return gfx::metrics::phone() ? 16.f : 22.f; }
+    static float padBottom() { return gfx::metrics::phone() ? 14.f : 18.f; }
+    static float gap() { return gfx::metrics::phone() ? 24.f : 48.f; }   // the text column to the control
     // A phone (gfx::metrics::compact()): a control that would leave the text under 60 % of the row goes under it
     // (a toggle stays beside it, like Android's own settings).
     bool stacked(float w) const {
         return gfx::metrics::compact() && control_ && !dynamic_cast<ui::Toggle*>(control_) &&
-               w - controlWidth() - 48 < w * 0.6f;
+               w - controlWidth() - gap() < w * 0.6f;
     }
     gfx::Text title_, desc_;
     float controlW_ = 0;

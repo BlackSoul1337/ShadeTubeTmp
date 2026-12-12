@@ -5,6 +5,21 @@
 
 namespace st::ui {
 
+namespace {
+// Android's fling curve (OverScroller / Scroller's spline; Flutter's ClampingScrollSimulation, which reproduces it):
+// a fling at v lasts T = exp(ln(0.35 |v| / (friction * k)) / (rate - 1)) seconds, travels |v| T / 3.065 in all, along
+// f(s) = 1.2 s^3 - 3.27 s^2 + 3.065 s of that, s = t / T, at the speed f'(s) = 3.6 s^2 - 6.54 s + 3.065 times the
+// average. f' is lowest at s = 0.908 (6.54 / 7.2), about 3 % of the start: the fling ends there, slowing down all the
+// way and resting at once instead of creeping on.
+constexpr double kDecelerationRate = 2.358201815;   // ln(0.78) / ln(0.9)
+constexpr double kFrictionScale = 61774.04968 * 0.84;
+constexpr double kStartSpeed = 3.065;               // f'(0)
+constexpr double kEnd = 6.54 / 7.2;
+double splineAt(double s) { return ((1.2 * s - 3.27) * s + 3.065) * s; }
+double splineSpeed(double s) { return (3.6 * s - 6.54) * s + 3.065; }
+const double kEndTravel = splineAt(kEnd);           // ~0.985 of the curve's distance
+} // namespace
+
 double ScrollPhysics::omegaFor(ScrollFeel f) const {
     switch (f) {
     case ScrollFeel::Wheel: return tuning_.wheelOmega;
@@ -37,11 +52,11 @@ void ScrollPhysics::advance(double nowMs) {
     if (nowMs <= base_) return;
     if (fling_) {
         base_ = nowMs;
-        const double tau = flingTau_, k = std::exp(-(nowMs - flingStart_) * 0.001 / tau);
-        x_ = flingX0_ + flingV0_ * tau * (1 - k);
-        v_ = flingV0_ * k;
+        const double s = std::min(kEnd, (nowMs - flingStart_) * 0.001 / flingDur_);
+        x_ = flingX0_ + flingDir_ * flingDist_ * splineAt(s);
+        v_ = flingDir_ * flingDist_ / flingDur_ * splineSpeed(s);
         const bool atBound = x_ <= lo_ || x_ >= hi_;
-        if (atBound || std::abs(v_) < tuning_.flingMinVelocity) {
+        if (atBound || s >= kEnd) {
             x_ = t_ = std::clamp(x_, lo_, hi_);
             v_ = 0;
             moving_ = fling_ = false;
@@ -167,23 +182,27 @@ void ScrollPhysics::fling(float velocity, double nowMs) {
     moving_ = fling_ = true;
 }
 
-// A fling from x_ at velocity v, from base_: it travels v * tau. One that would run past an end glides into it
-// instead: a shorter tau brings it to the end just as it slows to flingMinVelocity, so it never hits the end at full
-// speed (a short list, a settings page, used to stop dead against its top or bottom).
+// A fling from x_ at velocity v, from base_, along Android's curve. One that would run past an end ends on it instead:
+// the same curve over a shorter distance and time, so it still starts at the finger's speed and slows down into the
+// end (a short list, a settings page, used to stop dead against its end or creep up to it).
 void ScrollPhysics::planFling(double v) {
-    double tau = tuning_.flingTauMs * 0.001;
-    const double vMin = tuning_.flingMinVelocity;
+    const double speed = std::abs(v);
+    double dur = std::exp(std::log(0.35 * speed / (tuning_.flingFriction * kFrictionScale)) / (kDecelerationRate - 1));
+    double dist = speed * dur / kStartSpeed;
     const double end = v > 0 ? hi_ : lo_;
-    const double room = end - x_;   // the same sign as v when the end is ahead
-    if (std::abs(v) > vMin && room * v > 0 && std::abs(v) * tau > std::abs(room) + vMin * tau)
-        tau = std::max(0.02, std::abs(room) / (std::abs(v) - vMin));
-    flingTau_ = tau;
+    const double room = std::abs(end - x_);
+    if (dist * kEndTravel > room) {
+        dist = room / kEndTravel;
+        dur = std::max(0.02, kStartSpeed * dist / speed);
+    }
+    flingDir_ = v > 0 ? 1 : -1;
+    flingDist_ = dist;
+    flingDur_ = std::max(0.001, dur);
     flingX0_ = x_;
-    flingV0_ = v;
     flingStart_ = base_;
     v_ = v;
     // Where it comes to rest (target(): reveals, saved offsets).
-    t_ = std::clamp(x_ + v * tau - (v > 0 ? vMin : -vMin) * tau, lo_, hi_);
+    t_ = std::clamp(x_ + flingDir_ * dist * kEndTravel, lo_, hi_);
 }
 
 void ScrollPhysics::stop(double nowMs) {

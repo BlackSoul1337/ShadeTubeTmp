@@ -1,6 +1,5 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "Нативна програма для Android на C++. Каталог: MusicBrainz, Cover Art Archive, ListenBrainz і Wikimedia Commons (відкриті дані). Звук: YouTube (YoutubeExplode C++). Тексти: LRCLIB.",
-  "İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › ShadeTube › İzinler › Mikrofon.": "Дозвольте мікрофон у вікні запиту й спробуйте ще раз. Вікно не з'явилося? Налаштування › Додатки › ShadeTube › Дозволи › Мікрофон.",
   "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "Звук не залишає цей пристрій: для розпізнавання надсилається лише його відбиток.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "Вийшов ShadeTube {}; пакета для Android поки немає",
   "Bu sürümde Android paketi yok.": "У цій версії немає пакета для Android.",
@@ -3598,5 +3597,9 @@
   "Ayarlar, kitaplık, indirilen şarkılar ve önbellek de silindi.": "Налаштування, бібліотеку, завантажені треки й кеш теж видалено.",
   "Arama, albümler ve sanatçıların kaynağı": "Джерело пошуку, альбомів і виконавців",
   "Spotify girişi artık yok.": "Входу через Spotify більше немає.",
-  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Збирай улюблені треки й плейлисти в бібліотеці: усе залишається на цьому пристрої."
+  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Збирай улюблені треки й плейлисти в бібліотеці: усе залишається на цьому пристрої.",
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Сповіщення вимкнено, тому плеєра немає на екрані блокування та в сповіщеннях.",
+  "Mikrofon izni bekleniyor": "Чекаємо на доступ до мікрофона",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Дозвольте мікрофон у вікні, що з'явилося, і прослуховування почнеться саме.",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Дозвольте ShadeTube використовувати мікрофон у налаштуваннях додатка."
 }

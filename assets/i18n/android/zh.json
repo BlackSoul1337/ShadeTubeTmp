@@ -62,5 +62,6 @@
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "与 {} 的连接已断开——已在这台设备上暂停",
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "先选一个起点，然后拖动频段进行微调。",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "你将在单独的窗口中使用 Google 账号登录。只有会话（而不是你的密码）会加密保存在这台设备上。",
-  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "会话会先经过 YouTube Music 验证，然后加密保存在这台设备上。"
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "会话会先经过 YouTube Music 验证，然后加密保存在这台设备上。",
+  "Kaldığın yerden devam et": "继续播放"
 }

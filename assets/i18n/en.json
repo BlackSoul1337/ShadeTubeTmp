@@ -1,6 +1,5 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "A native Android app written in C++. Catalog: MusicBrainz, Cover Art Archive, ListenBrainz and Wikimedia Commons (open data). Audio: YouTube (YoutubeExplode C++). Lyrics: LRCLIB.",
-  "İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › ShadeTube › İzinler › Mikrofon.": "Allow the microphone in the permission prompt and try again. No prompt? Settings › Apps › ShadeTube › Permissions › Microphone.",
   "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "The audio never leaves this device; only its fingerprint is sent for recognition.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} is out; no Android package yet",
   "Bu sürümde Android paketi yok.": "This release has no Android package.",
@@ -3314,5 +3313,9 @@
   "Ayarlar, kitaplık, indirilen şarkılar ve önbellek de silindi.": "The settings, library, downloaded songs and cache were removed too.",
   "Arama, albümler ve sanatçıların kaynağı": "Where search, albums and artists come from",
   "Spotify girişi artık yok.": "Spotify sign-in is no longer available.",
-  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Gather your liked songs and playlists in your library: all of it stays on this device."
+  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Gather your liked songs and playlists in your library: all of it stays on this device.",
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Notifications are off, so the player doesn't show on the lock screen or in notifications.",
+  "Mikrofon izni bekleniyor": "Waiting for microphone access",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Allow the microphone in the prompt and listening starts on its own.",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Allow ShadeTube to use the microphone in the app's settings."
 }

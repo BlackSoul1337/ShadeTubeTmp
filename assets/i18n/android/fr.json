@@ -71,5 +71,6 @@
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Connexion à {} perdue — en pause sur cet appareil",
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Choisis un point de départ, puis affine en faisant glisser les bandes.",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Tu te connectes avec ton compte Google dans une fenêtre à part. Seule la session (pas ton mot de passe) est conservée, chiffrée, sur cet appareil.",
-  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "La session est vérifiée auprès de YouTube Music, puis conservée, chiffrée, sur cet appareil."
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "La session est vérifiée auprès de YouTube Music, puis conservée, chiffrée, sur cet appareil.",
+  "Kaldığın yerden devam et": "Reprendre"
 }

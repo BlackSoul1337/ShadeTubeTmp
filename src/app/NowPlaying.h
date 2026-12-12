@@ -117,6 +117,7 @@ private:
     Rect elapsedRect_{}, totalRect_{};
     Rect columnRect_{};                  // the tabs' column
     Rect contentRect_{};                 // below the tab row (and the label row)
+    Rect tabRowRect_{};                  // the tab row (a phone: at the bottom edge, under the track block)
     float titleSize_ = 36;
 
     // ---- widgets --------------------------------------------------------------------------------------------------

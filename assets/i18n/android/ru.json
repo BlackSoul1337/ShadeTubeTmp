@@ -80,5 +80,6 @@
   "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Связь с {} потеряна — пауза на этом устройстве",
   "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Выберите основу, а затем настройте её, перетаскивая полосы.",
   "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Вы входите в аккаунт Google в отдельном окне. На этом устройстве в зашифрованном виде хранится только сеанс, а не пароль.",
-  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Сеанс проверяется на YouTube Music, а затем хранится на этом устройстве в зашифрованном виде."
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Сеанс проверяется на YouTube Music, а затем хранится на этом устройстве в зашифрованном виде.",
+  "Kaldığın yerden devam et": "Продолжить"
 }

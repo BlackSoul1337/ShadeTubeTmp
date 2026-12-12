@@ -1,6 +1,5 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "用 C++ 编写的原生 Android 应用。曲库：MusicBrainz、Cover Art Archive、ListenBrainz 和 Wikimedia Commons（开放数据）。音频：YouTube（YoutubeExplode C++）。歌词：LRCLIB。",
-  "İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › ShadeTube › İzinler › Mikrofon.": "在权限提示中允许使用麦克风，然后重试。没有看到提示？前往设置 › 应用 › ShadeTube › 权限 › 麦克风。",
   "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "音频不会离开这台设备，只有它的指纹会被发送用于识别。",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} 已发布，但还没有 Android 安装包",
   "Bu sürümde Android paketi yok.": "此版本没有 Android 安装包。",
@@ -3167,5 +3166,9 @@
   "Ayarlar, kitaplık, indirilen şarkılar ve önbellek de silindi.": "设置、音乐库、已下载的歌曲和缓存也已移除。",
   "Arama, albümler ve sanatçıların kaynağı": "搜索、专辑和艺人的来源",
   "Spotify girişi artık yok.": "已不再支持 Spotify 登录。",
-  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "把点赞的歌曲和歌单收进你的音乐库：一切都保存在这台设备上。"
+  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "把点赞的歌曲和歌单收进你的音乐库：一切都保存在这台设备上。",
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "通知已关闭，因此播放器不会显示在锁屏和通知中。",
+  "Mikrofon izni bekleniyor": "正在等待麦克风权限",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "在弹出的提示中允许使用麦克风，聆听会自动开始。",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "请在应用设置中允许 ShadeTube 使用麦克风。"
 }

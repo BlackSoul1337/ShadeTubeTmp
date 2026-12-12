@@ -89,6 +89,12 @@ final class Media {
         notify(c);
     }
 
+    // The notification again as it stands (the permission to post it was just given): nothing when nothing plays.
+    static void refresh(Context c) {
+        if (session == null || metaKey.isEmpty()) return;
+        notify(c);
+    }
+
     static void clear(Context c) {
         metaKey = "";
         playing = false;

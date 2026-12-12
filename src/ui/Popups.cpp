@@ -915,6 +915,7 @@ constexpr size_t kMaxToasts = 3;
 } // namespace
 
 Toasts::~Toasts() {
+    touch::dropRelease(this);
     std::erase_if(g_toastHosts, [this](const auto& entry) { return entry.second == this; });
 }
 
@@ -990,15 +991,83 @@ void Toasts::update() {
             alpha *= 1 - k;
         }
         t.alpha = alpha;
-        const float bottom = r.bottom() - bottomInset - t.lift.value() + dy;
-        t.rect = {std::round(r.cx() - w * 0.5f), bottom - t.h, w, t.h};
+        // A swipe: the toast follows the finger and fades as it goes aside.
+        const float ox = t.offX.value(), oy = t.offY.value();
+        if (ox != 0 || oy != 0) {
+            alpha *= std::clamp(1 - std::abs(ox) / w - oy / (t.h * 2), 0.f, 1.f);
+            t.alpha = alpha;
+            if (t.offX.running() || t.offY.running()) frame::requestNext();
+        }
+        const float bottom = r.bottom() - bottomInset - t.lift.value() + dy + oy;
+        t.rect = {std::round(r.cx() - w * 0.5f + ox), bottom - t.h, w, t.h};
     }
+}
+
+void Toasts::dismiss(Toast& t) {
+    t.dismissed = true;
+    t.dismissedAt = frame::realNow();
+    updatedAt_ = -1;
+    invalidate();
+}
+
+Toasts::Toast* Toasts::toastAt(Point p) {
+    update();
+    for (auto& t : toasts_)
+        if (!t.dismissed && t.alpha > 0.5f && t.rect.contains(p)) return &t;
+    return nullptr;
+}
+
+Toasts::Toast* Toasts::byShownAt(double key) {
+    for (auto& t : toasts_)
+        if (t.shownAt == key) return &t;
+    return nullptr;
+}
+
+bool Toasts::onWheel(float dy, float dx, const MouseEvent& e) {
+    if (!touch::active()) return false;
+    if (swipeGesture_ != touch::gesture()) {   // a new finger: the toast it came down on
+        swipeGesture_ = touch::gesture();
+        Toast* t = toastAt(e.pos);
+        if (!t) return false;
+        swipeKey_ = t->shownAt;
+        touch::onRelease(this, [this](bool cancelled) {
+            Toast* t = byShownAt(swipeKey_);
+            swipeKey_ = -1;
+            if (!t) return;
+            const float x = t->offX.value(), y = t->offY.value();
+            const float w = t->rect.w;
+            if (!cancelled && (std::abs(x) > std::min(96.f, w * 0.3f) || y > std::min(48.f, t->h * 0.6f))) {
+                // Flies on the way it went, then the usual slide out (fade) finishes it.
+                const double ms = motion::microMs(motion::fast);
+                if (std::abs(x) * 0.6f > y) t->offX.to(x < 0 ? -w : w, ms, Ease::Accelerate);
+                else t->offY.to(y + t->h, ms, Ease::Accelerate);
+                dismiss(*t);
+            } else {
+                t->offX.to(0, motion::microMs(motion::fast), Ease::Decelerate);
+                t->offY.to(0, motion::microMs(motion::fast), Ease::Decelerate);
+            }
+            updatedAt_ = -1;
+            invalidate();
+        });
+    }
+    Toast* t = byShownAt(swipeKey_);
+    if (!t) return false;
+    // The finger's travel: a horizontal wheel delta runs against it, a vertical one with it (Window_android).
+    t->offX.snap(t->offX.value() - dx * touch::kNotchDip);
+    t->offY.snap(std::max(0.f, t->offY.value() + dy * touch::kNotchDip));
+    t->shownAt = std::max(t->shownAt, frame::realNow() - kToastLife * 0.5);   // held: it doesn't time out under the finger
+    swipeKey_ = t->shownAt;
+    updatedAt_ = -1;
+    invalidate();
+    return true;
 }
 
 Widget* Toasts::hitTest(Point p) {
     update();
+    // A phone: every toast takes the finger (a tap or a swipe dismisses it). Elsewhere only one with an action.
+    const bool phone = gfx::metrics::phone();
     for (const auto& t : toasts_)
-        if (!t.action.empty() && !t.dismissed && t.alpha > 0.5f && t.rect.contains(p)) return this;
+        if ((phone || !t.action.empty()) && !t.dismissed && t.alpha > 0.5f && t.rect.contains(p)) return this;
     return nullptr;
 }
 
@@ -1006,13 +1075,15 @@ bool Toasts::onMouseDown(const MouseEvent&) { return true; }
 
 void Toasts::onMouseUp(const MouseEvent& e) {
     for (auto& t : toasts_) {
-        if (!t.dismissed && t.rect.contains(e.pos) && t.onAction) {
+        if (t.dismissed || !t.rect.contains(e.pos)) continue;
+        if (t.onAction) {
             auto a = t.onAction;
-            t.dismissed = true;
-            t.dismissedAt = frame::realNow();
-            updatedAt_ = -1;
-            invalidate();
+            dismiss(t);
             a();
+            return;
+        }
+        if (gfx::metrics::phone()) {   // a tap puts it away
+            dismiss(t);
             return;
         }
     }
@@ -1142,7 +1213,94 @@ void Dialog::close() {
     if (auto* w = window()) w->removeOverlay(this);
 }
 
+bool Dialog::sheet() const { return gfx::metrics::phone(); }
+
+void Dialog::layoutSheet() {
+    const Rect r = rect();
+    const float pad = 24, top = 28, w = r.w, inner = w - pad * 2;
+    float h = top;
+    const float titleH = title_->preferredHeight(inner);
+    h += titleH;
+    float textH = 0;
+    if (text_) {
+        textH = text_->preferredHeight(inner);
+        h += 8 + textH;
+    }
+    // The footer: one row of equal buttons when every label fits its share, else one button a row (the action on top,
+    // nearest the content; the dismissal at the bottom, nearest the thumb).
+    std::vector<Button*> all(leading_.begin(), leading_.end());
+    all.insert(all.end(), buttons_.begin(), buttons_.end());
+    std::erase_if(all, [](Button* b) { return !b->visible(); });
+    const float gap = 8, bh = 48;
+    const float share = all.empty() ? 0.f : (inner - gap * (all.size() - 1)) / all.size();
+    const bool row = std::all_of(all.begin(), all.end(), [&](Button* b) { return b->naturalWidth() <= share; });
+    const float footerH = all.empty() ? 0.f : row ? bh : all.size() * bh + (all.size() - 1) * gap;
+    const float bottomPad = 16;
+    const float bodyH = body_->preferredHeight(inner);
+    const float fixed = h + (all.empty() ? 0.f : 20 + footerH) + bottomPad;
+    const float maxBody = r.h - 48 - fixed - 16;   // the sheet leaves a strip of the page above it
+    const float bodyShown = std::min(bodyH, std::max(0.f, maxBody));
+    if (bodyShown > 0) h += 16 + bodyShown;
+    if (!all.empty()) h += 20 + footerH;
+    h += bottomPad;
+    panel_ = {r.x, r.bottom() - h, w, h};
+    float y = panel_.y + top;
+    title_->setRect({panel_.x + pad, y, inner, titleH});
+    y += titleH;
+    if (text_) {
+        y += 8;
+        text_->setRect({panel_.x + pad, y, inner, textH});
+        y += textH;
+    }
+    if (bodyShown > 0) {
+        y += 16;
+        body_->setRect({panel_.x + pad, y, inner, bodyShown});
+        y += bodyShown;
+    }
+    float fy = panel_.bottom() - bottomPad - footerH;
+    if (row) {
+        float x = panel_.x + pad;
+        for (Button* b : all) {
+            b->setRect({x, fy, share, bh});
+            x += share + gap;
+        }
+    } else {
+        for (auto it = all.rbegin(); it != all.rend(); ++it) {
+            (*it)->setRect({panel_.x + pad, fy, inner, bh});
+            fy += bh + gap;
+        }
+    }
+}
+
+bool Dialog::onWheel(float dy, float, const MouseEvent&) {
+    // A finger pulling the sheet down (or back up while it is pulled): it follows; let go, it closes past the mark or
+    // eases back. Anything else over a dialog is swallowed (the page under it doesn't scroll).
+    if (!sheet() || closing_ || !touch::active() || dy == 0) return true;
+    if (dy < 0 && drag_ <= 0) return true;
+    drag_ = std::max(0.f, drag_ + dy * touch::kNotchDip);
+    dragBack_.snap(0);
+    if (dragGesture_ != touch::gesture()) {
+        dragGesture_ = touch::gesture();
+        touch::onRelease(this, [this](bool cancelled) {
+            if (!cancelled && drag_ > std::min(120.f, panel_.h / 3)) {
+                close();
+                return;
+            }
+            dragBack_.snap(drag_);
+            dragBack_.to(0, motion::microMs(motion::fast), Ease::Decelerate);
+            drag_ = 0;
+            invalidate();
+        });
+    }
+    invalidate();
+    return true;
+}
+
 void Dialog::layout() {
+    if (sheet()) {
+        layoutSheet();
+        return;
+    }
     const Rect r = rect();
     const float pad = 28, w = std::min(width_, r.w - 32);
     const float inner = w - pad * 2;
@@ -1248,6 +1406,20 @@ void Dialog::paint(Canvas& c) {
     c.fillRect(rect(), col.scrim.mulAlpha(t * x));
     const float alpha = t * x;
     if (alpha <= 0.001f) return;
+    if (sheet()) {
+        // Slides up from the bottom edge (and back down when it closes), following a finger that pulls it.
+        const float pull = drag_ + dragBack_.value();
+        const float dy = (1 - e) * panel_.h + (1 - x) * panel_.h + pull;
+        c.pushTransform(gfx::Matrix::Translation(0, dy));
+        // The surface runs past the bottom edge, so only its top corners are rounded.
+        const float r = gfx::metrics::radiusSurface * 2;
+        paintOverlaySurface(c, {panel_.x, panel_.y, panel_.w, panel_.h + r}, Elevation::Dialog, &material_);
+        c.fillPill({panel_.cx() - 16, panel_.y + 10, 32, 4}, col.fgTertiary.mulAlpha(0.6f));
+        paintChildren(c);
+        c.popTransform();
+        if (dragBack_.running()) invalidate();
+        return;
+    }
     // Rises 8 DIP into place (and grows from 0.98) as it fades in; drops 6 DIP as it fades out.
     const float dy = (1 - e) * 8 + (1 - x) * 6;
     const float s = 0.98f + 0.02f * t;

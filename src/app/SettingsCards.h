@@ -47,6 +47,7 @@ public:
     void setLink(bool on);
     void setHeaderless(bool on);
     float headerHeight() const { return headerless_ ? 0.f : kHeaderH; }
+    bool flat() const;   // headerless on a phone: no panel (setHeaderless)
 
     // Rows the search matched, painted with a subtle accent highlight (empty = none).
     void setHighlights(std::set<const void*> rows);

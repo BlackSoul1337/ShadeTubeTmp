@@ -8,6 +8,9 @@
 // A cover that arrives with the track a moment later (the album's images filled in) counts as a change and is pushed.
 // Volume, shuffle and repeat have no notification controls here.
 #include "app/Smtc.h"
+#include "app/AppContext.h"
+#include "core/I18n.h"
+#include "ui/Popups.h"
 
 #include "core/Android.h"
 #include "core/Async.h"
@@ -252,5 +255,17 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_shadesofdeath_shadetube_MainAct
                                                                                                       jlong positionMs) {
     st::Dispatcher::post([positionMs] {
         if (auto* s = st::app::g_live; s && s->onSeek) s->onSeek(static_cast<int64_t>(positionMs));
+    });
+}
+
+// Music plays while Android doesn't let the app post notifications: no player in the shade, on the lock screen or in an
+// OEM's music card (Origin Island). Said once a run, with the way to the app's notification settings.
+extern "C" JNIEXPORT void JNICALL Java_io_github_shadesofdeath_shadetube_MainActivity_nativeNotificationsOff(JNIEnv*, jclass) {
+    st::Dispatcher::post([] {
+        auto* w = st::app::ctx().window;
+        if (!w) return;
+        st::ui::Toasts::show(w, st::tr(L"Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor."),
+                             st::ui::ToastKind::Info, st::tr(L"Ayarları aç"),
+                             [] { st::android::callVoid("openNotificationSettings", "()V"); });
     });
 }

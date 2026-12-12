@@ -155,7 +155,8 @@ enum class ToastKind { Info, Success, Warning, Error };
 // Toasts above the player bar (spec "Toast": w 360, min-h 56, padX 16, status icon 16 gap 12, text B 13 up to three
 // lines, action on the right, 2 px accent progress line). Up to three at once, the newest at the bottom; a fourth
 // sends the oldest out. They slide in (24 DIP up + fade, 240 ms), slide out (fade + 12 DIP down, 180 ms) and the
-// others glide to their new places.
+// others glide to their new places. On a phone a finger swipes one aside (or down) to dismiss it, and a tap on one
+// without an action dismisses it too: nobody has to wait for it to go.
 class Toasts : public Widget, public OverlayLayer {
 public:
     static void show(Window* window, std::wstring message, ToastKind kind = ToastKind::Info,
@@ -166,6 +167,7 @@ public:
     Widget* hitTest(Point p) override;
     bool onMouseDown(const MouseEvent& e) override;
     void onMouseUp(const MouseEvent& e) override;
+    bool onWheel(float dy, float dx, const MouseEvent& e) override;   // a finger swiping a toast away
     void prepareBackdrop(Canvas& c, Window& w) override;
 
     float bottomInset = defaultBottomInset;   // above the player bar
@@ -189,8 +191,14 @@ private:
         float h = 56;
         Rect rect{};        // this frame (update())
         float alpha = 1;
+        Anim offX, offY;    // a finger's swipe: follows it, then flies off or eases back
     };
     void update();
+    void dismiss(Toast& t);
+    Toast* toastAt(Point p);
+    Toast* byShownAt(double key);
+    double swipeKey_ = -1;          // the swiped toast (its shownAt), -1 = none
+    unsigned swipeGesture_ = 0;
     std::vector<Toast> toasts_;
     Acrylic material_;
     double updatedAt_ = -1;
@@ -204,6 +212,9 @@ private:
 // focus ring. Destroying takes a click, or Tab to the button and Enter.
 // Motion: the scrim fades in while the panel fades and rises 8 DIP (240 ms, decelerate); closing fades both and lets
 // the panel drop a little (140 ms).
+// On a phone (gfx::metrics::phone()) it is a bottom sheet instead: full width along the bottom edge, where the thumb
+// is, with a grab handle; it slides up, a finger dragging it down past a third of it (or 120 DIP) closes it, and the
+// footer's buttons share its width (48 DIP tall), stacked when their labels don't fit side by side.
 class Dialog : public Widget, public OverlayLayer {
 public:
     static Dialog* open(Window* window, std::wstring title, std::wstring body = {}, float width = 480);
@@ -212,6 +223,7 @@ public:
                         std::function<void()> onOk, bool destructive = false);
 
     Dialog(std::wstring title, std::wstring body, float width);
+    ~Dialog() override { touch::dropRelease(this); }
     Widget* body() { return body_; }   // add custom content here (laid out as a Column)
     // Footer buttons, right-aligned in the order added: the dismissal (Ghost "Vazgeç" / "Kapat") first, the dialog's
     // action (Primary, or a destructive Secondary) last.
@@ -227,7 +239,7 @@ public:
     void paint(Canvas& c) override;
     bool onMouseDown(const MouseEvent& e) override;
     bool onKeyDown(const KeyEvent& e) override;
-    bool onWheel(float, float, const MouseEvent&) override { return true; }
+    bool onWheel(float dy, float dx, const MouseEvent& e) override;
     void prepareBackdrop(Canvas& c, Window& w) override;
     bool exiting() const override { return closing_ && exit_.running(); }
     // No field before the footer: the default button has the focus, so Enter does the same with and without the
@@ -236,8 +248,13 @@ public:
 
 private:
     Button* defaultButton() const;
+    bool sheet() const;
+    void layoutSheet();
     Rect panel_{};
     float width_;
+    float drag_ = 0;      // sheet: how far a finger has pulled it down (DIP)
+    Anim dragBack_;       // sheet: the pull easing back when let go short of closing
+    unsigned dragGesture_ = 0;
     Label* title_ = nullptr;
     Label* text_ = nullptr;
     Widget* body_ = nullptr;

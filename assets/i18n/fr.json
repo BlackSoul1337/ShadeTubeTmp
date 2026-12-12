@@ -1,6 +1,5 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "Application Android native écrite en C++. Catalogue : MusicBrainz, Cover Art Archive, ListenBrainz et Wikimedia Commons (données ouvertes). Audio : YouTube (YoutubeExplode C++). Paroles : LRCLIB.",
-  "İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › ShadeTube › İzinler › Mikrofon.": "Autorise le micro dans la demande d'autorisation, puis réessaie. Pas de demande ? Paramètres › Applications › ShadeTube › Autorisations › Micro.",
   "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "Le son ne quitte jamais cet appareil ; seule son empreinte est envoyée pour la reconnaissance.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} est sorti ; pas encore de paquet Android",
   "Bu sürümde Android paketi yok.": "Cette version n'a pas de paquet Android.",
@@ -3314,5 +3313,9 @@
   "Ayarlar, kitaplık, indirilen şarkılar ve önbellek de silindi.": "Les paramètres, la bibliothèque, les titres téléchargés et le cache ont aussi été supprimés.",
   "Arama, albümler ve sanatçıların kaynağı": "Source de la recherche, des albums et des artistes",
   "Spotify girişi artık yok.": "La connexion à Spotify n'existe plus.",
-  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Rassemble tes titres likés et tes playlists dans ta bibliothèque : tout reste sur cet appareil."
+  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "Rassemble tes titres likés et tes playlists dans ta bibliothèque : tout reste sur cet appareil.",
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Les notifications sont désactivées : le lecteur n'apparaît ni sur l'écran de verrouillage ni dans les notifications.",
+  "Mikrofon izni bekleniyor": "En attente de l'accès au micro",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Autorise le micro dans la demande, l'écoute démarre toute seule.",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Autorise ShadeTube à utiliser le micro dans les paramètres de l'application."
 }

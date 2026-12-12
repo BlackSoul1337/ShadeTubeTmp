@@ -20,6 +20,10 @@
 #include "ui/Layout.h"
 #include "ui/Popups.h"
 #include "ui/Window.h"
+#ifdef __ANDROID__
+#include "core/Android.h"
+#include <jni.h>
+#endif
 
 #ifdef _WIN32
 #include <shellapi.h>
@@ -58,6 +62,7 @@ struct Module {
     recognition::History history;
     bool loaded = false;
     class Body* body = nullptr;    // the open dialog's content
+    bool micDenied = false;        // Android: the microphone prompt was answered no (the next ask may not show one)
 };
 Module& mod() {
     static Module m;
@@ -229,6 +234,12 @@ public:
 #else
         privacy_ = gfx::Text(tr(L"Ses bu bilgisayardan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir."), type::caption);
 #endif
+        if (gfx::metrics::phone()) {   // a phone's narrow sheet: the whole line, on two
+            gfx::TextOptions wrap;
+            wrap.wrap = true;
+            wrap.maxLines = 2;
+            privacy_.setOptions(wrap);
+        }
         histHeader_ = gfx::Text(toUpperTr(tr(L"Son tanınanlar")), type::monoLabel);
         gfx::TextOptions centered;
         centered.align = gfx::TextAlign::Center;
@@ -241,6 +252,21 @@ public:
         if (mod().body == this) mod().body = nullptr;
         life_.renew();
         session_.reset();
+    }
+
+    // Android: the microphone prompt was answered. Allowed: listening starts by itself; turned down: the message
+    // points to the app's settings.
+    void micPermissionAnswered(bool granted) {
+        mod().micDenied = !granted;
+        if (source_ != Source::Microphone || view_ != View::Message) return;
+        if (granted) {
+            start(Source::Microphone);
+            return;
+        }
+        recognize::Event e;
+        e.phase = Phase::Failed;
+        e.failure = Failure::AccessDenied;
+        showMessage(e);
     }
 
     // (Re)starts listening on `s`.
@@ -336,7 +362,9 @@ public:
     void paintStage(Canvas& c, const Rect& r);
     void layoutStage(const Rect& r);
 
-    float preferredHeight(float) override { return top() + kStageH + 12 + 18 + 22 + 20 + 8 + 52 * 2 + 2; }   // two history rows (the list scrolls)
+    float preferredHeight(float w) override {   // two history rows (the list scrolls)
+        return top() + stageH(w) + 12 + privacyH(w) + 22 + 20 + 8 + 52 * 2 + 2;
+    }
 
     void layout() override {
         const Rect r = rect();
@@ -346,8 +374,8 @@ public:
             b->setRect({x, 0, w, 36});
             x += w + 8;
         }
-        stage_->setRect({0, top(), r.w, kStageH});
-        const float hy = top() + kStageH + 12 + 18 + 22;
+        stage_->setRect({0, top(), r.w, stageH(r.w)});
+        const float hy = top() + stageH(r.w) + 12 + privacyH(r.w) + 22;
         const float cw = std::ceil(clear_->naturalWidth());
         clear_->setRect({r.w - cw, hy - 4, cw, 24});
         clear_->setVisible(!history().entries().empty());
@@ -360,11 +388,12 @@ public:
         const auto& col = colors();
         paintChildren(c);
         // The privacy line under the stage.
-        const float py = r.y + top() + kStageH + 12;
+        const float py = r.y + top() + stageH(r.w) + 12;
+        const float ph = privacyH(r.w);
         c.icon("lock", {r.x, py + 1, 14, 14}, col.fgTertiary);
-        c.text(privacy_, {r.x + 20, py, r.w - 20, 16}, col.fgTertiary, gfx::VAlign::Center);
+        c.text(privacy_, {r.x + 20, py, r.w - 20, ph - 2}, col.fgTertiary, gfx::VAlign::Center);
         // The history's header.
-        const float hy = py + 18 + 22;
+        const float hy = py + ph + 22;
         c.text(histHeader_, {r.x, hy, r.w * 0.6f, 16}, col.fgTertiary, gfx::VAlign::Center);
         if (history().entries().empty()) {
             const Rect lr = scroll_->rect();
@@ -374,6 +403,15 @@ public:
 
 private:
     float top() const { return mic_->visible() ? 48.f : 0.f; }   // the source chips' row (none on Android)
+    // The stage grows with a message a phone lays out taller (larger text, a narrow sheet): its button never runs over
+    // the frame.
+    float stageH(float w) const {
+        if (!gfx::metrics::phone() || view_ != View::Message || !message_) return kStageH;
+        return std::max(kStageH, std::ceil(message_->preferredHeight(w - 2)) + 2);
+    }
+    float privacyH(float w) {
+        return gfx::metrics::phone() ? std::max(18.f, std::ceil(privacy_.measure(w - 20).h) + 2) : 18.f;
+    }
     enum class View { Listening, Result, Message };
     friend class Stage;
 
@@ -620,8 +658,18 @@ private:
 #elif defined(__APPLE__)   // recognize/Capture_mac: the microphone permission was denied
                 line = tr(L"Sistem Ayarları › Gizlilik ve Güvenlik › Mikrofon'da ShadeTube'a izin ver.");
 #elif defined(__ANDROID__)   // recognize/Capture_android: RECORD_AUDIO, asked for at the first try
-                line = tr(L"İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › "
-                          L"ShadeTube › İzinler › Mikrofon.");
+                if (!mod().micDenied) {
+                    // The system's prompt is up: no failure yet. Listening starts by itself once it is allowed
+                    // (micPermissionAnswered).
+                    title = tr(L"Mikrofon izni bekleniyor");
+                    line = tr(L"Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.");
+                    tone = MessagePanel::Tone::Empty;
+                    icon = "recognize";
+                    action.clear();
+                    act = nullptr;
+                } else {
+                    line = tr(L"ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.");
+                }
 #else   // recognize/Capture_linux: PulseAudio's PA_ERR_ACCESS
                 line = tr(L"Ses sunucusu mikrofona erişimi reddetti. Sistem ayarlarında ShadeTube'un mikrofonu kullanmasına izin ver.");
 #endif
@@ -635,7 +683,12 @@ private:
                 act = [] {
                     sysopen::url(std::wstring_view(L"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"));
                 };
-#elif defined(__ANDROID__)   // the permission prompt asks again: no settings page to open, the line above stays
+#elif defined(__ANDROID__)   // turned down: the prompt may not come again, the app's settings page can
+                if (mod().micDenied) {
+                    action = tr(L"Ayarları aç");
+                    actionIcon = "external-link";
+                    act = [] { android::callVoid("openAppSettings", "()V"); };
+                }
 #else   // recognize/Capture_linux: PulseAudio's PA_ERR_ACCESS
                 line = tr(L"Ses sunucusu mikrofona erişimi reddetti. Sistem ayarlarında ShadeTube'un mikrofonu kullanmasına izin ver.");
 #endif
@@ -888,3 +941,16 @@ void initSongRecognition() {
 }
 
 } // namespace st::app
+
+#ifdef __ANDROID__
+// MainActivity.onRequestPermissionsResult (RECORD_AUDIO) and onResume (allowed later in the app's settings).
+extern "C" JNIEXPORT void JNICALL Java_io_github_shadesofdeath_shadetube_MainActivity_nativeMicPermission(JNIEnv*, jclass,
+                                                                                                         jboolean granted) {
+    const bool g = granted == JNI_TRUE;
+    st::Dispatcher::post([g] {
+        auto& m = st::app::mod();
+        if (m.body) m.body->micPermissionAnswered(g);
+        else m.micDenied = !g;
+    });
+}
+#endif

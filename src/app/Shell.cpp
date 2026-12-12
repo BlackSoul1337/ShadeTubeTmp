@@ -167,6 +167,24 @@ void TitleBar::paint(Canvas& c) {
         c.text(L"ShadeTube", type::body.withSize(13).withWeight(700), {r.x + lead + 42, r.y, 90, r.h}, col.fgPrimary,
                gfx::TextAlign::Leading, gfx::VAlign::Center);
         // The catalog tag ("AÇIK KATALOG · <NAME>") is the catalog chip, a child (app/Accounts).
+    } else if (gfx::metrics::phone()) {
+        // A phone: centered between the chevron and the right edge, as phone players head it. "ŞİMDİ ÇALIYOR" small
+        // over where the songs come from (a playlist, an album), each on its own line: no "·" run cut short.
+        const float side = std::max(collapse_->rect().right() + 8, close_->visible() ? captionWidth() + 8 : 0.f);
+        const float lw = std::max(0.f, r.w - 2 * side);
+        std::wstring from;
+        if (auto* p = ctx().player) from = p->context().name;
+        if (cast::active()) from = from.empty() ? cast::pillLabel() : from + L" · " + cast::pillLabel();
+        const Rect box{r.x + side, r.y, lw, r.h};
+        if (from.empty()) {
+            c.text(tr(L"ŞİMDİ ÇALIYOR"), type::monoLabel, box, col.fgTertiary, gfx::TextAlign::Center, gfx::VAlign::Center);
+        } else {
+            const float cy = r.y + std::round(r.h * 0.5f);
+            c.text(tr(L"ŞİMDİ ÇALIYOR"), type::monoLabel, {box.x, cy - 17, lw, 14}, col.fgTertiary, gfx::TextAlign::Center,
+                   gfx::VAlign::Center);
+            c.text(from, type::caption.withWeight(600), {box.x, cy - 1, lw, 18}, col.fgPrimary, gfx::TextAlign::Center,
+                   gfx::VAlign::Center);
+        }
     } else {
         std::wstring label = tr(L"ŞİMDİ ÇALIYOR");
         if (auto* p = ctx().player; p && !p->context().name.empty()) label += L" · " + toUpperTr(p->context().name);

@@ -75,6 +75,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeOpenLink(String link);
     static native void nativeLoginResult(String cookieHeader);
     static native void nativeMediaButton(int button);   // Smtc_android.cpp (Media.java's session and notification)
+    // RecognizeUi.cpp: the answer to the microphone prompt (or the permission given in the system's settings since).
+    static native void nativeMicPermission(boolean granted);
+    // Smtc_android.cpp: music plays while the app may not show notifications (no media card, island or lock screen).
+    static native void nativeNotificationsOff();
     static native void nativeMediaSeek(long positionMs);
     static native void nativeAudioRoute(boolean personal);   // AudioFocus_android.cpp (AudioRoute.java)
 
@@ -192,6 +196,36 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     protected void onResume() {
         super.onResume();
         nativeForeground(true);
+        // Back from the system's settings with a permission given there: the waiting feature goes on by itself.
+        if (micDenied && hasMicPermission()) {
+            micDenied = false;
+            nativeMicPermission(true);
+        }
+        if (notificationsBlocked && notificationsAllowed()) {
+            notificationsBlocked = false;
+            Media.refresh(getApplicationContext());
+        }
+    }
+
+    private boolean micDenied;              // UI thread: the microphone prompt was answered no
+    private boolean notificationsBlocked;   // UI thread: a song played with notifications off
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        final boolean granted = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (code == 2) {
+            micDenied = !granted;
+            nativeMicPermission(granted);
+        } else if (code == 3 && granted) {
+            // Given while a song plays: its notification was dropped without the permission, post it again now (the
+            // shade's player, the lock screen, Origin Island), not at the next track.
+            Media.refresh(getApplicationContext());
+        }
+    }
+
+    private boolean notificationsAllowed() {
+        return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
     }
 
     @Override
@@ -251,6 +285,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) return;
+        askNotifications();   // the first start asks, before any song (the prompt over playing music was easy to miss)
         showKeyboard(keyboardWanted);
         if (!keyboardWanted) ui.postDelayed(() -> { if (!keyboardWanted) hideKeyboard(); }, 250);
     }
@@ -420,15 +455,56 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                             long durationMs, boolean canPrev, boolean canNext) {
         final Context app = getApplicationContext();
         ui.post(() -> {
-            if (playing) askNotifications();
+            if (playing) {
+                final boolean askedBefore = Build.VERSION.SDK_INT < 33
+                        || getSharedPreferences("shadetube", MODE_PRIVATE).getBoolean("notificationsAsked", false);
+                askNotifications();
+                // Asked before and turned down (or turned off in the system's settings): the app says once a run what
+                // that costs and where to turn them on; the next resume with them on posts the notification.
+                if (askedBefore && !notificationsBlocked && !notificationsAllowed()) {
+                    notificationsBlocked = true;
+                    nativeNotificationsOff();
+                }
+            }
             Media.update(app, title, artist, album, coverPath, playing, positionMs, durationMs, canPrev, canNext);
         });
     }
 
+    // The system's settings page for this app (a permission turned down for good: the prompt no longer shows).
+    public void openAppSettings() {
+        ui.post(() -> openSettings(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null))));
+    }
+
+    // The system's notification settings for this app.
+    public void openNotificationSettings() {
+        ui.post(() -> {
+            Intent i = Build.VERSION.SDK_INT >= 26
+                    ? new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    : new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", getPackageName(), null));
+            openSettings(i);
+        });
+    }
+
+    private void openSettings(Intent i) {
+        try {
+            startActivity(i);
+        } catch (RuntimeException e) {   // an OEM build without that page: the app's details page
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null)));
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
     // Android 13+: an app shows notifications only with the user's permission. The media notification is what the
     // shade's player, the lock screen and OEM music cards (vivo's control center, Origin Island) are built from, and some
-    // OEM systems hide it without the permission, so the first song played with the app on screen asks for it, once:
-    // an answer (or a dismissed dialog) is kept, and the system's settings can still change it later.
+    // OEM systems hide it without the permission, so the app asks for it once, when it first comes on screen (and, for
+    // an install that never asked, when a song first plays): an answer (or a dismissed dialog) is kept, and the
+    // system's settings can still change it later.
     private void askNotifications() {
         if (Build.VERSION.SDK_INT < 33 || !hasWindowFocus()) return;   // not from the background or over a dialog
         final android.content.SharedPreferences prefs = getSharedPreferences("shadetube", MODE_PRIVATE);

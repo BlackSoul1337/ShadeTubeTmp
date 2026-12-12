@@ -1,6 +1,5 @@
 {
   "C++ ile yazılmış yerel Android uygulaması. Katalog: MusicBrainz, Cover Art Archive, ListenBrainz ve Wikimedia Commons (açık veri). Ses: YouTube (YoutubeExplode C++). Sözler: LRCLIB.": "C++로 만든 네이티브 Android 앱이에요. 카탈로그: MusicBrainz, Cover Art Archive, ListenBrainz, Wikimedia Commons(오픈 데이터). 오디오: YouTube(YoutubeExplode C++). 가사: LRCLIB.",
-  "İzin penceresinde mikrofona izin verip tekrar dene. Pencere çıkmazsa: Ayarlar › Uygulamalar › ShadeTube › İzinler › Mikrofon.": "권한 요청 창에서 마이크를 허용한 뒤 다시 시도하세요. 창이 나타나지 않으면: 설정 › 애플리케이션 › ShadeTube › 권한 › 마이크.",
   "Ses bu cihazdan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir.": "오디오는 이 기기 밖으로 나가지 않으며, 인식을 위해 소리의 지문만 전송됩니다.",
   "ShadeTube {} yayımlandı; Android paketi henüz yok": "ShadeTube {} 출시됨, 아직 Android 패키지 없음",
   "Bu sürümde Android paketi yok.": "이 릴리스에는 Android 패키지가 없습니다.",
@@ -2963,5 +2962,9 @@
   "Ayarlar, kitaplık, indirilen şarkılar ve önbellek de silindi.": "설정, 라이브러리, 다운로드한 곡, 캐시도 삭제했어요.",
   "Arama, albümler ve sanatçıların kaynağı": "검색, 앨범, 아티스트의 출처",
   "Spotify girişi artık yok.": "Spotify 로그인은 더 이상 지원되지 않아요.",
-  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "좋아요 표시한 곡과 플레이리스트를 라이브러리에 모아 보세요. 모두 이 기기에 저장돼요."
+  "Beğendiğin şarkıları ve çalma listelerini kitaplığında topla: hepsi bu cihazda kalır.": "좋아요 표시한 곡과 플레이리스트를 라이브러리에 모아 보세요. 모두 이 기기에 저장돼요.",
+  "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "알림이 꺼져 있어 플레이어가 잠금 화면과 알림에 표시되지 않습니다.",
+  "Mikrofon izni bekleniyor": "마이크 권한을 기다리는 중",
+  "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "나타난 창에서 마이크를 허용하면 자동으로 듣기 시작합니다.",
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "앱 설정에서 ShadeTube가 마이크를 사용하도록 허용하세요."
 }
