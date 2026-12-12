@@ -891,26 +891,38 @@ void NowPlayingView::layout() {
         // button (thumb-sized targets), the utilities centered under it. The tabs are a row at the bottom edge and
         // stay there, under the thumb: one opened takes the cover's place, the track block moving down onto the tab
         // row (`up` eases between).
-        constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
+        constexpr float kSeekH = 24, kUtilH = 48;
+        float kTitleGap = 18, kSeekGap = 14, kTransGap = 10, kUtilGap = 8;
         // No match line on a phone (its "Yanlış eşleşme?" is in the "⋯" menu): only a station's "CANLI" badge keeps it.
         const auto* cur = ctx().player ? ctx().player->current() : nullptr;
         const bool metaRow = cur && radio::isStationId(cur->id);
         const float kMetaGap = metaRow ? 6.f : 0.f, kMetaH = metaRow ? 18.f : 0.f;
         const float padBottom = 6;   // the tab row sits on the bottom edge (the system's bar is below the view)
         const float pad = 20, iw = w - 2 * pad;
-        playSize = 64;
-        transport = std::floor(std::min(44.f, (iw - playSize - 4 * 8) / 4));   // a 320 dp phone: a little smaller
+        playSize = 72;
+        transport = std::floor(std::min(52.f, (iw - playSize - 4 * 8) / 4));   // a 320 dp phone: a little smaller
         gapT = std::floor(std::clamp((iw - 4 * transport - playSize) / 4, 8.f, 40.f));
-        titleSize_ = 24;
+        titleSize_ = 26;
         title_.setStyle(type::displayS.withSize(titleSize_));
         sub_.setStyle(subStyle(titleSize_));
-        const float th = std::min(std::ceil(title_.measure(iw - 44).h), std::ceil(titleSize_ * 2.6f));
+        const float th = std::min(std::ceil(title_.measure(iw - 48).h), std::ceil(titleSize_ * 2.6f));
         // The track block: title down to the utilities.
-        const float block = th + kSubGap + kSubH + kMetaGap + kMetaH + kSeekGap + kSeekH + kTransGap + playSize + kUtilGap + kUtilH;
-        // Folded: the cover, the block and the tab row at the bottom, the cover and block centered above the row.
+        auto blockH = [&] {
+            return th + kSubGap + kSubH + kMetaGap + kMetaH + kSeekGap + kSeekH + kTransGap + playSize + kUtilGap + kUtilH;
+        };
+        // Folded: the cover, the block and the tab row at the bottom. A tall phone's room past the widest cover goes
+        // to the gaps between the rows first (up to a point: the rows stay one block), the rest around the column; no
+        // empty bands over the cover and under the buttons.
         const float tabsY = h - padBottom - kTabRowH;
         const float room = tabsY - 16 - padTop;
-        const float cover = std::floor(std::clamp(room - kTitleGap - block, 0.f, std::min(iw, 420.f)));
+        const float cover = std::floor(std::clamp(room - kTitleGap - blockH(), 0.f, iw));
+        const float spare = std::max(0.f, room - (cover > 0 ? cover + kTitleGap : 0) - blockH()) * (1 - up);
+        const float add = std::min(spare / 5, 16.f);
+        kTitleGap += add;
+        kSeekGap += add;
+        kTransGap += add;
+        kUtilGap += add;
+        const float block = blockH();
         const float used = (cover > 0 ? cover + kTitleGap : 0) + block;
         const float top0 = padTop + std::max(0.f, std::round((room - used) * 0.5f));
         const float block0 = top0 + (cover > 0 ? cover + kTitleGap : 0);
@@ -920,8 +932,8 @@ void NowPlayingView::layout() {
         const float size = std::floor(cover * (1 - up));
         artRect_ = {std::round((w - size) * 0.5f), blockY - (cover > 0 ? kTitleGap : 0) - size, size, size};
         y = blockY;
-        titleRect_ = {pad, y, iw - 44, th};
-        heart_->setRect({pad + iw - 40, y + std::round((std::min(th, titleSize_ * 1.05f) - 40) * 0.5f), 40, 40});
+        titleRect_ = {pad, y, iw - 48, th};
+        heart_->setRect({pad + iw - 44, y + std::round((std::min(th, titleSize_ * 1.05f) - 44) * 0.5f), 44, 44});
         y += th + kSubGap;
         subRect_ = {pad, y, iw - 44, kSubH};
         y += kSubH + kMetaGap;
@@ -997,7 +1009,7 @@ void NowPlayingView::layout() {
             wd->setRect({x, transRow.cy() - s * 0.5f, s, s});
             x += s + gapT;
         }
-        for (auto* b : {shuffle_, prev_, next_, repeat_}) b->setIconSize(wide_ ? 20.f : phone ? 22.f : 18.f);
+        for (auto* b : {shuffle_, prev_, next_, repeat_}) b->setIconSize(wide_ ? 20.f : phone ? 26.f : 18.f);
     }
     // Utilities: sleep timer, speed, listen together on the left; volume knob and mini player on the right.
     {
@@ -1031,7 +1043,7 @@ void NowPlayingView::layout() {
         }
         const float pillW = std::min(240.f, std::ceil(jamLabel_->naturalWidth()));
         bool pill = together::active() && lx + pillW <= rx;
-        constexpr float kBtn = 40, kGap = 14;   // a phone's spread row (below)
+        constexpr float kBtn = 48, kGap = 8;   // a phone's spread row (below)
         more_->setVisible(phone);
         if (pill && phone) {   // ... has it room for the pill? Decided once: a visibility set twice a layout loops.
             float total = pillW + kBtn + kGap;   // and "⋯"
@@ -1054,19 +1066,21 @@ void NowPlayingView::layout() {
         castLabel_->setVisible(castPill);
 #endif
         if (castPill) castLabel_->setRect({lx, cy - 16, castW, 32});
-        if (phone) {   // a phone: the row centered under the transport, thumb-sized buttons spread a little
+        if (phone) {   // a phone: thumb-sized buttons spread over the row's width, the ends lined up with the transport's
             std::vector<Widget*> row;
             for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_, more_})
                 if (wd->visible()) row.push_back(wd);
+            for (auto* b : {sleep_, videoBtn_, vizBtn_, jam_, more_}) b->setIconSize(24.f);
             float total = 0;
-            for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
-            total -= row.empty() ? 0 : kGap;
-            float x = std::round(utilRow.x + (rx - utilRow.x - total) * 0.5f);
+            for (Widget* wd : row) total += wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn;
+            const float x0 = shuffle_->rect().x, x1 = repeat_->rect().right();
+            const float gap = row.size() > 1 ? std::max(kGap, (x1 - x0 - total) / (row.size() - 1)) : 0.f;
+            float x = row.size() > 1 ? x0 : std::round(utilRow.cx() - total * 0.5f);
             for (Widget* wd : row) {
                 const bool pillLike = wd == speed_ || wd == jamLabel_;
                 const float bw = pillLike ? wd->rect().w : kBtn, bh = pillLike ? 32 : kBtn;
-                wd->setRect({x, cy - bh * 0.5f, bw, bh});
-                x += bw + kGap;
+                wd->setRect({std::round(x), cy - bh * 0.5f, bw, bh});
+                x += bw + gap;
             }
         }
     }

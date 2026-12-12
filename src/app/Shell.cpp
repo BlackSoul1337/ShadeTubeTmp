@@ -1786,7 +1786,7 @@ void QueuePanel::layout() {
     const float w = rect().w;
     close_->setVisible(!embedded_);
     if (embedded_) {   // on the "ŞİMDİ ÇALIYOR" row, ending with the row
-        const float y = kNowLabelY + oy() - 8;
+        const float y = kNowLabelY + labelOy() - 8;
         float x = w - kPadX - 32 + 6;
         for (Button* b : {clear_, save_, smart_}) {
             b->setRect({x, y, 32, 32});
@@ -1803,7 +1803,7 @@ void QueuePanel::layout() {
     }
     // Several queues: the picker ends the "ŞİMDİ ÇALIYOR" row (before the actions when embedded), after the label at
     // the most; an empty queue keeps it in the same place, its message below it.
-    const float rowY = kNowLabelY + oy() - 4, pickerH = 24;   // centered on the label, clear of the playing song's block
+    const float rowY = kNowLabelY + labelOy() - 4, pickerH = 24;   // centered on the label, clear of the playing song's block
     float pickerRight = w - kPadX;
     if (embedded_) {   // left of the leftmost action shown (they are laid out right to left: clear, save, smart)
         for (Button* b : {clear_, save_, smart_})
@@ -1813,7 +1813,7 @@ void QueuePanel::layout() {
     const float pickerMin = std::ceil(nowLabel_.measure().w) + kPadX + 12;
     const float pickerW = std::max(64.f, std::min(picker_->naturalWidth(), pickerRight - pickerMin));
     picker_->setRect({pickerRight - pickerW, rowY, pickerW, pickerH});
-    float top = embedded_ ? 0.f : kNowLabelY + oy() - 16;
+    float top = embedded_ ? 0.f : kNowLabelY + labelOy() - 16;
     if (picker_->visible()) top = rowY + pickerH + 4;
     empty_->setRect({0, top, w, empty_->preferredHeight(w)});
 }
@@ -1829,6 +1829,64 @@ Rect QueuePanel::rowRect(int orderIndex) const {
 }
 
 Rect QueuePanel::removeRect(const Rect& row) const { return {row.right() - kPadX - 28 + 6, row.cy() - 14, 28, 28}; }
+
+bool QueuePanel::hasGrip() const {
+    return features::touch && !together::guest();
+}
+
+// The grip's touch area: the row's last 52 DIP (the icon sits at the end of the row's text column).
+Rect QueuePanel::gripRect(const Rect& row) const { return {row.right() - kPadX - 32, row.y, kPadX + 32, row.h}; }
+
+bool QueuePanel::dragsByTouchAt(gfx::Point windowPos) const {
+    auto* p = ctx().player;
+    if (!p || !hasGrip()) return false;
+    const gfx::Point pp = fromWindow(windowPos);
+    const int i = rowAt(pp);
+    if (i <= p->currentOrderIndex() || i >= static_cast<int>(p->order().size())) return false;
+    return gripRect(rowRect(i)).contains({pp.x - rect().x, pp.y - rect().y});
+}
+
+void QueuePanel::dragTo(float localY) {
+    auto* p = ctx().player;
+    if (!p) return;
+    dragY_ = localY;
+    // The slot the row would land in front of (sections' headers count as their first row), as Player::move's final
+    // index.
+    const int slot = sections_.insertAt(localY - listTop() + scroll_.value());
+    const int ins = p->currentOrderIndex() + 1 + slot;
+    const int to = std::clamp(ins > dragFrom_ ? ins - 1 : ins, p->currentOrderIndex() + 1, static_cast<int>(p->order().size()) - 1);
+    if (to != dragTo_) {
+        dragTo_ = to;
+        const float y = listTop() + sections_.rowY(slot) - scroll_.value();
+        dragLineY_.to(y, ui::motion::microMs(ui::motion::fast), ui::Ease::Decelerate);
+        if (features::touch) ui::touch::haptic();   // a light tick as the row passes a slot
+    }
+    invalidate();
+}
+
+void QueuePanel::autoScrollDrag() {
+    const double now = ui::frame::now();
+    const double dt = std::clamp(now - autoScrollAt_, 0.0, 50.0);
+    autoScrollAt_ = now;
+    if (dragging_ && !pressed()) {   // the system took the touch away mid-drag: the row goes back, nothing moves
+        dragging_ = gripPress_ = false;
+        dragFrom_ = dragTo_ = -1;
+        return;
+    }
+    if (!features::touch || !dragging_ || dragFrom_ < 0) return;
+    // Within 56 DIP of an edge the list moves, faster the closer the finger is: up to 900 DIP/s.
+    constexpr float kZone = 56;
+    const float top = listTop(), bottom = rect().h;
+    float k = 0;
+    if (dragY_ < top + kZone) k = -std::min(1.f, (top + kZone - dragY_) / kZone);
+    else if (dragY_ > bottom - kZone) k = std::min(1.f, (dragY_ - (bottom - kZone)) / kZone);
+    if (k == 0) return;
+    scroll_.setBounds(0, maxScroll());
+    const float from = scroll_.value(), to = std::clamp(from + k * 900.f * static_cast<float>(dt) / 1000.f, 0.f, maxScroll());
+    if (to == from) return;
+    scroll_.snap(to);
+    dragTo(dragY_);   // (invalidates: the next frame takes the next step)
+}
 
 int QueuePanel::rowAt(gfx::Point pt) const {
     auto* p = ctx().player;
@@ -1889,6 +1947,14 @@ bool QueuePanel::onMouseDown(const ui::MouseEvent& e) {
     dragTo_ = i;
     dragStartY_ = dragY_ = e.pos.y - rect().y;
     dragging_ = false;
+    // Touch: a finger on a grip lifts the row at once (the platform presses only once it moves or is held there).
+    gripPress_ = hasGrip() && i != p->currentOrderIndex() && gripRect(rowRect(i)).contains({e.pos.x - rect().x, e.pos.y - rect().y});
+    if (gripPress_) {
+        dragging_ = true;
+        dragLineY_.snap(rowRect(i).y);
+        autoScrollAt_ = ui::frame::now();
+        invalidate();
+    }
     return true;
 }
 
@@ -1999,21 +2065,7 @@ void QueuePanel::onMouseMove(const ui::MouseEvent& e) {
             dragging_ = true;
             dragLineY_.snap(rowRect(dragFrom_).y);
         }
-        if (dragging_) {
-            dragY_ = lp.y;
-            // The slot the row would land in front of (sections' headers count as their first row), as Player::move's
-            // final index.
-            const int slot = sections_.insertAt(lp.y - listTop() + scroll_.value());
-            const int ins = p->currentOrderIndex() + 1 + slot;
-            const int to = std::clamp(ins > dragFrom_ ? ins - 1 : ins, p->currentOrderIndex() + 1,
-                                      static_cast<int>(p->order().size()) - 1);
-            if (to != dragTo_) {
-                dragTo_ = to;
-                const float y = listTop() + sections_.rowY(slot) - scroll_.value();
-                dragLineY_.to(y, ui::motion::microMs(ui::motion::fast), ui::Ease::Decelerate);
-            }
-            invalidate();
-        }
+        if (dragging_) dragTo(lp.y);
         return;
     }
     const int i = rowAt(e.pos);
@@ -2036,9 +2088,10 @@ void QueuePanel::onMouseLeave() {
 void QueuePanel::onMouseUp(const ui::MouseEvent& e) {
     auto* p = ctx().player;
     if (dragging_ && dragFrom_ >= 0 && dragTo_ >= 0 && dragTo_ != dragFrom_) p->move(dragFrom_, dragTo_);
-    else if (!dragging_ && dragFrom_ >= 0 && dragFrom_ == rowAt(e.pos) && dragFrom_ != p->currentOrderIndex())
+    else if (!dragging_ && !gripPress_ && dragFrom_ >= 0 && dragFrom_ == rowAt(e.pos) && dragFrom_ != p->currentOrderIndex())
         p->jumpTo(dragFrom_);
     dragging_ = false;
+    gripPress_ = false;
     dragFrom_ = dragTo_ = -1;
     invalidate();
 }
@@ -2137,14 +2190,14 @@ void QueuePanel::paint(Canvas& c) {
     }
     const int cur = p->currentOrderIndex();
     // "Şimdi çalıyor": the label (the actions on its row when embedded), then the playing song's block with its progress.
-    c.text(nowLabel_, {kPadX, kNowLabelY + oy(), r.w - kPadX * 2, 16}, acc.base);
+    c.text(nowLabel_, {kPadX, kNowLabelY + labelOy(), r.w - kPadX * 2, 16}, acc.base);
 
     // One upcoming / playing row. Badges (recommended, added by a guest, blocked) sit right, before the duration; the
     // hovered row trades its duration for "×" (out of the queue).
     auto drawRow = [&](int oi, const Rect& rr, bool current, float hv) {
         const auto& t = p->items()[p->order()[oi]];
         float x = current ? rr.x + 8 : kPadX;
-        if (!current) c.icon("drag-handle", {x - 14, rr.cy() - 6, 12, 12}, col.fgTertiary.mulAlpha(0.35f + 0.65f * hv));
+        if (!current && !hasGrip()) c.icon("drag-handle", {x - 14, rr.cy() - 6, 12, 12}, col.fgTertiary.mulAlpha(0.35f + 0.65f * hv));
         // Kara liste: an upcoming blocked track is skipped by the player, so it is dimmed like in the track tables;
         // the badge also marks a blocked track that plays because the user picked it.
         const bool blocked = blacklist::isBlocked(t);
@@ -2159,7 +2212,9 @@ void QueuePanel::paint(Canvas& c) {
         if (alpha < 1) c.fillRect(artR, col.bgBase.withAlpha(0.6f));
         x += art + 12;
         const float right = current ? rr.right() - 12 : r.w - kPadX;
-        float rightW = current ? 24.f : 52.f;
+        const bool grip = !current && hasGrip();   // touch: the grip at the row's end, the duration before it
+        const float gripW = grip ? 32.f : 0.f;
+        float rightW = current ? 24.f : 52.f + gripW;
         if (t.recommended) {   // smart shuffle / "Geliştir"
             const float bw = smartshuffle::badgeWidth();
             smartshuffle::drawBadge(c, right - rightW - 8 - bw, rr.cy());
@@ -2206,8 +2261,11 @@ void QueuePanel::paint(Canvas& c) {
         }
         const float rm = (!features::touch && hover_ == oi && !dragging_) ? hv : 0.f;
         if (!station && rm < 0.999f)   // stations have no duration
-            c.text(ui::formatDuration(t.durationMs), type::monoMeta, {right - 52, rr.y, 52, rr.h},
+            c.text(ui::formatDuration(t.durationMs), type::monoMeta, {right - gripW - 52, rr.y, 52, rr.h},
                    col.fgTertiary.mulAlpha(alpha * (1 - rm)), gfx::TextAlign::Trailing, gfx::VAlign::Center);
+        if (grip)
+            c.icon("drag-handle", {right - 20, rr.cy() - 10, 20, 20},
+                   (dragging_ && oi == dragFrom_ ? acc.base : col.fgTertiary).mulAlpha(alpha));
         if (rm > 0.001f) {
             const Rect xr = removeRect(rr);
             c.icon("close", xr.center(14, 14).offset((1 - rm) * 6, 0), (hoverRemove_ ? col.fgPrimary : col.fgSecondary).mulAlpha(rm));
@@ -2284,6 +2342,7 @@ void QueuePanel::paint(Canvas& c) {
         c.strokeCircle({kPadX - 9, y}, 3.5f, acc.base, 1.5f);
     }
     c.popClip();
+    autoScrollDrag();
     // The dragged row follows the pointer, lifted on the elevated surface.
     if (dragging_ && dragFrom_ >= 0 && dragFrom_ < static_cast<int>(p->order().size())) {
         const float h = sections_.rowH;

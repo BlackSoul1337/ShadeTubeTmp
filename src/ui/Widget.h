@@ -159,6 +159,12 @@ public:
     virtual bool searchesOnEnter() const { return false; }
     // Touch: a finger that moves sideways over it drags it (a slider). Others leave that gesture to scrolling.
     virtual bool dragsByTouch() const { return false; }
+    // Touch: a finger that comes down on this window point and moves in any direction drags (a row's grip, so a list
+    // can be reordered by finger); holding it still lifts it too, in place of the long press's menu.
+    virtual bool dragsByTouchAt(Point windowPos) const {
+        (void)windowPos;
+        return false;
+    }
 
     void focus();
 

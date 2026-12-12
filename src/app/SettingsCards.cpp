@@ -30,6 +30,17 @@ public:
     explicit Header(SettingsCard* card)
         : card_(card), title_(card->title_, type::sectionTitle.withSize(16)), summary_(card->summary_, type::secondary) {
         focusable = true;
+        gfx::TextOptions wrap;   // a phone's link card: the summary wraps to a second line rather than stop mid-word
+        wrap.wrap = true;
+        wrap.maxLines = 2;
+        summary_.setOptions(wrap);
+    }
+    // The header's height at width w: a second summary line only on a link card (a phone's category list).
+    float heightFor(float w) {
+        if (!card_->link_) return kHeaderH;
+        const float tx = padX() + kIconTile + 16;
+        const float tw = std::max(0.f, w - padX() - 16 - 16 - tx);
+        return summary_.measure(tw).h > 24 ? kHeaderH + 18 : kHeaderH;
     }
     bool activatable() const override { return true; }
     bool onActivate() override {
@@ -70,7 +81,7 @@ public:
         const float tx = tile.right() + 16;
         const float tw = std::max(0.f, r.right() - padX() - 16 - 16 - tx);
         c.text(title_, {tx, r.y + 12, tw, 22}, col.fgPrimary);
-        c.text(summary_, {tx, r.y + 35, tw, 18}, col.fgSecondary);
+        c.text(summary_, {tx, r.y + 35, tw, r.h - 35 - 10}, col.fgSecondary);
 
         // Chevron (drawn, so it can turn): points down when closed, up when open; right on a link card.
         const gfx::Point ch{r.right() - padX() - 8, r.cy()};
@@ -162,6 +173,7 @@ void SettingsCard::setHighlights(std::set<const void*> rows) {
 }
 
 float SettingsCard::preferredHeight(float width) {
+    headerH_ = header_->heightFor(width);
     const float o = std::clamp(openness_.value(), 0.f, 1.f);
     if (o <= 0 || !body_->visible()) return headerHeight();
     return headerHeight() + std::round(o * body_->preferredHeight(width));
@@ -203,7 +215,7 @@ void SettingsCard::paint(Canvas& c) {
     }
     c.fillRounded(r, metrics::radiusSurface, col.bgRaised);
     const float o = std::clamp(openness_.value(), 0.f, 1.f);
-    if (!headerless_ && o > 0.01f && r.h > kHeaderH + 1) c.hline(r.x + padX(), r.right() - padX(), r.y + kHeaderH, col.hairSubtle.mulAlpha(o));
+    if (!headerless_ && o > 0.01f && r.h > headerHeight() + 1) c.hline(r.x + padX(), r.right() - padX(), r.y + headerHeight(), col.hairSubtle.mulAlpha(o));
     paintHighlights(c);
     paintChildren(c);
     c.strokeRounded(r, metrics::radiusSurface, col.hairDefault);

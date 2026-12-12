@@ -224,6 +224,7 @@ public:
     void onMouseMove(const ui::MouseEvent& e) override;
     void onMouseUp(const ui::MouseEvent& e) override;
     void onMouseLeave() override;
+    bool dragsByTouchAt(gfx::Point windowPos) const override;
     LPCWSTR cursor() const override { return hover_ >= 0 ? IDC_HAND : IDC_ARROW; }
     // Drag and drop: songs (or files from Explorer) go into the queue where they are dropped.
     bool dragOver(const DragPayload& payload, gfx::Point windowPos) override;
@@ -247,6 +248,10 @@ private:
     int rowAt(gfx::Point p) const;       // order index or -1
     Rect rowRect(int orderIndex) const;
     Rect removeRect(const Rect& row) const;   // the hovered row's "Sıradan kaldır"
+    bool hasGrip() const;                // touch: upcoming rows show a grip that drags them (not for a jam guest)
+    Rect gripRect(const Rect& row) const;   // ... the grip's touch area at the row's end
+    void dragTo(float localY);           // the moved row under localY: the slot it would land in (dragTo_, the line)
+    void autoScrollDrag();               // touch: a row held near the list's top / bottom edge scrolls it
     float listTop() const;
     float maxScroll() const;             // the upcoming rows below the current one
     void rebuildSections();              // sections_ from the player's order (cheap: one pass over the upcoming slots)
@@ -273,11 +278,15 @@ private:
     int dragFrom_ = -1, dragTo_ = -1;    // order indices: the row being moved and the slot it goes to
     float dragStartY_ = 0, dragY_ = 0;   // the press and the pointer (local y)
     bool dragging_ = false;
+    bool gripPress_ = false;             // the press came down on a grip: its lift never plays the row
+    double autoScrollAt_ = 0;            // the last autoScrollDrag step (frame ms)
     ui::Anim dragLineY_;                 // the insertion line glides between slots
     int dropAt_ = -1;                    // songs dragged in from elsewhere: order index of the insertion line
     double lastScrollTick_ = 0;
     bool embedded_ = false;
     float oy() const { return embedded_ ? -44.f : 0.f; }   // embedded: everything moves up into the title row's place
+    // The "ŞİMDİ ÇALIYOR" row (label, picker, actions): on a phone 10 DIP higher, clear of the playing song's fill.
+    float labelOy() const { return oy() - (gfx::metrics::phone() ? 10.f : 0.f); }
 };
 
 // Hosts the current page and the page transition (app/PageTransition): the replaced page fades / shifts out while the

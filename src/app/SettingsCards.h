@@ -46,7 +46,7 @@ public:
     // title already names it), so only the body shows.
     void setLink(bool on);
     void setHeaderless(bool on);
-    float headerHeight() const { return headerless_ ? 0.f : kHeaderH; }
+    float headerHeight() const { return headerless_ ? 0.f : headerH_; }
     bool flat() const;   // headerless on a phone: no panel (setHeaderless)
 
     // Rows the search matched, painted with a subtle accent highlight (empty = none).
@@ -73,6 +73,7 @@ private:
     bool animating_ = false;   // setOpen(animate) not settled yet (body hidden / onOpened when it ends)
     bool reveal_ = false;
     bool link_ = false;
+    float headerH_ = kHeaderH;   // a link card on a phone: taller when its summary takes 2 lines
     bool headerless_ = false;
     ui::Anim openness_;
     std::set<const void*> highlights_;

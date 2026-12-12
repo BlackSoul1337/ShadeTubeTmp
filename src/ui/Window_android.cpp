@@ -483,6 +483,13 @@ struct WindowGtkAccess {
         return false;
     }
 
+    // A grip under the point (Widget::dragsByTouchAt): the finger drags from there in any direction.
+    static bool gripAt(Window& w, Point p) {
+        for (Widget* t = w.hitTest(p); t; t = t->parent_)
+            if (t->dragsByTouchAt(p)) return true;
+        return false;
+    }
+
     static void stopLongPress(Window& w) {
         auto& g = *w.gtk_;
         if (g.longPress) g_source_remove(g.longPress);
@@ -524,6 +531,13 @@ struct WindowGtkAccess {
                 // The content starts moving from here, not with a jump of the slop: the first delta is what lies past it.
                 const float k = (dist - kSlopDip) / dist;
                 const Point past{g.down.x + dx * (1 - k), g.down.y + dy * (1 - k)};
+                if (gripAt(w, g.down)) {   // a row's grip: pressed where the finger came down, then dragged
+                    press(w, g.down, MouseButton::Left, 1);
+                    g.touch = Gtk::Touch::Drag;
+                    move(w, p);
+                    g.last = p;
+                    return;
+                }
                 // Sideways only when clearly so: a slanted scroll (a thumb moves in an arc) stays a scroll and never
                 // slides a row aside.
                 const bool sideways = std::abs(dx) > 1.4f * std::abs(dy);
@@ -627,8 +641,18 @@ struct WindowGtkAccess {
         auto& g = *w.gtk_;
         g.longPress = 0;
         if (g.touch != Gtk::Touch::Pending) return G_SOURCE_REMOVE;
-        g.touch = Gtk::Touch::LongPressed;
         g.lastTapAt = -1e9;
+        if (gripAt(w, g.down)) {   // a held grip lifts its row (the drag starts as the finger moves), no menu
+            g.touch = Gtk::Touch::Drag;
+            try {
+                press(w, g.down, MouseButton::Left, 1);
+                st::ui::touch::haptic(true);
+            } catch (const std::exception& e) {
+                ST_LOG_ERROR("ui", "grip hold handler failed: {}", e.what());
+            }
+            return G_SOURCE_REMOVE;
+        }
+        g.touch = Gtk::Touch::LongPressed;
         try {
             press(w, g.down, MouseButton::Right, 1);
             release(w, g.down, MouseButton::Right);
