@@ -2366,7 +2366,10 @@ void Shell::setConnect(bool on) {
 void Shell::setNowPlaying(bool on) {
     if (on == nowPlaying_) return;
     nowPlaying_ = on;
-    npAnim_.to(on ? 1.f : 0.f, ui::motion::slow, ui::Ease::Decelerate);
+    // A phone: a sheet that slides up (slowing as it lands) and back down (speeding up as it leaves, a little quicker).
+    const bool sheet = metrics::compact();
+    npAnim_.to(on ? 1.f : 0.f, sheet && !on ? ui::motion::medium : ui::motion::slow,
+               sheet && !on ? ui::Ease::Accelerate : ui::Ease::Decelerate);
     nowPlayingView_->setVisible(true);
     titleBar_->setNowPlayingMode(on);
     playerBar_->setNowPlayingMode(on);
@@ -2631,12 +2634,23 @@ void Shell::paint(Canvas& c) {
             // Group opacity only while it fades: a layer is a window-sized intermediate texture every frame.
             if (t >= 0.999f) {
                 child->paint(c);
+                titleBar_->paint(c);
+            } else if (metrics::compact()) {
+                // A phone: Now Playing is a sheet sliding over the page (as phone players open from the mini player),
+                // not a second page dissolving into the first. Opening, its title bar rides with it; closing, the
+                // page's own title bar stays put above it.
+                c.pushTransform(gfx::Matrix::Translation(0, std::round((1 - t) * child->rect().h)));
+                c.fillSurface(child->rect());
+                child->paint(c);
+                if (nowPlaying_) titleBar_->paint(c);
+                c.popTransform();
+                if (!nowPlaying_) titleBar_->paint(c);
             } else {
                 c.pushOpacity(t);
                 child->paint(c);
                 c.popLayer();
+                titleBar_->paint(c);
             }
-            titleBar_->paint(c);
             continue;
         }
         if ((child.get() == sidebar_ || child.get() == pageHost_ || child.get() == edge_ || child.get() == queue_ ||
