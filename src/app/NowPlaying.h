@@ -95,6 +95,9 @@ private:
     void rebuildSubLines();              // romanized / translated lines under the lyrics, for their states
     float subHeight(int i, float width); // both, with their gaps above; 0 = nothing under line i
     float lineHeight(int i, float width);
+    // Synced lyrics: line i at rest wraps into the rows it will have once sung (the big style's rows at `width`), so
+    // growing and shrinking only scale it; the small style alone fits more on a row and would jump to new rows half way.
+    void matchSungRows(int i, float width);
     double lyricsFrameMs();              // how soon the lyrics want their next frame while playing
     int lineAt(gfx::Point p) const;
     void paintLyrics(Canvas& c, const Rect& r);
