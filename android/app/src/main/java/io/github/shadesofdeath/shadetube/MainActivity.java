@@ -219,12 +219,24 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private volatile boolean keyboardWanted;
 
-    // Back from another window (a permission prompt...), Android brings back the keyboard it had: the app's own
-    // state wins.
+    // Back from another window (a permission prompt, the launcher, the island...), Android brings back the keyboard it
+    // had, or shows one for the focused text editor: the app's own state wins. The input method may come up a moment
+    // after the focus, so the hide is repeated once it has had time to.
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) showKeyboard(keyboardWanted);
+        if (!hasFocus) return;
+        showKeyboard(keyboardWanted);
+        if (!keyboardWanted) ui.postDelayed(() -> { if (!keyboardWanted) hideKeyboard(); }, 250);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) c.hide(WindowInsets.Type.ime());
+        }
     }
 
     public void showKeyboard(boolean show) {
@@ -236,7 +248,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 imm.restartInput(view);
                 imm.showSoftInput(view, 0);
             } else {
-                imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+                hideKeyboard();
             }
         });
     }
@@ -542,7 +554,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return keyboardWanted;   // only while a text field has the focus: else Android may bring up a keyboard by itself
         }
 
         // The app keeps the text: the input method's composing text is typed as it changes (replaced each time),

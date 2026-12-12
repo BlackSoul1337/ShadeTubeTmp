@@ -510,6 +510,12 @@ struct WindowGtkAccess {
                 if (std::abs(dy) >= std::abs(dx)) {
                     g.touch = Gtk::Touch::Scroll;
                     g.last = past;
+                    // Scrolling the page puts the keyboard away (as phone apps do): the field keeps its text.
+                    Rect caret;
+                    if (w.focus_ && w.focus_->caretRect(caret)) {
+                        w.setFocus(nullptr);
+                        syncKeyboard(w);
+                    }
                 } else if (wheel(w, g.down, 0, -(dx > 0 ? std::max(0.5f, dx * k) : std::min(-0.5f, dx * k)) / kNotchDip, 0)) {
                     g.touch = Gtk::Touch::HScroll;
                     g.last = p;
