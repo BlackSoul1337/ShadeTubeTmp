@@ -35,6 +35,24 @@ constexpr double kTypeAheadMs = 800;
 constexpr float kFilterH = 32, kFilterGap = 6;   // the filter field on top of a long panel, and below it
 constexpr int kMinRows = 3;                      // a panel squeezed by a small window still shows this many rows
 
+// A phone: menus are bottom sheets (Material's menus in a compact window): the whole width, from the bottom edge, rows
+// of 52 DIPs with 16 sp labels (thumb-sized), a drag handle on top, a dim scrim behind; they slide up and back down.
+// A submenu is a sheet over its parent.
+#ifdef __ANDROID__
+bool asSheet() { return gfx::metrics::compact(); }
+#else
+constexpr bool asSheet() { return false; }
+#endif
+constexpr float kSheetItemH = 52, kSheetTop = 28, kSheetBottom = 12, kSheetPadX = 20, kSheetMaxH = 0.75f;
+constexpr double kSheetOpenMs = 250, kSheetCloseMs = 200;
+float itemH() { return asSheet() ? kSheetItemH : kItemH; }
+float padX() { return asSheet() ? kSheetPadX : kPadX; }
+float inset() { return asSheet() ? 0.f : kInset; }
+float padTop() { return asSheet() ? kSheetTop : kPadY; }
+float padBottom() { return asSheet() ? kSheetBottom : kPadY; }
+float iconSize() { return asSheet() ? 22.f : kIcon; }
+float iconGap() { return asSheet() ? 16.f : kIconGap; }
+
 // An item's tooltip: an invisible child over the item, so the Window's hover delay and placement apply. The pointer
 // still drives the menu's own highlight.
 class TipZone : public Widget {
@@ -134,7 +152,7 @@ Menu* Menu::open(Window* window, Point anchor, std::vector<MenuItem> items, bool
 
 Menu::Menu(std::vector<MenuItem> items, Point anchor, bool filterable) : anchor_(anchor) {
     panels_.push_back(makePanel(std::move(items), nullptr, -1, filterable));
-    panels_.back()->open.to(1, overlay::duration(kOpenMs), Ease::Decelerate);
+    panels_.back()->open.to(1, overlay::duration(asSheet() ? kSheetOpenMs : kOpenMs), Ease::Decelerate);
 }
 
 Menu::~Menu() {
@@ -190,7 +208,7 @@ std::unique_ptr<Menu::Panel> Menu::makePanel(std::vector<MenuItem> items, Panel*
     p->parent = parent;
     p->parentItem = parentItem;
     for (auto& it : p->items) {
-        p->labels.emplace_back(shownLabel(it), type::secondary);
+        p->labels.emplace_back(shownLabel(it), asSheet() ? type::bodyRegular.withSize(16) : type::secondary);
         p->hints.emplace_back(it.shortcut, type::monoMeta);
         p->tips.push_back(it.tooltip.empty() || it.separator ? nullptr : add<TipZone>(this, it.tooltip));
         if (it.separator) continue;
@@ -221,7 +239,7 @@ void Menu::buildRows(Panel& p) {
         p.rowOf[i] = static_cast<int>(p.rows.size());
         p.rows.push_back(i);
         p.rowY.push_back(y);
-        y += it.separator ? kSepH : kItemH;
+        y += it.separator ? kSepH : itemH();
     }
     p.rowsH = y;
 }
@@ -252,8 +270,8 @@ void Menu::filterChanged(Panel& p) {
 }
 
 Rect Menu::viewRect(const Panel& p) const {
-    const float top = kPadY + (p.filter ? kFilterH + kFilterGap : 0.f);
-    return {p.box.x, p.box.y + top, p.box.w, std::max(0.f, p.box.h - top - kPadY)};
+    const float top = padTop() + (p.filter ? kFilterH + kFilterGap : 0.f);
+    return {p.box.x, p.box.y + top, p.box.w, std::max(0.f, p.box.h - top - padBottom())};
 }
 
 void Menu::placeChildren(Panel& p) {
@@ -266,12 +284,15 @@ void Menu::placeChildren(Panel& p) {
         const float top = std::max(r.y, v.y), bottom = std::min(r.bottom(), v.bottom());
         p.tips[i]->setRect(r.empty() || bottom <= top ? Rect{} : Rect{r.x, top, r.w, bottom - top});
     }
-    if (p.filter) p.filter->setRect({p.box.x + kInset, p.box.y + kPadY, p.box.w - kInset * 2, kFilterH});
+    if (p.filter) {
+        const float fx = asSheet() ? padX() : inset();
+        p.filter->setRect({p.box.x + fx, p.box.y + padTop(), p.box.w - fx * 2, kFilterH});
+    }
 }
 
 void Menu::reveal(Panel& p, int i) {
     if (i < 0 || i >= static_cast<int>(p.rowOf.size()) || p.rowOf[i] < 0) return;
-    const float top = p.rowY[p.rowOf[i]], bottom = top + (p.items[i].separator ? kSepH : kItemH);
+    const float top = p.rowY[p.rowOf[i]], bottom = top + (p.items[i].separator ? kSepH : itemH());
     const float viewH = viewRect(p).h, at = p.scroll.target();
     if (top < at) p.scroll.glideTo(top);
     else if (bottom > at + viewH) p.scroll.glideTo(bottom - viewH);
@@ -294,14 +315,20 @@ void Menu::layoutPanel(Panel& p) {
         if (p.items[i].separator) continue;
         content = std::max(content, std::ceil(p.labels[i].measure().w) + (p.hints[i].empty() ? 0.f : kHintGap + p.hintW));
     }
-    float w = kPadX + (p.iconCol ? kIcon + kIconGap : 0) + content + (p.trailCol ? kTrailGap + kTrail : 0) + kPadX;
+    float w = padX() + (p.iconCol ? iconSize() + iconGap() : 0) + content + (p.trailCol ? kTrailGap + kTrail : 0) + padX();
     w = std::clamp(std::ceil(w), kMinW, std::max(kMinW, std::min(kMaxW, r.w - kEdge * 2)));
     // Never taller than the window: the rest scrolls. The unfiltered height, so typing in the filter keeps the size.
-    const float chrome = kPadY * 2 + (p.filter ? kFilterH + kFilterGap : 0.f);
-    const float minH = chrome + std::min(p.fullH, kItemH * kMinRows);
+    const float chrome = padTop() + padBottom() + (p.filter ? kFilterH + kFilterGap : 0.f);
+    const float minH = chrome + std::min(p.fullH, itemH() * kMinRows);
     float h = std::min(chrome + p.fullH, std::max(minH, r.h - kEdge * 2));
     float x, y;
-    if (!p.parent) {
+    if (asSheet()) {   // a sheet: across the bottom, at most kSheetMaxH of the window (the rest scrolls)
+        w = r.w;
+        h = std::min(chrome + p.fullH, std::max(minH, std::round(r.h * kSheetMaxH)));
+        x = 0;
+        y = r.h - h;
+        p.upward = true;
+    } else if (!p.parent) {
         p.leftward = anchor_.x + w > r.w - kEdge;
         x = std::max(kEdge, p.leftward ? anchor_.x - w : anchor_.x);
         // Below the anchor, else above it; a list that fits neither way scrolls on the side with more room (at least
@@ -327,7 +354,7 @@ void Menu::layoutPanel(Panel& p) {
         const Rect item = itemRectOf(*p.parent, p.parentItem);
         p.leftward = pb.right() + kSubGap + w > r.w - kEdge && pb.x - kSubGap - w >= kEdge;
         x = p.leftward ? pb.x - kSubGap - w : std::min(pb.right() + kSubGap, r.w - kEdge - w);
-        y = std::clamp(item.y - kPadY - (p.filter ? kFilterH + kFilterGap : 0.f), kEdge, std::max(kEdge, r.h - kEdge - h));
+        y = std::clamp(item.y - padTop() - (p.filter ? kFilterH + kFilterGap : 0.f), kEdge, std::max(kEdge, r.h - kEdge - h));
     }
     p.box = {std::round(x), std::round(y), w, h};
     p.scroll.setBounds(0, std::max(0.f, p.rowsH - viewRect(p).h));
@@ -342,7 +369,7 @@ Rect Menu::itemRectOf(const Panel& p, int i) const {
     if (i < 0 || i >= static_cast<int>(p.rowOf.size()) || p.rowOf[i] < 0) return {};
     const Rect v = viewRect(p);
     const float y = v.y + p.rowY[p.rowOf[i]] - p.scroll.value();
-    return {p.box.x + kInset, y, p.box.w - kInset * 2, p.items[i].separator ? kSepH : kItemH};
+    return {p.box.x + inset(), y, p.box.w - inset() * 2, p.items[i].separator ? kSepH : itemH()};
 }
 
 bool Menu::usable(const Panel& p, int i) const {
@@ -463,7 +490,7 @@ void Menu::openSubmenu(Panel& p, int item, bool fromKeyboard) {
     panels_.push_back(makePanel(std::move(items), &p, item, p.items[item].filterable));
     Panel& sub = *panels_.back();
     layoutPanel(sub);
-    sub.open.to(1, overlay::duration(kSubOpenMs), Ease::Decelerate);
+    sub.open.to(1, overlay::duration(asSheet() ? kSheetOpenMs : kSubOpenMs), Ease::Decelerate);
     if (sub.filter) {
         if (auto* w = window()) w->setFocus(sub.filter);   // typing narrows the list at once
     }
@@ -481,7 +508,7 @@ void Menu::closeSubmenusAbove(Panel* p) {
         }
         if (!after || q->closing || !q->parent) continue;
         q->closing = true;
-        q->open.to(0, overlay::duration(kSubCloseMs), Ease::Accelerate);
+        q->open.to(0, overlay::duration(asSheet() ? kSheetCloseMs : kSubCloseMs), Ease::Accelerate);
         for (Widget*& tip : q->tips) {
             if (tip) removeChild(tip);
             tip = nullptr;
@@ -598,7 +625,7 @@ bool Menu::onWheel(float dy, float, const MouseEvent& e) {
     pointer_ = fromWindow(e.windowPos);
     if (Panel* p = panelAt(pointer_)) {
         const float viewH = viewRect(*p).h;
-        if (p->rowsH > viewH) p->scroll.wheel(dy, kItemH * 3, viewH);
+        if (p->rowsH > viewH) p->scroll.wheel(dy, itemH() * 3, viewH);
         invalidate();
     }
     return true;   // the page below never scrolls while a menu is open
@@ -673,7 +700,7 @@ void Menu::close() {
     closing_ = true;
     pendingOpen_ = pendingClose_ = {};
     exit_.snap(1);
-    exit_.to(0, overlay::duration(kCloseMs), Ease::Accelerate);
+    exit_.to(0, overlay::duration(asSheet() ? kSheetCloseMs : kCloseMs), Ease::Accelerate);
     if (onClosed) onClosed();
     if (auto* w = window()) w->removeOverlay(this);
 }
@@ -704,6 +731,10 @@ void Menu::paint(Canvas& c) {
         if (pendingClose_.panel == p.get()) pendingClose_ = {};
         return true;
     });
+    if (asSheet() && !panels_.empty()) {   // the scrim: the page dims behind the sheet (a tap on it closes)
+        const float t = std::clamp(panels_[0]->open.value(), 0.f, 1.f) * (closing_ ? std::clamp(exit_.value(), 0.f, 1.f) : 1.f);
+        if (t > 0.001f) c.fillRect(rect(), Color{0, 0, 0, 0.4f * t});
+    }
     for (auto& p : panels_) paintPanel(c, *p);
 }
 
@@ -713,10 +744,18 @@ void Menu::paintPanel(Canvas& c, Panel& p) {
     const float x = closing_ ? std::clamp(exit_.value(), 0.f, 1.f) : 1.f;
     const float alpha = t * x;
     if (alpha <= 0.001f) return;
-    const bool group = alpha < 0.999f;
-    if (group) c.pushOpacity(alpha);
     bool transformed = false;
-    if (!p.parent) {
+    if (asSheet()) {   // slides up from the bottom edge, back down when it closes (no fade: it is opaque)
+        const float dy = std::round((1 - alpha) * (p.box.h + 24));
+        if (dy > 0.5f) {
+            c.pushTransform(gfx::Matrix::Translation(0, dy));
+            transformed = true;
+        }
+    }
+    const bool group = !asSheet() && alpha < 0.999f;
+    if (group) c.pushOpacity(alpha);
+    if (asSheet()) {
+    } else if (!p.parent) {
         // Scales from the corner at the anchor; closing shrinks a little towards it.
         const float s = (0.96f + 0.04f * t) * (0.98f + 0.02f * x);
         if (s < 0.9995f) {
@@ -730,8 +769,15 @@ void Menu::paintPanel(Canvas& c, Panel& p) {
         c.pushTransform(gfx::Matrix::Translation(dx, 0));
         transformed = true;
     }
-    paintOverlaySurface(c, p.box, Elevation::Menu, &material_);
-    const float rad = overlay::radius();
+    if (asSheet()) {
+        // Rounded at the top only (the bottom runs past the window's edge), and the drag handle.
+        const float tr = 16;
+        c.fillRounded({p.box.x, p.box.y, p.box.w, p.box.h + tr}, tr, overlay::surfaceColor(Elevation::Menu).withAlpha(1.f));
+        c.fillRounded({p.box.cx() - 16, p.box.y + 10, 32, 4}, 2, col.fgTertiary.mulAlpha(0.6f));
+    } else {
+        paintOverlaySurface(c, p.box, Elevation::Menu, &material_);
+    }
+    const float rad = asSheet() ? 0.f : overlay::radius();
     const Rect view = viewRect(p);
     const float offset = p.scroll.value();
     if (offset != p.placedAt) {
@@ -745,7 +791,7 @@ void Menu::paintPanel(Canvas& c, Panel& p) {
     // The highlight, gliding between items.
     if (const float ha = p.hlA.value(); ha > 0.001f && p.hot >= 0) {
         const Rect r = itemRectOf(p, p.hot);
-        c.fillRounded({r.x, view.y + p.hlY.value() - offset, r.w, kItemH}, rad, col.overlayHover.mulAlpha(ha));
+        c.fillRounded({r.x, view.y + p.hlY.value() - offset, r.w, itemH()}, rad, col.overlayHover.mulAlpha(ha));
     }
     for (int i : p.rows) {
         const auto& it = p.items[i];
@@ -758,13 +804,13 @@ void Menu::paintPanel(Canvas& c, Panel& p) {
         const bool hot = i == p.hot && it.enabled;
         Color fg = it.destructive ? col.error : (hot ? col.fgPrimary : col.fgSecondary);
         if (!it.enabled) fg = col.fgDisabled;
-        float lx = p.box.x + kPadX;
+        float lx = p.box.x + padX();
         if (p.iconCol) {
             if (!it.icon.empty())
-                c.icon(it.icon, {lx, r.cy() - kIcon * 0.5f, kIcon, kIcon}, it.checked && it.enabled ? accent().base : fg);
-            lx += kIcon + kIconGap;
+                c.icon(it.icon, {lx, r.cy() - iconSize() * 0.5f, iconSize(), iconSize()}, it.checked && it.enabled ? accent().base : fg);
+            lx += iconSize() + iconGap();
         }
-        float right = p.box.right() - kPadX;
+        float right = p.box.right() - padX();
         if (p.trailCol) {
             const Rect tr{right - kTrail, r.cy() - kTrail * 0.5f, kTrail, kTrail};
             if (it.submenu) c.icon("chevron-right", tr, it.enabled ? (hot ? col.fgPrimary : col.fgTertiary) : col.fgDisabled);
@@ -779,7 +825,7 @@ void Menu::paintPanel(Canvas& c, Panel& p) {
         c.text(p.labels[i], {lx, r.y, std::max(0.f, right - lx), r.h}, fg, gfx::VAlign::Center);
     }
     if (p.rows.empty() && p.filter)   // the filter matches nothing
-        c.text(tr(L"Sonuç yok"), type::secondary, {view.x + kPadX, view.y, view.w - kPadX * 2, kItemH}, col.fgTertiary,
+        c.text(tr(L"Sonuç yok"), type::secondary, {view.x + padX(), view.y, view.w - padX() * 2, itemH()}, col.fgTertiary,
                gfx::TextAlign::Leading, gfx::VAlign::Center);
     if (scrolls) {
         c.popClip();
