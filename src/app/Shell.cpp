@@ -1469,13 +1469,13 @@ bool PlayerBar::onMouseDown(const ui::MouseEvent& e) {
 
 // A phone's swipes over the compact bar, as phone players do: up opens Now Playing, sideways goes to the next song
 // (to the left) or the previous one (to the right). A finger's move arrives as wheel steps of 120 DIP (the touch
-// code's notch), so they are summed for one swipe; a pause of a quarter second starts the next swipe.
+// code's notch), so they are summed for one swipe; the next finger starts the next swipe. A mouse wheel (a phone on a
+// desktop dock) does none of it.
 bool PlayerBar::onWheel(float dy, float dx, const ui::MouseEvent&) {
-    if (!metrics::phone() || nowPlaying_ || !ctx().player || !ctx().player->current()) return false;
+    if (!metrics::phone() || !ui::touch::active() || nowPlaying_ || !ctx().player || !ctx().player->current()) return false;
     constexpr float kNotch = 120, kSwipe = 48;   // DIP
-    const double now = ui::frame::realNow();
-    if (now - swipeAt_ > 250) swipeX_ = swipeY_ = 0, swipeDone_ = false;
-    swipeAt_ = now;
+    if (ui::touch::gesture() != swipeGesture_) swipeX_ = swipeY_ = 0, swipeDone_ = false;
+    swipeGesture_ = ui::touch::gesture();
     swipeX_ += dx * kNotch;   // > 0: the finger went left
     swipeY_ += dy * kNotch;   // < 0: the finger went up
     if (!swipeDone_) {
@@ -1659,6 +1659,8 @@ QueuePanel::QueuePanel()
         const auto& order = p->order();
         for (int i = p->currentOrderIndex() + 1; i < static_cast<int>(order.size()); ++i)
             if (order[i] == swipeItem_) {
+                // The next song moves up into this row: it must not be drawn slid out over the bin.
+                swipe_.reset();
                 removeFromQueueWithUndo(i);
                 break;
             }
@@ -1832,9 +1834,10 @@ bool QueuePanel::onWheel(float dy, float dx, const ui::MouseEvent& e) {
         auto* p = ctx().player;
         const int i = rowAt(e.pos);
         if (i <= p->currentOrderIndex() || i >= static_cast<int>(p->order().size())) return false;
-        const bool fresh = swipe_.row() != i;
+        // A listen-together guest's queue is the host's: no slide that arms (and buzzes) and then does nothing.
+        if (together::guest()) return false;
         if (!swipe_.step(i, dx, false, true)) return false;
-        if (fresh) swipeItem_ = p->order()[i];
+        if (swipe_.started()) swipeItem_ = p->order()[i];
         invalidate();
         return true;
     }
@@ -2505,8 +2508,10 @@ void Shell::layout() {
     // The phone layout below 600 DIPs. A switch rebuilds the page (pages take their margins when they are built).
 #ifdef __ANDROID__
     // A phone stays a phone on its side (the desktop's sidebar and hover controls on a turned phone are a different
-    // app); a tablet gets the desktop layout.
-    const bool wantCompact = std::min(r.w, r.h) < 600;
+    // app); a tablet gets the desktop layout. Decided by the screen (its narrow side under 600 dp, as Android counts
+    // it, App sets it at start), not by the window: the soft keyboard shortens the window, and a switch would
+    // rebuild the page under it.
+    const bool wantCompact = metrics::compact();
 #else
     const bool wantCompact = r.w < 600;
 #endif
@@ -2523,7 +2528,7 @@ void Shell::layout() {
         return;
     }
     bottomNav_->setVisible(false);
-    if (auto* toasts = ui::Toasts::hostOf(window())) toasts->bottomInset = metrics::playerBarH + 16;
+    setToastInset(metrics::playerBarH + 16);
     const float top = metrics::titleBarH, bottom = r.h - metrics::playerBarH;
     titleBar_->setRect({0, 0, r.w, top});
     if (connectMode_) {
@@ -2705,8 +2710,15 @@ void Shell::layoutCompact() {
     nowPlayingView_->setRect({0, 0, r.w, r.h});
     nowPlayingView_->setVisible(nowPlaying_ || npAnim_.running());
     bottomNav_->setVisible(!nowPlaying_ && !ime);
-    // Toasts above the mini player and the navigation, not over them.
-    if (auto* toasts = ui::Toasts::hostOf(window())) toasts->bottomInset = r.h - barY + 12;
+    // A phone: toasts above the mini player and the navigation, not over them (over Now Playing: near the bottom,
+    // clear of the transport). A narrow desktop window keeps the desktop's place.
+    if (metrics::phone()) setToastInset(nowPlaying_ ? 24.f : r.h - barY + 12);
+    else setToastInset(metrics::playerBarH + 16);
+}
+
+void Shell::setToastInset(float inset) {
+    ui::Toasts::defaultBottomInset = inset;
+    if (auto* toasts = ui::Toasts::hostOf(window())) toasts->bottomInset = inset;
 }
 
 void Shell::paint(Canvas& c) {

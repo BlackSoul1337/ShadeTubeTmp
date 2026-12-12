@@ -590,15 +590,31 @@ void clearQueueWithUndo() {
 void removeFromQueueWithUndo(int orderIndex) {
     auto* p = ctx().player;
     if (!p) return;
-    const std::vector<int> order = p->order();
-    const int pos = p->currentOrderIndex();
+    const auto& before = p->order();
+    if (orderIndex < 0 || orderIndex >= static_cast<int>(before.size())) return;
+    // "Geri al" puts back this one song, after the song that stood before it: changes made to the queue meanwhile
+    // (another song removed, one moved or added) stay as they are.
+    const int item = before[orderIndex];
+    const int prev = orderIndex > 0 ? before[orderIndex - 1] : -1;
+    const size_t count = before.size();
     const uint64_t gen = p->queueGeneration();
     p->removeAt(orderIndex);
-    if (p->order().size() >= order.size()) return;   // the playing song, or refused (a listen-together guest)
-    ui::Toasts::show(ctx().window, tr(L"Sıradan kaldırıldı"), ui::ToastKind::Info, tr(L"Geri al"), [order, pos, gen] {
+    if (p->order().size() >= count) return;   // the playing song, or refused (a listen-together guest)
+    ui::Toasts::show(ctx().window, tr(L"Sıradan kaldırıldı"), ui::ToastKind::Info, tr(L"Geri al"), [item, prev, gen] {
         auto* pl = ctx().player;
-        if (!pl || pl->queueGeneration() != gen || !pl->restoreOrder(order, pos))
+        if (!pl || pl->queueGeneration() != gen) {
             toast(tr(L"Sıra değişti, geri alınamadı"), true);
+            return;
+        }
+        std::vector<int> order = pl->order();
+        const int pos = pl->currentOrderIndex();
+        if (pos < 0 || std::find(order.begin(), order.end(), item) != order.end()) return;   // already back
+        int at = pos + 1;   // its neighbor went too: right after the playing song
+        if (prev < 0) at = 0;
+        else if (const auto it = std::find(order.begin(), order.end(), prev); it != order.end())
+            at = static_cast<int>(it - order.begin()) + 1;
+        order.insert(order.begin() + at, item);
+        if (!pl->restoreOrder(order, at <= pos ? pos + 1 : pos)) toast(tr(L"Sıra değişti, geri alınamadı"), true);
     });
 }
 

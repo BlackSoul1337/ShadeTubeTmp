@@ -65,7 +65,7 @@ public:
 private:
     // A phone: a swipe down over the cover / title closes the view (onWheel sums the finger's steps).
     float pullDown_ = 0;
-    double pullAt_ = 0;
+    unsigned pullGesture_ = 0;   // the finger pulling (ui::touch::gesture)
     bool pullDone_ = false;
     // ---- what is playing ------------------------------------------------------------------------------------------
     enum class Kind { None, Song, Episode, Station };

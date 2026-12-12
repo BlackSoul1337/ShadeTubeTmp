@@ -189,7 +189,7 @@ private:
     bool likedWas_ = false;       // of the same track plays the like feedback
     // A phone's swipes over the compact bar (onWheel): up opens Now Playing, sideways skips. One action a swipe.
     float swipeX_ = 0, swipeY_ = 0;
-    double swipeAt_ = 0;
+    unsigned swipeGesture_ = 0;   // the finger they belong to (ui::touch::gesture)
     bool swipeDone_ = false;
 
 public:
@@ -348,6 +348,7 @@ public:
 
 private:
     void layoutCompact();   // the phone layout (gfx::metrics::compact())
+    void setToastInset(float inset);   // where toasts sit above the bottom bars (now and for a first toast)
     TitleBar* titleBar_;
     BottomNav* bottomNav_ = nullptr;
     Sidebar* sidebar_;

@@ -121,8 +121,11 @@ inline constexpr float kNotchDip = 120;
 bool begin();                // a finger came down; true if it stopped a fling (that touch is no tap)
 void end(float velocity, bool cancelled = false);   // lifted (or cancelled: 0); `velocity` in DIP/s, in the scroll offset's direction
 bool active();
+// Counts the fingers that came down: a gesture's steps (wheel notches) carry the same number, the next finger a new one.
+unsigned gesture();
 // A gesture that isn't a scroll (a row swiped aside): `fn` runs once when this finger lifts, with cancelled = true when
-// the system took the touch away. One at a time (a newer one replaces it); a finger coming down drops it. `owner` lets
+// the system took the touch away. One at a time (a newer one replaces it); a finger coming down runs a waiting one as
+// cancelled (its up got lost). `owner` lets
 // a widget that goes away drop its own first (dropRelease).
 void onRelease(const void* owner, std::function<void(bool cancelled)> fn);
 void dropRelease(const void* owner);

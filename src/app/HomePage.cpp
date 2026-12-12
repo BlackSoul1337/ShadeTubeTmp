@@ -631,15 +631,13 @@ public:
     void paint(Canvas& c) override {
         ScrollPage::paint(c);
         // A new track went into the history while the page stays (a phone keeps Home open under Now Playing): "Son
-        // çalınanlar" follows it, after this frame. Not while the page is being edited. A desktop keeps the shelf as
-        // it was built (it rebuilds when the page is opened again).
+        // çalınanlar" follows it. Not while the page is being edited, and not under the finger: a song started from
+        // that very shelf would move its card away and scroll the shelf back while the user is on it, so the shelf
+        // waits until the screen has been left alone a moment. A desktop keeps the shelf as it was built (it rebuilds
+        // when the page is opened again).
         if (sections_ && !sections_->editing() && !recentPosted_ && recentKey() != recentKey_) {
             recentPosted_ = true;
-            Dispatcher::post([this, ref = life_.ref()] {
-                if (ref.expired()) return;
-                recentPosted_ = false;
-                refreshRecent();
-            });
+            scheduleRecent();
         }
     }
 #endif
@@ -649,6 +647,18 @@ private:
         const auto& h = ctx().library.history();
         return h.empty() ? std::string() : h.front().track.album.id;
     }
+#ifdef __ANDROID__
+    // "Son çalınanlar" again once no finger has touched the screen for 2.5 s.
+    void scheduleRecent() {
+        const unsigned finger = ui::touch::gesture();
+        Dispatcher::postDelayed(std::chrono::milliseconds(2500), [this, ref = life_.ref(), finger] {
+            if (ref.expired()) return;
+            if (ui::touch::active() || ui::touch::gesture() != finger) return scheduleRecent();
+            recentPosted_ = false;
+            if (sections_ && !sections_->editing()) refreshRecent();
+        });
+    }
+#endif
     void refreshRecent() {
         recentKey_ = recentKey();
         if (!sections_) return;

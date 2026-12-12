@@ -196,6 +196,7 @@ void SmoothScroll::setBounds(float lo, float hi) { p_.setBounds(lo, hi, frame::n
 
 namespace {
 bool g_touchActive = false;
+unsigned g_gesture = 0;
 SmoothScroll* g_touched = nullptr;   // the scroller the current / last finger moved (cleared when it goes away)
 const void* g_releaseOwner = nullptr;
 std::function<void(bool)> g_release;   // touch::onRelease
@@ -216,8 +217,15 @@ bool touch::begin() {
     }
     g_touched = nullptr;
     g_touchActive = true;
-    g_release = nullptr;
-    g_releaseOwner = nullptr;
+    ++g_gesture;
+    // A release still waiting (the last finger's up got lost): its owner hears it as cancelled, so nothing stays
+    // half moved.
+    if (g_release) {
+        auto fn = std::move(g_release);
+        g_release = nullptr;
+        g_releaseOwner = nullptr;
+        fn(true);
+    }
     return stopped;
 }
 
@@ -237,6 +245,8 @@ void touch::end(float velocity, bool cancelled) {
 }
 
 bool touch::active() { return g_touchActive; }
+
+unsigned touch::gesture() { return g_gesture; }
 
 void touch::onRelease(const void* owner, std::function<void(bool cancelled)> fn) {
     g_releaseOwner = owner;

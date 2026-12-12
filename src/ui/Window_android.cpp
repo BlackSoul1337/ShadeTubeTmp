@@ -305,7 +305,8 @@ struct Window::Gtk {
     std::set<UINT> keysDown;            // for KeyEvent::repeat
     bool keyboardShown = false;
     bool imeSearch = false;             // the keyboard shows a search key (the focused field searches)
-    bool imeVisible = false;            // the soft keyboard is up (the window's insets; Android 11 and later)
+    bool imeVisible = false;            // the soft keyboard is up (the window's insets)
+    double imeAskedAt = -1e9;           // when the keyboard was last asked up (a hide reported right after is stale)
     bool revealFocus = false;
     bool partial = false;   // the last frame painted only `clips` (device pixels; `areas`: their bounds)
     Rect areas{};
@@ -421,7 +422,10 @@ struct WindowGtkAccess {
         if (want == g.keyboardShown && search == g.imeSearch) return;
         g.keyboardShown = want;
         g.imeSearch = search;
-        if (want) android::callVoid("setImeSearch", "(Z)V", static_cast<jboolean>(search));
+        if (want) {
+            android::callVoid("setImeSearch", "(Z)V", static_cast<jboolean>(search));
+            g.imeAskedAt = frame::realNow();
+        }
         android::callVoid("showKeyboard", "(Z)V", static_cast<jboolean>(want));
     }
 
@@ -519,7 +523,9 @@ struct WindowGtkAccess {
                 // The content starts moving from here, not with a jump of the slop: the first delta is what lies past it.
                 const float k = (dist - kSlopDip) / dist;
                 const Point past{g.down.x + dx * (1 - k), g.down.y + dy * (1 - k)};
-                const bool sideways = std::abs(dy) < std::abs(dx);
+                // Sideways only when clearly so: a slanted scroll (a thumb moves in an arc) stays a scroll and never
+                // slides a row aside.
+                const bool sideways = std::abs(dx) > 1.4f * std::abs(dy);
                 const bool hscroll = sideways && wheel(w, g.down, 0, -(dx > 0 ? std::max(0.5f, dx * k) : std::min(-0.5f, dx * k)) / kNotchDip, 0);
                 if (hscroll) {
                     g.touch = Gtk::Touch::HScroll;
@@ -567,10 +573,12 @@ struct WindowGtkAccess {
                 velocity = -1000.f * (kind == Gtk::Touch::Scroll ? v.y : v.x);
             }
             st::ui::touch::end(velocity);
+            const Widget* tapped = nullptr;   // what the tap pressed
             if (kind == Gtk::Touch::Pending) {   // a tap: the press now, where the finger came down
                 const bool dbl = now - g.lastTapAt <= kDoubleTapMs && std::abs(g.down.x - g.lastTap.x) <= kDoubleTapDip &&
                                  std::abs(g.down.y - g.lastTap.y) <= kDoubleTapDip;
                 showPressed(w, g.down);   // a quick tap shows it too, for a moment
+                tapped = w.hitTest(g.down);
                 press(w, g.down, MouseButton::Left, dbl ? 2 : 1);
                 // The keyboard put away with the field still focused (Android 10, which doesn't tell when): a tap on
                 // that field brings it back. A tap on a field whose keyboard is up leaves the input method be.
@@ -587,7 +595,9 @@ struct WindowGtkAccess {
             if (kind == Gtk::Touch::Pending || kind == Gtk::Touch::Drag) {
                 const bool tap = kind == Gtk::Touch::Pending;
                 release(w, tap ? g.down : p, MouseButton::Left);   // (clears the hover)
-                if (tap && w.isShown()) {   // the pressed look stays a moment, then no pointer stays behind the finger
+                // The pressed look stays a moment, then no pointer stays behind the finger. Not when the tap opened
+                // something else (a page, a sheet): its row under the finger wasn't pressed.
+                if (tap && w.isShown() && w.hitTest(g.down) == tapped) {
                     showPressed(w, g.down);
                     g.pressFeedback = g_timeout_add(static_cast<guint>(kTapFeedbackMs), &WindowGtkAccess::pressFeedbackFired, &w);
                 }
@@ -761,7 +771,9 @@ struct WindowGtkAccess {
         g.imeVisible = on;
         // Put away by the user (Back, the home gesture) while a field wanted it: the field lets go, or Android shows the
         // keyboard again on the next focus change (a notification shade, coming back from the launcher).
-        if (was && !on && g.keyboardShown && w.focus_) {
+        // A hide that lands just after the keyboard was asked up (the focus moved to another field and the input
+        // method restarted) is the old keyboard going, not the user: the new field keeps its focus.
+        if (was && !on && g.keyboardShown && w.focus_ && frame::realNow() - g.imeAskedAt > 500) {
             w.setFocus(nullptr);
             syncKeyboard(w);
         }

@@ -779,6 +779,9 @@ void NowPlayingView::layout() {
     const float padX = std::round(std::clamp(w * 0.045f, 24.f, 72.f));
     const float padTop = topInset_ + 20, padBottom = 28;
     wide_ = w >= 900 && h - topInset_ >= 520;
+    // A phone held upright: the one-column layout. On its side the column doesn't fit (about 290 DIPs high): the
+    // compact header puts the cover beside the controls.
+    const bool phoneColumn = gfx::metrics::phone() && h >= w;
     // Rows under the title: artist line, match line, seek row, transport, utilities.
     constexpr float kSubGap = 6, kSubH = 26, kMetaGap = 6, kMetaH = 18;
     auto subStyle = [](float titleSize) {
@@ -819,15 +822,15 @@ void NowPlayingView::layout() {
         y += playSize + kUtilGap;
         utilRow = {blockX, y, blockW, kUtilH};
         columnRect_ = {padX + leftW + gap, padTop, w - padX - (padX + leftW + gap), h - padTop - padBottom};
-    } else if (gfx::metrics::phone()) {
+    } else if (phoneColumn) {
         // A phone (Shell's compact layout): one column, the way phone players are laid out. The cover across the
         // width, the title under it, the seek bar across, the transport spread over the width with a large play
         // button (thumb-sized targets), the utilities centered under it; the tabs below take what is left.
         constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
         constexpr float kMinColumn = 120;   // the tab row and two lines of lyrics: the cover takes the rest
         const float pad = 20, iw = w - 2 * pad;
-        transport = 44;
         playSize = 64;
+        transport = std::floor(std::min(44.f, (iw - playSize - 4 * 8) / 4));   // a 320 dp phone: a little smaller
         gapT = std::floor(std::clamp((iw - 4 * transport - playSize) / 4, 8.f, 40.f));
         titleSize_ = 24;
         title_.setStyle(type::displayS.withSize(titleSize_));
@@ -902,8 +905,8 @@ void NowPlayingView::layout() {
     totalRect_ = {seekRow.right() - 46, seekRow.y, 46, seekRow.h};
     seek_->setRect({seekRow.x + 46 + 12, seekRow.cy() - 8, seekRow.w - 2 * (46 + 12), 16});
     // Transport: centered under the cover (wide, a phone), from the left (compact).
-    const bool phone = !wide_ && gfx::metrics::phone();
-    seek_->hitPadding = phone ? 16.f : 8.f;   // a phone: a 48 DIP band a thumb can find (the line stays thin)
+    const bool phone = !wide_ && phoneColumn;
+    seek_->hitPadding = gfx::metrics::phone() ? 16.f : 6.f;   // a phone: a 48 DIP band a thumb can find (the line stays thin)
     {
         const float total = 4 * transport + playSize + 4 * gapT;
         float x = wide_ || phone ? std::round(transRow.cx() - total * 0.5f) : transRow.x;
@@ -963,11 +966,21 @@ void NowPlayingView::layout() {
         if (phone) {   // a phone: the row centered under the transport, thumb-sized buttons spread a little
             constexpr float kBtn = 40, kGap = 14;
             std::vector<Widget*> row;
-            for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_})
-                if (wd->visible()) row.push_back(wd);
             float total = 0;
-            for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
-            total -= row.empty() ? 0 : kGap;
+            const auto measureRow = [&] {
+                row.clear();
+                total = 0;
+                for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_})
+                    if (wd->visible()) row.push_back(wd);
+                for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
+                total -= row.empty() ? 0 : kGap;
+            };
+            measureRow();
+            if (total > rx - utilRow.x && jamLabel_->visible()) {   // the spread row has no room for the pill
+                jamLabel_->setVisible(false);
+                jam_->setVisible(true);
+                measureRow();
+            }
             float x = std::round(utilRow.x + (rx - utilRow.x - total) * 0.5f);
             for (Widget* wd : row) {
                 const bool pillLike = wd == speed_ || wd == jamLabel_;
@@ -2218,11 +2231,10 @@ void NowPlayingView::leaveTo(const std::function<void()>& go) {
 bool NowPlayingView::onWheel(float dy, float dx, const ui::MouseEvent& e) {
     const gfx::Point lp{e.pos.x - rect().x, e.pos.y - rect().y};
     // A phone: a finger pulling the player down (over anything but the lyrics / queue) closes it, as phone players do.
-    // The touch code's steps are 120 DIP notches; a quarter second's pause starts a new pull.
-    if (gfx::metrics::phone() && !contentRect_.contains(lp) && dx == 0) {
-        const double now = ui::frame::realNow();
-        if (now - pullAt_ > 250) pullDown_ = 0, pullDone_ = false;
-        pullAt_ = now;
+    // The touch code's steps are 120 DIP notches; the next finger starts a new pull. A mouse wheel never closes it.
+    if (gfx::metrics::phone() && ui::touch::active() && !contentRect_.contains(lp) && dx == 0) {
+        if (ui::touch::gesture() != pullGesture_) pullDown_ = 0, pullDone_ = false;
+        pullGesture_ = ui::touch::gesture();
         pullDown_ += dy * 120;
         if (!pullDone_ && pullDown_ > 72) {
             pullDone_ = true;

@@ -137,7 +137,7 @@ private:
     Anim exit_;
     bool closing_ = false;
     float pull_ = 0;      // a phone's sheet: the finger pulling it down from the top of its list (onWheel)
-    double pullAt_ = 0;
+    unsigned pullGesture_ = 0;   // the finger pulling (touch::gesture)
     // Hover timers: a submenu opens after resting on its item, an open one closes after the pointer rested on
     // another item of its parent.
     struct Pending {
@@ -168,7 +168,9 @@ public:
     void onMouseUp(const MouseEvent& e) override;
     void prepareBackdrop(Canvas& c, Window& w) override;
 
-    float bottomInset = 88 + 16;   // above the player bar
+    float bottomInset = defaultBottomInset;   // above the player bar
+    // What a window's toast layer starts with (the shell keeps it current, so the first toast already sits right).
+    static inline float defaultBottomInset = 88 + 16;
 
     // Dev / tests: the window's toast layer (nullptr before its first toast) and its toasts (leaving ones included).
     static Toasts* hostOf(Window* w);

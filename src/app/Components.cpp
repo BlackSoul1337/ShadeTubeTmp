@@ -1512,9 +1512,8 @@ bool TrackTable::onWheel(float dy, float dx, const ui::MouseEvent& e) {
     if (i < 0 || i >= static_cast<int>(view_.size())) return false;
     const auto& t = tracks_[view_[i]];
     if (!t.playable) return false;
-    const bool fresh = swipe_.row() != i;
     if (!swipe_.step(i, dx, true, false)) return false;
-    if (fresh) swipeTrack_ = t;
+    if (swipe_.started()) swipeTrack_ = t;
     invalidate();
     return true;
 }

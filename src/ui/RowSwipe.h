@@ -28,8 +28,10 @@ public:
     bool step(int row, float dx, bool right, bool left) {
         if (!touch::active() || row < 0) return false;
         const float d = -dx * touch::kNotchDip;   // > 0: the finger went right
+        started_ = false;
         if (!live_ || row_ != row) {
             if (d == 0 || (d > 0 && !right) || (d < 0 && !left)) return false;
+            started_ = true;
             row_ = row;
             live_ = true;
             right_ = right;
@@ -48,6 +50,8 @@ public:
         return true;
     }
 
+    // The last step began a new swipe (a new finger, or another row): the list notes the row's item now.
+    bool started() const { return started_; }
     // The row being moved (or sliding back), -1: none.
     int row() const { return live_ || back_.running() ? row_ : -1; }
     // How far it is moved (DIP, > 0: to the right).
@@ -58,7 +62,7 @@ public:
     // Forget the row (the list was rebuilt under it).
     void reset() {
         touch::dropRelease(this);
-        live_ = armed_ = false;
+        live_ = armed_ = started_ = false;
         back_.snap(0);
         row_ = -1;
     }
@@ -81,7 +85,7 @@ private:
     }
 
     int row_ = -1;
-    bool live_ = false, armed_ = false, right_ = false, left_ = false;
+    bool live_ = false, armed_ = false, right_ = false, left_ = false, started_ = false;
     float x_ = 0;
     Anim back_;
 };

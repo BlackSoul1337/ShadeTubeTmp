@@ -121,6 +121,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 t = insets.getSystemWindowInsetTop();
                 r = insets.getSystemWindowInsetRight();
                 b = insets.getSystemWindowInsetBottom();
+                // Android 10 has no ime() type: a bottom inset this tall is the keyboard (the navigation bar is
+                // never near 15 % of the screen).
+                boolean imeShown = b > getResources().getDisplayMetrics().heightPixels * 0.15f;
+                if (imeShown != imeVisible) {
+                    imeVisible = imeShown;
+                    nativeImeVisible(imeShown);
+                }
             }
             v.setPadding(l, t, r, b);
             return insets;
@@ -330,8 +337,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     // A swipe passed the point where letting go acts (a track row to the queue, the mini player to the next song).
     public void hapticTick() {
-        final int kind = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
-                                                      : HapticFeedbackConstants.CLOCK_TICK;
+        // GESTURE_THRESHOLD_ACTIVATE (23, Android 14) by value: the build may compile against an older android.jar.
+        final int kind = Build.VERSION.SDK_INT >= 34 ? 23 : HapticFeedbackConstants.CLOCK_TICK;
         ui.post(() -> view.performHapticFeedback(kind));
     }
 
@@ -409,15 +416,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     // Android 13+: an app shows notifications only with the user's permission. The media notification is what the
     // shade's player, the lock screen and OEM music cards (vivo's control center, Origin Island) are built from, and some
-    // OEM systems hide it without the permission, so the first song asks for it, once per launch at most.
-    private static boolean askedNotifications;
-
+    // OEM systems hide it without the permission, so the first song played with the app on screen asks for it, once:
+    // an answer (or a dismissed dialog) is kept, and the system's settings can still change it later.
     private void askNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || askedNotifications) return;
-        askedNotifications = true;
+        if (Build.VERSION.SDK_INT < 33 || !hasWindowFocus()) return;   // not from the background or over a dialog
+        final android.content.SharedPreferences prefs = getSharedPreferences("shadetube", MODE_PRIVATE);
+        if (prefs.getBoolean("notificationsAsked", false)) return;
         final String perm = "android.permission.POST_NOTIFICATIONS";
-        if (checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[] {perm}, 3);
+        if (checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        prefs.edit().putBoolean("notificationsAsked", true).apply();
+        requestPermissions(new String[] {perm}, 3);
     }
 
     public void mediaClear() {

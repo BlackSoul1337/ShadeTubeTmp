@@ -634,13 +634,13 @@ void Menu::onMouseLeave() {
 bool Menu::onWheel(float dy, float, const MouseEvent& e) {
     if (closing_ || dy == 0) return true;
     pointer_ = fromWindow(e.windowPos);
-    if (asSheet()) {
+    if (asSheet() && touch::active()) {
         // A sheet pulled down from the top of its list (its handle, or rows that don't scroll) goes away, as phone
-        // sheets do. The finger's steps come as 120 DIP notches; a quarter second's pause starts a new pull.
+        // sheets do. The finger's steps come as 120 DIP notches; the next finger starts a new pull (a mouse wheel
+        // only scrolls).
         Panel* p = panelAt(pointer_);
-        const double now = frame::realNow();
-        if (now - pullAt_ > 250) pull_ = 0;
-        pullAt_ = now;
+        if (touch::gesture() != pullGesture_) pull_ = 0;
+        pullGesture_ = touch::gesture();
         if (!p || p->scroll.target() <= 0.5f) {
             pull_ += dy * 120;
             if (pull_ > 72) {

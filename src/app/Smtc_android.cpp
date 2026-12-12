@@ -20,6 +20,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -80,6 +81,7 @@ struct Smtc::Impl {
     Lifetime life;          // cover downloads
     std::string trackKey, title, artist, album;
     std::string coverFor;   // the cover URL of the track on screen
+    std::string loading;    // the cover URL being downloaded (one download per URL; a retag doesn't start another)
     std::string cover;      // its local file, handed to the activity ("" while it loads / none)
     bool playing = false, canPrev = true, canNext = true;
     int64_t position = 0, duration = 0;
@@ -154,10 +156,13 @@ void Smtc::setTrack(const catalog::Track& t) {
         }
     }
     i.push();
-    if (url.empty() || !i.cover.empty() || url.rfind("file://", 0) == 0) return;
+    if (url.empty() || !i.cover.empty() || url.rfind("file://", 0) == 0 || i.loading == url) return;
+    i.loading = url;
+    static std::atomic<unsigned> tmpSeq{0};
+    const unsigned seq = ++tmpSeq;
     async(
         Priority::Low, i.life.ref(),
-        [url, dir, file] {
+        [url, dir, file, seq] {
             http::Limits limits;
             limits.maxBytes = 4 * 1024 * 1024;
             limits.timeout = std::chrono::seconds(20);
@@ -172,7 +177,7 @@ void Smtc::setTrack(const catalog::Track& t) {
                     old.emplace_back(e.last_write_time(ec2), e.path());
             std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
             for (size_t k = 3; k < old.size(); ++k) std::filesystem::remove(old[k].second, ec2);
-            const std::filesystem::path tmp = file.string() + ".tmp";
+            const std::filesystem::path tmp = file.string() + '.' + std::to_string(seq) + ".tmp";   // its own
             {
                 std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
                 out.write(r.body.data(), static_cast<std::streamsize>(r.body.size()));
@@ -182,6 +187,7 @@ void Smtc::setTrack(const catalog::Track& t) {
             return file;
         },
         [this, url](Result<std::filesystem::path> r) {
+            if (impl_->loading == url) impl_->loading.clear();
             if (!r) {
                 ST_LOG_WARN("smtc", "cover not loaded: {}", r.errorMessage());
                 return;
