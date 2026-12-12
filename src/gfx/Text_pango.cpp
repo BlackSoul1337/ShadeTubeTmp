@@ -313,6 +313,7 @@ void TextLayout::applyWidth() {
     pango_layout_set_height(layout_, -1);
     pango_layout_set_wrap(layout_, PANGO_WRAP_WORD);
     pango_layout_set_width(layout_, p_.wrap ? units(w) : -1);
+    if (p_.wrap && w > 0) avoidOrphan(w);
     invalidate();
     if (!p_.trims) return;
 
@@ -396,6 +397,35 @@ void TextLayout::applyWidth() {
     setDisplay(out, offsets, true);
     pango_layout_set_width(layout_, -1);   // every line is pinned
     invalidate();
+}
+
+// A wrapped paragraph whose last line holds one or two characters alone (a CJK line breaks between any two of them,
+// and a lyric ended with "も" on a line of its own): laid out a little narrower, so the line before gives some of its
+// characters to the last one, when that keeps the number of lines. Lines are still aligned within the full width
+// (lines()), so only where they break moves.
+void TextLayout::avoidOrphan(float w) {
+    const char* utf8 = pango_layout_get_text(layout_);
+    auto shape = [&](int& count, long& lastChars) {
+        count = pango_layout_get_line_count(layout_);
+        PangoLayoutLine* last = pango_layout_get_line_readonly(layout_, count - 1);
+        const int end = stripSpaces(utf8, last->start_index, last->start_index + last->length);
+        lastChars = g_utf8_strlen(utf8 + last->start_index, end - last->start_index);
+        // A paragraph of its own (after a newline): not an orphan of the line above.
+        if (last->start_index > 0 && utf8[last->start_index - 1] == '\n') lastChars = 99;
+    };
+    int count = 0;
+    long lastChars = 0;
+    shape(count, lastChars);
+    if (count < 2 || lastChars > 2) return;
+    for (float k = 0.96f; k >= 0.6f; k -= 0.04f) {
+        pango_layout_set_width(layout_, units(w * k));
+        int c = 0;
+        long chars = 0;
+        shape(c, chars);
+        if (c != count) break;   // narrower would add a line
+        if (chars > 2) return;
+    }
+    pango_layout_set_width(layout_, units(w));
 }
 
 int TextLayout::byteIndex(uint32_t pos) const {

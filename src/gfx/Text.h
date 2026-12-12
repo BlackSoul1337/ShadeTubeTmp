@@ -97,6 +97,7 @@ private:
     };
     ~TextLayout() override;
     void applyWidth();
+    void avoidOrphan(float width);   // (applyWidth) a last line of one or two characters: broken a little narrower
     void setDisplay(const std::string& utf8, const std::vector<int>& offsets, bool modified);
     void applyAttributes();
     float advance(const char* utf8) const;   // a run's width in this layout's font

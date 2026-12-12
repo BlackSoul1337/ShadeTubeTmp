@@ -735,7 +735,8 @@ public:
 #endif
     }
     bool focusSearch() override {
-        if (auto* w = window()) w->focusByKeyboard(box_);
+        if (metrics::phone()) box_->focus();   // a finger asked (the Search tab): no keyboard focus ring
+        else if (auto* w = window()) w->focusByKeyboard(box_);
         box_->selectAll();
         return true;
     }
