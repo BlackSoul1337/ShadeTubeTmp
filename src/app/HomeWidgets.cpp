@@ -320,15 +320,27 @@ bool Hero::onActivate() {
 // =====================================================================================================================
 // Welcome
 
+// A phone: 20 DIP padding, a smaller title that wraps, Ara and the Spotify import only (Radyo is a tile under the
+// card; Yerel dosyalar needs a folder picker Android doesn't have yet).
+namespace {
+float welcomePad() { return metrics::phone() ? 20.f : 32.f; }
+}
+
 Welcome::Welcome()
-    : title_(tr(L"Müziğe buradan başla"), type::displayS.withSize(32)),
+    : title_(tr(L"Müziğe buradan başla"), type::displayS.withSize(metrics::phone() ? 24.f : 32.f)),
       body_(tr(L"Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın "
                L"yerde seni bekler."),
             type::bodyRegular) {
     gfx::TextOptions wrap;
     wrap.wrap = true;
-    wrap.maxLines = 3;
+    wrap.maxLines = metrics::phone() ? 4 : 3;
     body_.setOptions(wrap);
+    if (metrics::phone()) {
+        gfx::TextOptions two;
+        two.wrap = true;
+        two.maxLines = 2;
+        title_.setOptions(two);
+    }
     auto button = [this](ButtonKind kind, std::wstring label, const char* icon, std::function<void()> fn) {
         auto* b = add<Button>(kind, std::move(label), icon);
         b->onClick = std::move(fn);
@@ -337,35 +349,43 @@ Welcome::Welcome()
     button(ButtonKind::Primary, tr(L"Ara"), "search", [] { ctx().router->navigate({RouteKind::Search}); });
     if (spotify_export::kCanImport)
         button(ButtonKind::Secondary, tr(L"Spotify kitaplığını içe aktar…"), "library", [] { spotify_export::openImport(); });
-    button(ButtonKind::Secondary, tr(L"Yerel dosyalar"), "music-note", [] { ctx().router->navigate({RouteKind::LocalFiles}); });
-    button(ButtonKind::Secondary, tr(L"Radyo"), "radio", [] { ctx().router->navigate({RouteKind::Radio}); });
+    if (!metrics::phone()) {
+        button(ButtonKind::Secondary, tr(L"Yerel dosyalar"), "music-note", [] { ctx().router->navigate({RouteKind::LocalFiles}); });
+        button(ButtonKind::Secondary, tr(L"Radyo"), "radio", [] { ctx().router->navigate({RouteKind::Radio}); });
+    }
+}
+
+namespace {
+float welcomeTitleH(gfx::Text& title, float tw) { return metrics::phone() ? std::ceil(title.measure(tw).h) : 34.f; }
 }
 
 float Welcome::preferredHeight(float width) {
-    const float tw = std::max(0.f, std::min(width - 64, 620.f));
+    const float pad = welcomePad();
+    const float tw = std::max(0.f, std::min(width - 2 * pad, 620.f));
     const float bh = std::ceil(body_.measure(tw).h);
     // Buttons wrap to a second row on a narrow page.
     float x = 0, rows = 1;
     for (auto* b : buttons_) {
-        const float w = std::ceil(b->naturalWidth());
-        if (x > 0 && x + w > width - 64) {
+        const float w = std::min(std::ceil(b->naturalWidth()), width - 2 * pad);
+        if (x > 0 && x + w > width - 2 * pad) {
             ++rows;
             x = 0;
         }
         x += w + 8;
     }
-    return 32 + 34 + 12 + bh + 24 + rows * 40 + (rows - 1) * 8 + 32;
+    return pad + welcomeTitleH(title_, tw) + 12 + bh + 24 + rows * 40 + (rows - 1) * 8 + pad;
 }
 
 void Welcome::layout() {
     const Rect r = rect();
-    const float tw = std::max(0.f, std::min(r.w - 64, 620.f));
-    float y = 32 + 34 + 12 + std::ceil(body_.measure(tw).h) + 24;
-    float x = 32;
+    const float pad = welcomePad();
+    const float tw = std::max(0.f, std::min(r.w - 2 * pad, 620.f));
+    float y = pad + welcomeTitleH(title_, tw) + 12 + std::ceil(body_.measure(tw).h) + 24;
+    float x = pad;
     for (auto* b : buttons_) {
-        const float w = std::ceil(b->naturalWidth());
-        if (x > 32 && x + w > r.w - 32) {
-            x = 32;
+        const float w = std::min(std::ceil(b->naturalWidth()), r.w - 2 * pad);
+        if (x > pad && x + w > r.w - pad) {
+            x = pad;
             y += 48;
         }
         b->setRect({x, y, w, 40});
@@ -376,13 +396,15 @@ void Welcome::layout() {
 void Welcome::paint(Canvas& c) {
     const Rect r = rect();
     const auto& col = colors();
+    const float pad = welcomePad();
     c.fillRounded(r, metrics::radiusSurface, col.bgRaised);
     c.fillLinearGradient(r, {r.x, r.y}, {r.x + r.w * 0.7f, r.y + r.h * 0.4f},
                          accent().base.withAlpha(gfx::isLightTheme() ? 0.12f : 0.10f), accent().base.withAlpha(0));
     c.strokeRounded(r, metrics::radiusSurface, col.hairDefault);
-    const float tw = std::max(0.f, std::min(r.w - 64, 620.f));
-    c.text(title_, {r.x + 31, r.y + 32, r.w - 64, 40}, col.fgPrimary);
-    c.text(body_, {r.x + 32, r.y + 32 + 34 + 12, tw, 80}, col.fgSecondary);
+    const float tw = std::max(0.f, std::min(r.w - 2 * pad, 620.f));
+    const float th = welcomeTitleH(title_, tw);
+    c.text(title_, {r.x + pad - 1, r.y + pad, r.w - 2 * pad, th + 6}, col.fgPrimary);
+    c.text(body_, {r.x + pad, r.y + pad + th + 12, tw, metrics::phone() ? 110.f : 80.f}, col.fgSecondary);
     paintChildren(c);
 }
 

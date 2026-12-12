@@ -74,11 +74,16 @@ struct Entry {
 const Language* g_lang = &kLanguages[0];
 // Built once by init() before any window exists, never modified afterwards: lookups need no lock.
 std::unordered_map<std::wstring, Entry, Hash, std::equal_to<>> g_table;
+// Phone wording (assets/i18n/android/<code>.json, Turkish included): the same keys, saying "tap" where the desktop
+// says "click" and "this device" where it says "this computer". Read on Android only; looked up before g_table.
+std::unordered_map<std::wstring, Entry, Hash, std::equal_to<>> g_phone;
 
 std::mutex g_missingMutex;
 std::unordered_set<std::wstring, Hash, std::equal_to<>> g_missing;
 
 const Entry* find(std::wstring_view key) {
+    if (!g_phone.empty())
+        if (auto it = g_phone.find(key); it != g_phone.end()) return &it->second;
     if (isSource()) return nullptr;
     if (auto it = g_table.find(key); it != g_table.end()) return &it->second;
     std::lock_guard lock(g_missingMutex);
@@ -319,6 +324,36 @@ std::wstring formatPicture(std::wstring_view pic, int y, int m, int d) {
 }
 #endif
 
+// {"turkish": "text"} or {"turkish": {"one": .., "few": .., "many": .., "other": ..}} into a lookup table.
+void parseInto(const nlohmann::json& j, std::unordered_map<std::wstring, Entry, Hash, std::equal_to<>>& into) {
+    static constexpr const char* kCatNames[kCats] = {"one", "few", "many", "other"};
+    for (const auto& [key, value] : j.items()) {
+        Entry e;
+        if (value.is_string()) {
+            e.forms[Other] = toWide(value.get<std::string>());
+        } else if (value.is_object()) {
+            for (int c = 0; c < kCats; ++c)
+                if (auto it = value.find(kCatNames[c]); it != value.end() && it->is_string())
+                    e.forms[c] = toWide(it->get<std::string>());
+        }
+        // "other" is the fallback form; a file that only gives ru/uk's one/few/many still works.
+        if (e.forms[Other].empty()) e.forms[Other] = !e.forms[Many].empty() ? e.forms[Many] : !e.forms[Few].empty() ? e.forms[Few] : e.forms[One];
+        if (e.forms[Other].empty()) continue;
+        for (auto& f : e.forms)
+            if (f.empty()) f = e.forms[Other];
+        into.emplace(toWide(key), std::move(e));
+    }
+}
+
+// The phone's own wording over the main table (see g_phone).
+void loadPhoneTexts() {
+    g_phone.clear();
+    const std::string_view raw = res::load(L"i18n/android/" + toWide(g_lang->code) + L".json");
+    const auto j = nlohmann::json::parse(raw.begin(), raw.end(), nullptr, false);
+    if (!j.is_object()) return;
+    parseInto(j, g_phone);
+}
+
 } // namespace
 
 std::span<const Language> languages() { return kLanguages; }
@@ -338,6 +373,12 @@ void init(std::string_view code) {
     }
     g_lang = &resolve(code);
     setCaseLocale(g_lang->locale);
+    g_phone.clear();
+#ifdef __ANDROID__
+    loadPhoneTexts();
+#else
+    if (const char* p = std::getenv("SHADETUBE_PHONE_TEXTS"); p && *p == '1') loadPhoneTexts();   // dev: the phone's wording on a PC
+#endif
     if (isSource()) return;
     const std::wstring file = toWide(g_lang->code) + L".json";
     // Dev / translators: SHADETUBE_I18N_DIR=<folder with <code>.json> is read instead of the embedded copy, so a
@@ -363,23 +404,7 @@ void init(std::string_view code) {
         ST_LOG_ERROR("i18n", "i18n/{}.json missing or invalid: the UI stays Turkish", g_lang->code);
         return;
     }
-    static constexpr const char* kCatNames[kCats] = {"one", "few", "many", "other"};
-    for (const auto& [key, value] : j.items()) {
-        Entry e;
-        if (value.is_string()) {
-            e.forms[Other] = toWide(value.get<std::string>());
-        } else if (value.is_object()) {
-            for (int c = 0; c < kCats; ++c)
-                if (auto it = value.find(kCatNames[c]); it != value.end() && it->is_string())
-                    e.forms[c] = toWide(it->get<std::string>());
-        }
-        // "other" is the fallback form; a file that only gives ru/uk's one/few/many still works.
-        if (e.forms[Other].empty()) e.forms[Other] = !e.forms[Many].empty() ? e.forms[Many] : !e.forms[Few].empty() ? e.forms[Few] : e.forms[One];
-        if (e.forms[Other].empty()) continue;
-        for (auto& f : e.forms)
-            if (f.empty()) f = e.forms[Other];
-        g_table.emplace(toWide(key), std::move(e));
-    }
+    parseInto(j, g_table);
     ST_LOG_INFO("i18n", "UI language {} ({} texts)", g_lang->code, g_table.size());
 }
 

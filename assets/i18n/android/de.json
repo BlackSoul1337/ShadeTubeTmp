@@ -1,0 +1,75 @@
+{
+  "ÇALMA LİSTESİ · BU BİLGİSAYARDA": "PLAYLIST · AUF DIESEM GERÄT",
+  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Suche einen Song oder schalte einen Radiosender ein. Was du hörst, wartet hier genau dort auf dich, wo du aufgehört hast.",
+  "Şarkılara sağ tıklayıp \"Çalma listesine ekle\" ile doldur.": "Halte einen Song gedrückt und wähle „Zur Playlist hinzufügen“.",
+  "Bir şarkıya sağ tıklayıp \"İndir\" de; internet olmadan da buradan çalsın.": "Halte einen Song gedrückt und wähle „Herunterladen“ – dann läuft er von hier, auch ohne Internet.",
+  "Bir şarkıya sağ tıklayıp \"Bu şarkıyı engelle\" ya da \"Sanatçıyı engelle\" seç. Engellenenler sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listede tıkladığın şarkı yine çalar.": "Halte einen Song gedrückt und wähle „Diesen Song blockieren“ oder „Künstler blockieren“. Blockiertes wird in Warteschlange, Zufallsmix, Radio und Endloswiedergabe übersprungen; ein Song, den du in einer Liste antippst, wird trotzdem abgespielt.",
+  "Sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listelerde soluk görünür. Listede tıkladığın şarkı yine çalar.": "Wird in Warteschlange, Zufallsmix, Radio und Endloswiedergabe übersprungen und in Listen ausgegraut. Ein Song, den du in einer Liste antippst, wird trotzdem abgespielt.",
+  "30 gün boyunca sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; süre dolunca kendiliğinden geri gelir. Listede tıkladığın şarkı yine çalar.": "Werden 30 Tage lang in der Warteschlange, bei Zufallswiedergabe, Radio und Endloswiedergabe übersprungen und kommen danach von selbst zurück. Ein Song, den du in einer Liste antippst, wird trotzdem gespielt.",
+  "Atla: YouTube Music'in müstehcen (E) olarak işaretlediği şarkılar soluk görünür; sırada, radyoda, sonsuz çalmada ve önerilerde atlanır. Listede tıkladığın şarkı yine çalar. MusicBrainz ve yerel dosyalar bu bilgiyi vermez: onlar her zaman çalar.": "Überspringen: Songs, die YouTube Music als explizit (E) kennzeichnet, werden abgeblendet und in der Warteschlange, im Radio, bei der Endloswiedergabe und in Empfehlungen übersprungen. Ein Song, den du in einer Liste antippst, wird trotzdem abgespielt. MusicBrainz und lokale Dateien liefern diese Angabe nicht: Sie werden immer abgespielt.",
+  "Bir istasyonun kalbine tıkla; favorilerin burada toplanır.": "Tippe bei einem Sender auf das Herz; deine Favoriten sammeln sich hier.",
+  "Şarkıların yanındaki kalbe dokun, burada toplansınlar.": "Tippe auf das Herz neben einem Song, dann landet er hier.",
+  "Bir şarkı çal ya da şarkıları buraya sürükle.": "Spiel einen Song ab oder wähle im Menü eines Songs „Zur Warteschlange hinzufügen“.",
+  "“{}” sırası boş: bir şey çal ya da şarkıları sıraya sürükle": "Die Warteschlange „{}“ ist leer: Spiel etwas ab oder füge Titel hinzu",
+  "“{}” sırası hazır: bir şey çal ya da şarkıları sıraya sürükle": "Die Warteschlange „{}“ ist bereit: Spiel etwas ab oder füge Titel hinzu",
+  "Bu bilgisayarda çaldıkların · 30 saniyeyi geçen her çalma bir dinleme sayılır": "Was du auf diesem Gerät gehört hast · Jede Wiedergabe über 30 Sekunden zählt",
+  "Bu bilgisayarda çaldıkların ve Spotify'dan içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "one": "Was du auf diesem Gerät gehört hast und {} aus Spotify importierte Wiedergabe · Jede Wiedergabe über 30 Sekunden zählt",
+    "other": "Was du auf diesem Gerät gehört hast und {} aus Spotify importierte Wiedergaben · Jede Wiedergabe über 30 Sekunden zählt"
+  },
+  "Bu bilgisayarda çaldıkların ve içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "one": "Was du auf diesem Gerät gehört hast und {} importierte Wiedergabe · Jede Wiedergabe über 30 Sekunden zählt",
+    "other": "Was du auf diesem Gerät gehört hast und {} importierte Wiedergaben · Jede Wiedergabe über 30 Sekunden zählt"
+  },
+  "Spotify'dan içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} aus Spotify importierte Wiedergabe wird aus deinen Statistiken entfernt. Was du auf diesem Gerät gehört hast und andere Quellen bleiben; Wiedergaben, die sie auch hatten, kommen zurück, wenn du sie erneut importierst.",
+    "other": "{} aus Spotify importierte Wiedergaben werden aus deinen Statistiken entfernt. Was du auf diesem Gerät gehört hast und andere Quellen bleiben; Wiedergaben, die sie auch hatten, kommen zurück, wenn du sie erneut importierst."
+  },
+  "Last.fm'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} aus Last.fm importierte Wiedergabe wird aus deinen Statistiken entfernt. Was du auf diesem Gerät gehört hast und andere Quellen bleiben; Wiedergaben, die sie auch hatten, kommen zurück, wenn du sie erneut importierst.",
+    "other": "{} aus Last.fm importierte Wiedergaben werden aus deinen Statistiken entfernt. Was du auf diesem Gerät gehört hast und andere Quellen bleiben; Wiedergaben, die sie auch hatten, kommen zurück, wenn du sie erneut importierst."
+  },
+  "ListenBrainz'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} aus ListenBrainz importierte Wiedergabe wird aus deinen Statistiken entfernt. Was du auf diesem Gerät gehört hast und andere Quellen bleiben; Wiedergaben, die sie auch hatten, kommen zurück, wenn du sie erneut importierst.",
+    "other": "{} aus ListenBrainz importierte Wiedergaben werden aus deinen Statistiken entfernt. Was du auf diesem Gerät gehört hast und andere Quellen bleiben; Wiedergaben, die sie auch hatten, kommen zurück, wenn du sie erneut importierst."
+  },
+  "İstatistiklerdeki tüm dinlemeler bu bilgisayardan kalıcı olarak silinecek. Bu işlem geri alınamaz.": "Alle Wiedergaben in den Statistiken werden endgültig von diesem Gerät gelöscht. Das kann nicht rückgängig gemacht werden.",
+  "Spotify'dan verilerini indir (Hesap › Gizlilik › Verilerini indir: \"Uzun süreli yayın geçmişi\") ve gelen ZIP dosyasını seç. Yıllar öncesine kadar dinlediklerin istatistiklere eklenir; dosyalar yalnızca bu bilgisayarda okunur.": "Lade deine Daten bei Spotify herunter (Konto › Datenschutz › Deine Daten herunterladen: „Erweiterter Streamingverlauf“) und wähle die ZIP-Datei aus, die du bekommst. Jahre deines Hörens landen in deinen Statistiken; die Dateien werden nur auf diesem Gerät gelesen.",
+  "Nasıl dinlediğinden bu bilgisayarda öğrenir: sonuna kadar dinlediğin, atladığın, beğendiğin ve engellediğin şarkılar. Akıllı karıştırma, sonsuz çalma, radyo ve istasyonlar önerilerini buna göre sıralar. Hiçbir şey bir sunucuya gönderilmez; gizli oturumda öğrenmez.": "Lernt auf diesem Gerät, wie du hörst: Songs, die du zu Ende hörst, überspringst, likest und sperrst. Smart Shuffle, endlose Wiedergabe, Radio und Sender sortieren ihre Empfehlungen danach. Nichts wird an einen Server gesendet; in einer privaten Sitzung lernt es nicht.",
+  "Sonuna kadar indirilen şarkılar bu bilgisayarda saklanır; tekrar çalınca beklemeden ve internet olmadan başlar. Sınıra gelince en uzun süredir çalınmayanlar silinir. İndirdiğin şarkılar burada yer kaplamaz.": "Vollständig geladene Songs werden auf diesem Gerät gespeichert: Beim nächsten Abspielen starten sie sofort, auch ohne Internet. Ist die Grenze erreicht, werden zuerst die am längsten nicht gespielten entfernt. Deine heruntergeladenen Songs belegen hier keinen Platz.",
+  "Kitaplığın bu bilgisayarda": "Deine Bibliothek auf diesem Gerät",
+  "Bu bilgisayarda": "Auf diesem Gerät",
+  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Hör mit deinen Freunden denselben Song im selben Moment. Niemand braucht ein Konto: Die Songs laufen auf jedem Gerät von derselben YouTube-Aufnahme.",
+  "Bağlantıya sahip olan herkes katılabilir. Arkadaşın bağlantıya tıklayabilir ya da ShadeTube'da aramaya yapıştırabilir.": "Wer den Link hat, kann beitreten. Deine Freunde können ihn öffnen oder in die Suche von ShadeTube einfügen.",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir.": "Bibliothek, heruntergeladene Songs, Einstellungen, Anmeldungen und Cache werden von diesem Gerät gelöscht.",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir. Bu seçenekle ShadeTube kapanır.": "Bibliothek, heruntergeladene Songs, Einstellungen, Anmeldungen und Cache werden von diesem Gerät gelöscht. Mit dieser Option wird ShadeTube beendet.",
+  "\"{}\" bu bilgisayardan silinir. Kullanılıyorsa varsayılan temaya dönülür.": "„{}“ wird von diesem Gerät gelöscht. Ist es gerade aktiv, kommt das Standarddesign zurück.",
+  "Kullandığın temayı paylaşmak için bir .json dosyası olarak dışa aktar ya da bir tema dosyasını içe aktar. Kendi temanı yapmak için bir temaya sağ tıkla.": "Exportiere dein aktuelles Design als .json-Datei, um es zu teilen, oder importiere eine Designdatei. Für ein eigenes Design halte ein Design gedrückt.",
+  "Aynı sayfadaki \"Shared secret\" değeri. Bu bilgisayarda şifrelenmiş olarak saklanır.": "Der Wert „Shared secret“ auf derselben Seite. Wird auf diesem Gerät verschlüsselt gespeichert.",
+  "listenbrainz.org/settings sayfasındaki \"User token\" değerini yapıştır. Doğrulanınca bu bilgisayarda şifrelenmiş olarak saklanır.": "Füge den Wert „User token“ von listenbrainz.org/settings ein. Nach der Prüfung wird er auf diesem Gerät verschlüsselt gespeichert.",
+  "Sunucu istiyorsa. Şifre bu bilgisayarda şifrelenmiş olarak saklanır; kullanıcı adını silersen şifre de silinir.": "Falls der Server sie verlangt. Das Passwort wird auf diesem Gerät verschlüsselt gespeichert; löschst du den Benutzernamen, wird auch das Passwort gelöscht.",
+  "Adlar sunucuda çözülür: bu bilgisayar DNS sorgusu yapmaz.": "Namen werden vom Server aufgelöst: Dieses Gerät stellt keine DNS-Anfragen.",
+  "Bu bilgisayardaki ve yerel ağdaki adresler (192.168.x.x, .local adları, noktasız adlar) proxy'ye uğramadan doğrudan bağlanır.": "Adressen auf diesem Gerät und im lokalen Netzwerk (192.168.x.x, .local-Namen, Namen ohne Punkt) werden direkt verbunden, ohne den Proxy.",
+  "\"{}\" artık güncel tutulmayacak. Senkronla indirilen şarkılar bu bilgisayarda kalsın mı? Kalanlar İndirilenler'de senin indirdiklerin gibi durur.": "„{}“ wird nicht mehr aktuell gehalten. Sollen die synchronisierten Songs auf diesem Gerät bleiben? Behaltene Songs bleiben unter Downloads wie deine eigenen Downloads.",
+  "{} şarkının dosyası bu bilgisayardan silinecek. İstediğinde yeniden indirebilirsin.": {
+    "one": "Die Datei von {} Song wird von diesem Gerät gelöscht. Du kannst ihn jederzeit erneut herunterladen.",
+    "other": "Die Dateien von {} Songs werden von diesem Gerät gelöscht. Du kannst sie jederzeit erneut herunterladen."
+  },
+  "Etiketinde BPM olmayan yerel dosyaların, indirilenlerin ve önbellekteki şarkıların temposunu bu bilgisayarda, arka planda ölçer: dakikada birkaç şarkı, çalmayı yavaşlatmadan. Kapalıyken yalnızca dosyaların BPM etiketleri okunur.": "Misst im Hintergrund auf diesem Gerät das Tempo lokaler Dateien, Downloads und zwischengespeicherter Songs ohne BPM-Tag: ein paar Songs pro Minute, ohne die Wiedergabe zu bremsen. Ausgeschaltet werden nur die BPM-Tags der Dateien gelesen.",
+  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "Du hast den Blend verlassen oder er wurde von diesem Gerät entfernt.",
+  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "Dieser Blend wird von diesem Gerät entfernt, und dein Geschmack verschwindet aus der Liste der anderen (sie sehen es, wenn sie sich das nächste Mal verbinden). Mit demselben Einladungslink kannst du wieder beitreten.",
+  "Bilgisayarındaki müziği ekle": "Füge Musik von deinem Handy hinzu",
+  "Bilgisayarındaki bir .lrc ya da .txt dosyasını kullan": "Eine .lrc- oder .txt-Datei von deinem Handy verwenden",
+  "Bu bilgisayarda olmayanları indir": "Nicht auf diesem Gerät vorhandene herunterladen",
+  "{} şarkı bu bilgisayarda analiz edilir": {
+    "one": "{} Song wird auf diesem Gerät analysiert",
+    "other": "{} Songs werden auf diesem Gerät analysiert"
+  },
+  "Bu bilgisayar": "Dieses Gerät",
+  "Bu bilgisayarda çal": "Auf diesem Gerät abspielen",
+  "Bu bilgisayarda çalıyor": "Wird auf diesem Gerät abgespielt",
+  "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Verbindung zu {} verloren – auf diesem Gerät pausiert",
+  "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Wähle einen Ausgangspunkt und passe ihn an, indem du die Bänder ziehst.",
+  "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Du meldest dich in einem eigenen Fenster mit deinem Google-Konto an. Nur die Sitzung (nicht dein Passwort) wird verschlüsselt auf diesem Gerät gespeichert.",
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Die Sitzung wird bei YouTube Music geprüft und dann verschlüsselt auf diesem Gerät gespeichert."
+}

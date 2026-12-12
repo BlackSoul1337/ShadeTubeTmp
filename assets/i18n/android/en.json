@@ -1,0 +1,75 @@
+{
+  "ÇALMA LİSTESİ · BU BİLGİSAYARDA": "Playlist · On this device",
+  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Search for a song or tune in to a radio station. Whatever you play waits for you here, right where you left off.",
+  "Şarkılara sağ tıklayıp \"Çalma listesine ekle\" ile doldur.": "Touch and hold a song and choose \"Add to playlist\" to fill it up.",
+  "Bir şarkıya sağ tıklayıp \"İndir\" de; internet olmadan da buradan çalsın.": "Touch and hold a song and choose \"Download\" to play it from here, even without internet.",
+  "Bir şarkıya sağ tıklayıp \"Bu şarkıyı engelle\" ya da \"Sanatçıyı engelle\" seç. Engellenenler sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listede tıkladığın şarkı yine çalar.": "Touch and hold a song and choose \"Block this song\" or \"Block artist\". Blocked items are skipped in the queue, shuffle, radio and autoplay; a song you tap in a list still plays.",
+  "Sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listelerde soluk görünür. Listede tıkladığın şarkı yine çalar.": "Skipped in the queue, shuffle, radio and autoplay; dimmed in lists. A song you tap in a list still plays.",
+  "30 gün boyunca sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; süre dolunca kendiliğinden geri gelir. Listede tıkladığın şarkı yine çalar.": "Skipped in the queue, shuffle, radio and autoplay for 30 days; they come back by themselves when the time is up. A song you tap in a list still plays.",
+  "Atla: YouTube Music'in müstehcen (E) olarak işaretlediği şarkılar soluk görünür; sırada, radyoda, sonsuz çalmada ve önerilerde atlanır. Listede tıkladığın şarkı yine çalar. MusicBrainz ve yerel dosyalar bu bilgiyi vermez: onlar her zaman çalar.": "Skip: songs YouTube Music marks as explicit (E) are dimmed and skipped in the queue, radio, autoplay and recommendations. A song you tap in a list still plays. MusicBrainz and local files don't carry this information: they always play.",
+  "Bir istasyonun kalbine tıkla; favorilerin burada toplanır.": "Tap the heart on a station; your favorites collect here.",
+  "Şarkıların yanındaki kalbe dokun, burada toplansınlar.": "Tap the heart next to a song to save it here.",
+  "Bir şarkı çal ya da şarkıları buraya sürükle.": "Play a song or choose \"Add to queue\" from a song's menu.",
+  "“{}” sırası boş: bir şey çal ya da şarkıları sıraya sürükle": "The “{}” queue is empty: play something or add songs to it",
+  "“{}” sırası hazır: bir şey çal ya da şarkıları sıraya sürükle": "The “{}” queue is ready: play something or add songs to it",
+  "Bu bilgisayarda çaldıkların · 30 saniyeyi geçen her çalma bir dinleme sayılır": "What you've played on this device · anything played past 30 seconds counts as a play",
+  "Bu bilgisayarda çaldıkların ve Spotify'dan içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "one": "What you've played on this device and {} play imported from Spotify · anything played past 30 seconds counts as a play",
+    "other": "What you've played on this device and {} plays imported from Spotify · anything played past 30 seconds counts as a play"
+  },
+  "Bu bilgisayarda çaldıkların ve içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "one": "What you've played on this device and {} imported play · anything played past 30 seconds counts as a play",
+    "other": "What you've played on this device and {} imported plays · anything played past 30 seconds counts as a play"
+  },
+  "Spotify'dan içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} play imported from Spotify will be removed from your stats. What you played on this device and other sources stay; plays they also had come back when you import them again.",
+    "other": "{} plays imported from Spotify will be removed from your stats. What you played on this device and other sources stay; plays they also had come back when you import them again."
+  },
+  "Last.fm'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} play imported from Last.fm will be removed from your stats. What you played on this device and other sources stay; plays they also had come back when you import them again.",
+    "other": "{} plays imported from Last.fm will be removed from your stats. What you played on this device and other sources stay; plays they also had come back when you import them again."
+  },
+  "ListenBrainz'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} play imported from ListenBrainz will be removed from your stats. What you played on this device and other sources stay; plays they also had come back when you import them again.",
+    "other": "{} plays imported from ListenBrainz will be removed from your stats. What you played on this device and other sources stay; plays they also had come back when you import them again."
+  },
+  "İstatistiklerdeki tüm dinlemeler bu bilgisayardan kalıcı olarak silinecek. Bu işlem geri alınamaz.": "All plays in Stats will be permanently deleted from this device. This can't be undone.",
+  "Spotify'dan verilerini indir (Hesap › Gizlilik › Verilerini indir: \"Uzun süreli yayın geçmişi\") ve gelen ZIP dosyasını seç. Yıllar öncesine kadar dinlediklerin istatistiklere eklenir; dosyalar yalnızca bu bilgisayarda okunur.": "Download your data from Spotify (Account › Privacy › Download your data: \"Extended streaming history\") and choose the ZIP file you get. Years of listening are added to your stats; the files are only read on this device.",
+  "Nasıl dinlediğinden bu bilgisayarda öğrenir: sonuna kadar dinlediğin, atladığın, beğendiğin ve engellediğin şarkılar. Akıllı karıştırma, sonsuz çalma, radyo ve istasyonlar önerilerini buna göre sıralar. Hiçbir şey bir sunucuya gönderilmez; gizli oturumda öğrenmez.": "Learns on this device from how you listen: the songs you finish, skip, like and block. Smart shuffle, endless playback, radio and stations order their recommendations by it. Nothing is sent to a server; it doesn't learn in a private session.",
+  "Sonuna kadar indirilen şarkılar bu bilgisayarda saklanır; tekrar çalınca beklemeden ve internet olmadan başlar. Sınıra gelince en uzun süredir çalınmayanlar silinir. İndirdiğin şarkılar burada yer kaplamaz.": "Songs that loaded completely while playing are kept on this device: played again, they start right away, even without internet. At the limit, the ones not played for the longest are removed first. Songs you downloaded take no space here.",
+  "Kitaplığın bu bilgisayarda": "Your library is on this device",
+  "Bu bilgisayarda": "On this device",
+  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Listen to the same song at the same moment with your friends. Nobody needs an account: songs play from the same YouTube recording on everyone's device.",
+  "Bağlantıya sahip olan herkes katılabilir. Arkadaşın bağlantıya tıklayabilir ya da ShadeTube'da aramaya yapıştırabilir.": "Anyone with the link can join. Your friend can open it or paste it into ShadeTube's search.",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir.": "Your library, downloaded songs, settings, sessions and cache will be deleted from this device.",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir. Bu seçenekle ShadeTube kapanır.": "Your library, downloaded songs, settings, sessions and cache will be deleted from this device. This option also closes ShadeTube.",
+  "\"{}\" bu bilgisayardan silinir. Kullanılıyorsa varsayılan temaya dönülür.": "\"{}\" will be deleted from this device. If it's in use, the default theme comes back.",
+  "Kullandığın temayı paylaşmak için bir .json dosyası olarak dışa aktar ya da bir tema dosyasını içe aktar. Kendi temanı yapmak için bir temaya sağ tıkla.": "Export the theme you're using as a .json file to share it, or import a theme file. To make your own theme, touch and hold a theme.",
+  "Aynı sayfadaki \"Shared secret\" değeri. Bu bilgisayarda şifrelenmiş olarak saklanır.": "The \"Shared secret\" value from the same page. Stored encrypted on this device.",
+  "listenbrainz.org/settings sayfasındaki \"User token\" değerini yapıştır. Doğrulanınca bu bilgisayarda şifrelenmiş olarak saklanır.": "Paste the \"User token\" value from listenbrainz.org/settings. Once verified, it's stored encrypted on this device.",
+  "Sunucu istiyorsa. Şifre bu bilgisayarda şifrelenmiş olarak saklanır; kullanıcı adını silersen şifre de silinir.": "If the server asks for them. The password is stored encrypted on this device; clearing the user name deletes the password too.",
+  "Adlar sunucuda çözülür: bu bilgisayar DNS sorgusu yapmaz.": "Names are resolved by the server: this device makes no DNS lookups.",
+  "Bu bilgisayardaki ve yerel ağdaki adresler (192.168.x.x, .local adları, noktasız adlar) proxy'ye uğramadan doğrudan bağlanır.": "Addresses on this device and the local network (192.168.x.x, .local names, names without a dot) connect directly, without the proxy.",
+  "\"{}\" artık güncel tutulmayacak. Senkronla indirilen şarkılar bu bilgisayarda kalsın mı? Kalanlar İndirilenler'de senin indirdiklerin gibi durur.": "\"{}\" will no longer be kept up to date. Keep the songs sync downloaded on this device? Kept songs stay in Downloads like the ones you downloaded yourself.",
+  "{} şarkının dosyası bu bilgisayardan silinecek. İstediğinde yeniden indirebilirsin.": {
+    "one": "The file of {} song will be deleted from this device. You can download it again any time.",
+    "other": "The files of {} songs will be deleted from this device. You can download them again any time."
+  },
+  "Etiketinde BPM olmayan yerel dosyaların, indirilenlerin ve önbellekteki şarkıların temposunu bu bilgisayarda, arka planda ölçer: dakikada birkaç şarkı, çalmayı yavaşlatmadan. Kapalıyken yalnızca dosyaların BPM etiketleri okunur.": "Measures the tempo of local files, downloads and cached songs without a BPM tag, on this device, in the background: a few songs a minute, without slowing playback. When off, only the files' BPM tags are read.",
+  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "You left the Blend or it was removed from this device.",
+  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "This Blend is removed from this device and your taste leaves the others' list (they see it the next time they connect). You can join again with the same invite link.",
+  "Bilgisayarındaki müziği ekle": "Add music from your phone",
+  "Bilgisayarındaki bir .lrc ya da .txt dosyasını kullan": "Use a .lrc or .txt file from your phone",
+  "Bu bilgisayarda olmayanları indir": "Download the ones not on this device",
+  "{} şarkı bu bilgisayarda analiz edilir": {
+    "one": "{} song is analyzed on this device",
+    "other": "{} songs are analyzed on this device"
+  },
+  "Bu bilgisayar": "This device",
+  "Bu bilgisayarda çal": "Play on this device",
+  "Bu bilgisayarda çalıyor": "Playing on this device",
+  "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Lost the connection to {} — paused on this device",
+  "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Pick a starting point, then fine-tune by dragging the bands.",
+  "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "You sign in with your Google account in a separate window. Only the session (not your password) is kept on this device, encrypted.",
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "The session is checked with YouTube Music, then kept on this device, encrypted."
+}

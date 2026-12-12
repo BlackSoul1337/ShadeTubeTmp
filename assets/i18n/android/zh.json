@@ -1,0 +1,66 @@
+{
+  "ÇALMA LİSTESİ · BU BİLGİSAYARDA": "歌单 · 在这台设备上",
+  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "搜索歌曲或收听电台。你播放过的内容都会在这里等你，随时从上次中断的地方继续。",
+  "Şarkılara sağ tıklayıp \"Çalma listesine ekle\" ile doldur.": "长按歌曲并选择「添加到歌单」，把它填满吧。",
+  "Bir şarkıya sağ tıklayıp \"İndir\" de; internet olmadan da buradan çalsın.": "长按歌曲并选择「下载」，即使没有网络也能在这里播放。",
+  "Bir şarkıya sağ tıklayıp \"Bu şarkıyı engelle\" ya da \"Sanatçıyı engelle\" seç. Engellenenler sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listede tıkladığın şarkı yine çalar.": "长按歌曲并选择「屏蔽这首歌曲」或「屏蔽艺人」。被屏蔽的内容会在播放队列、随机播放、电台和自动播放中被跳过；你在列表中点按的歌曲仍会播放。",
+  "Sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listelerde soluk görünür. Listede tıkladığın şarkı yine çalar.": "在播放队列、随机播放、电台和自动播放中跳过；在列表中变暗显示。你在列表中点按的歌曲仍会播放。",
+  "Bir istasyonun kalbine tıkla; favorilerin burada toplanır.": "点按电台上的爱心图标，你的收藏就会汇集在这里。",
+  "Şarkıların yanındaki kalbe dokun, burada toplansınlar.": "点按歌曲旁边的爱心图标，即可将其保存到这里。",
+  "Bir şarkı çal ya da şarkıları buraya sürükle.": "播放一首歌，或在歌曲菜单中选择「添加到播放队列」。",
+  "“{}” sırası boş: bir şey çal ya da şarkıları sıraya sürükle": "「{}」队列为空：播放一些内容，或将歌曲添加到播放队列",
+  "“{}” sırası hazır: bir şey çal ya da şarkıları sıraya sürükle": "「{}」队列已就绪：播放一些内容，或将歌曲添加到播放队列",
+  "Bu bilgisayarda çaldıkların · 30 saniyeyi geçen her çalma bir dinleme sayılır": "你在这台设备上播放过的内容 · 播放超过 30 秒即计为一次播放",
+  "Bu bilgisayarda çaldıkların ve Spotify'dan içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "other": "你在这台设备上的播放，以及从 Spotify 导入的 {} 次播放 · 播放超过 30 秒即计为一次播放"
+  },
+  "Bu bilgisayarda çaldıkların ve içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "other": "你在这台设备上的播放和 {} 次导入的播放 · 播放超过 30 秒即计为一次播放"
+  },
+  "Spotify'dan içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "other": "从 Spotify 导入的 {} 次播放将从你的统计中移除。你在这台设备上的播放和其他来源的记录会保留；其他来源中也有的那些播放，会在你重新导入这些来源时恢复。"
+  },
+  "Last.fm'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "other": "从 Last.fm 导入的 {} 次播放将从你的统计中移除。你在这台设备上的播放和其他来源的记录会保留；其他来源中也有的那些播放，会在你重新导入这些来源时恢复。"
+  },
+  "ListenBrainz'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "other": "从 ListenBrainz 导入的 {} 次播放将从你的统计中移除。你在这台设备上的播放和其他来源的记录会保留；其他来源中也有的那些播放，会在你重新导入这些来源时恢复。"
+  },
+  "İstatistiklerdeki tüm dinlemeler bu bilgisayardan kalıcı olarak silinecek. Bu işlem geri alınamaz.": "「统计」中的所有播放记录将从这台设备上永久删除。此操作无法撤销。",
+  "Spotify'dan verilerini indir (Hesap › Gizlilik › Verilerini indir: \"Uzun süreli yayın geçmişi\") ve gelen ZIP dosyasını seç. Yıllar öncesine kadar dinlediklerin istatistiklere eklenir; dosyalar yalnızca bu bilgisayarda okunur.": "从 Spotify 下载你的数据（账号 › 隐私 › 下载你的数据：「Extended streaming history」），然后选择你收到的 ZIP 文件。多年的收听记录会添加到你的统计中；这些文件只会在这台设备上读取。",
+  "Nasıl dinlediğinden bu bilgisayarda öğrenir: sonuna kadar dinlediğin, atladığın, beğendiğin ve engellediğin şarkılar. Akıllı karıştırma, sonsuz çalma, radyo ve istasyonlar önerilerini buna göre sıralar. Hiçbir şey bir sunucuya gönderilmez; gizli oturumda öğrenmez.": "根据你的收听方式在这台设备上学习：你听完、跳过、点赞和屏蔽的歌曲。智能随机播放、无尽播放、电台和自定义电台会据此为推荐内容排序。不会向服务器发送任何数据；在私人会话中不会学习。",
+  "Sonuna kadar indirilen şarkılar bu bilgisayarda saklanır; tekrar çalınca beklemeden ve internet olmadan başlar. Sınıra gelince en uzun süredir çalınmayanlar silinir. İndirdiğin şarkılar burada yer kaplamaz.": "播放时完整加载的歌曲会保存在这台设备上：再次播放时会立即开始，即使没有网络也可以。达到上限时，最久未播放的歌曲会先被移除。你下载的歌曲不占用这里的空间。",
+  "Kitaplığın bu bilgisayarda": "你的音乐库保存在这台设备上",
+  "Bu bilgisayarda": "在这台设备上",
+  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "和朋友在同一时刻听同一首歌。任何人都不需要账号：每个人的设备上都会播放同一个 YouTube 录音。",
+  "Bağlantıya sahip olan herkes katılabilir. Arkadaşın bağlantıya tıklayabilir ya da ShadeTube'da aramaya yapıştırabilir.": "任何拥有链接的人都能加入。你的朋友可以打开链接，或将其粘贴到 ShadeTube 的搜索中。",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir.": "你的音乐库、已下载的歌曲、设置、会话和缓存将从这台设备上删除。",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir. Bu seçenekle ShadeTube kapanır.": "你的音乐库、已下载的歌曲、设置、会话和缓存将从这台设备上删除。此选项还会关闭 ShadeTube。",
+  "\"{}\" bu bilgisayardan silinir. Kullanılıyorsa varsayılan temaya dönülür.": "「{}」将从这台设备上删除。如果正在使用，将恢复默认主题。",
+  "Kullandığın temayı paylaşmak için bir .json dosyası olarak dışa aktar ya da bir tema dosyasını içe aktar. Kendi temanı yapmak için bir temaya sağ tıkla.": "将你正在使用的主题导出为 .json 文件来分享，或导入主题文件。要创建你自己的主题，请长按一个主题。",
+  "Aynı sayfadaki \"Shared secret\" değeri. Bu bilgisayarda şifrelenmiş olarak saklanır.": "同一页面上的「Shared secret」值。会加密保存在这台设备上。",
+  "listenbrainz.org/settings sayfasındaki \"User token\" değerini yapıştır. Doğrulanınca bu bilgisayarda şifrelenmiş olarak saklanır.": "粘贴 listenbrainz.org/settings 中的「User token」值。验证通过后，会加密保存在这台设备上。",
+  "Sunucu istiyorsa. Şifre bu bilgisayarda şifrelenmiş olarak saklanır; kullanıcı adını silersen şifre de silinir.": "如果服务器有要求的话。密码会加密保存在这台设备上；清除用户名也会删除密码。",
+  "Adlar sunucuda çözülür: bu bilgisayar DNS sorgusu yapmaz.": "名称由服务器解析：这台设备不进行 DNS 查询。",
+  "Bu bilgisayardaki ve yerel ağdaki adresler (192.168.x.x, .local adları, noktasız adlar) proxy'ye uğramadan doğrudan bağlanır.": "这台设备和本地网络上的地址（192.168.x.x、.local 名称、不含点的名称）会直接连接，不经过代理。",
+  "\"{}\" artık güncel tutulmayacak. Senkronla indirilen şarkılar bu bilgisayarda kalsın mı? Kalanlar İndirilenler'de senin indirdiklerin gibi durur.": "「{}」将不再保持更新。要保留同步下载到这台设备上的歌曲吗？保留的歌曲会像你自己下载的歌曲一样留在「下载内容」中。",
+  "{} şarkının dosyası bu bilgisayardan silinecek. İstediğinde yeniden indirebilirsin.": {
+    "other": "{} 首歌曲的文件将从这台设备上删除。你随时可以重新下载。"
+  },
+  "Etiketinde BPM olmayan yerel dosyaların, indirilenlerin ve önbellekteki şarkıların temposunu bu bilgisayarda, arka planda ölçer: dakikada birkaç şarkı, çalmayı yavaşlatmadan. Kapalıyken yalnızca dosyaların BPM etiketleri okunur.": "在这台设备的后台测量没有 BPM 标签的本地文件、下载内容和缓存歌曲的节拍：每分钟处理几首，不会拖慢播放。关闭时，只读取文件的 BPM 标签。",
+  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "你已退出这个融合歌单，或者它已从这台设备中移除。",
+  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "这个融合歌单将从这台设备中移除，你的音乐品味也会从其他人的歌单中移除（他们下次连接时会看到变化）。你可以使用同一个邀请链接重新加入。",
+  "Bilgisayarındaki müziği ekle": "添加手机上的音乐",
+  "Bilgisayarındaki bir .lrc ya da .txt dosyasını kullan": "使用手机上的 .lrc 或 .txt 文件",
+  "Bu bilgisayarda olmayanları indir": "下载这台设备上没有的歌曲",
+  "{} şarkı bu bilgisayarda analiz edilir": {
+    "other": "{} 首歌曲会在这台设备上进行分析"
+  },
+  "Bu bilgisayar": "这台设备",
+  "Bu bilgisayarda çal": "在这台设备上播放",
+  "Bu bilgisayarda çalıyor": "正在这台设备上播放",
+  "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "与 {} 的连接已断开——已在这台设备上暂停",
+  "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "先选一个起点，然后拖动频段进行微调。",
+  "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "你将在单独的窗口中使用 Google 账号登录。只有会话（而不是你的密码）会加密保存在这台设备上。",
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "会话会先经过 YouTube Music 验证，然后加密保存在这台设备上。"
+}

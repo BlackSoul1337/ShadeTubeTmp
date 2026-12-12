@@ -1,0 +1,84 @@
+{
+  "ÇALMA LİSTESİ · BU BİLGİSAYARDA": "ПЛЕЙЛИСТ · НА ЭТОМ УСТРОЙСТВЕ",
+  "Bir şarkı ara, bir radyo istasyonu aç ya da kendi müzik klasörünü ekle. Çaldıkların burada, kaldığın yerde seni bekler.": "Найдите песню или включите радиостанцию. Всё, что вы слушаете, ждёт вас здесь, с того же места.",
+  "Şarkılara sağ tıklayıp \"Çalma listesine ekle\" ile doldur.": "Нажми и удерживай трек, потом выбери «Добавить в плейлист».",
+  "Bir şarkıya sağ tıklayıp \"İndir\" de; internet olmadan da buradan çalsın.": "Нажми и удерживай трек, потом выбери «Скачать»: он будет играть отсюда даже без интернета.",
+  "Bir şarkıya sağ tıklayıp \"Bu şarkıyı engelle\" ya da \"Sanatçıyı engelle\" seç. Engellenenler sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listede tıkladığın şarkı yine çalar.": "Нажми и удерживай трек, потом выбери «Заблокировать этот трек» или «Заблокировать исполнителя». Заблокированное пропускается в очереди, при перемешивании, в радио и автовоспроизведении; трек, который ты выберешь в списке, всё равно заиграет.",
+  "Sırada, karıştırmada, radyoda ve sonsuz çalmada atlanır; listelerde soluk görünür. Listede tıkladığın şarkı yine çalar.": "Пропускаются в очереди, при перемешивании, в радио и автовоспроизведении; в списках выглядят бледнее. Трек, который ты выберешь в списке, всё равно заиграет.",
+  "Bir şarkı çal ya da şarkıları buraya sürükle.": "Включи трек или выбери «Добавить в очередь» в меню трека.",
+  "“{}” sırası boş: bir şey çal ya da şarkıları sıraya sürükle": "Очередь «{}» пуста: включите что-нибудь или добавьте в неё треки",
+  "“{}” sırası hazır: bir şey çal ya da şarkıları sıraya sürükle": "Очередь «{}» готова: включите что-нибудь или добавьте в неё треки",
+  "Bu bilgisayarda çaldıkların · 30 saniyeyi geçen her çalma bir dinleme sayılır": "Прослушивания на этом устройстве · засчитывается каждое воспроизведение дольше 30 секунд",
+  "Bu bilgisayarda çaldıkların ve Spotify'dan içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "one": "Прослушивания на этом устройстве и {} прослушивание, импортированное из Spotify · засчитывается каждое воспроизведение дольше 30 секунд",
+    "few": "Прослушивания на этом устройстве и {} прослушивания, импортированные из Spotify · засчитывается каждое воспроизведение дольше 30 секунд",
+    "many": "Прослушивания на этом устройстве и {} прослушиваний, импортированных из Spotify · засчитывается каждое воспроизведение дольше 30 секунд",
+    "other": "Прослушивания на этом устройстве и {} прослушиваний, импортированных из Spotify · засчитывается каждое воспроизведение дольше 30 секунд"
+  },
+  "Bu bilgisayarda çaldıkların ve içe aktarılan {} dinleme · 30 saniyeyi geçen her çalma bir dinleme sayılır": {
+    "one": "Прослушивания на этом устройстве и {} импортированное прослушивание · засчитывается каждое воспроизведение дольше 30 секунд",
+    "few": "Прослушивания на этом устройстве и {} импортированных прослушивания · засчитывается каждое воспроизведение дольше 30 секунд",
+    "many": "Прослушивания на этом устройстве и {} импортированных прослушиваний · засчитывается каждое воспроизведение дольше 30 секунд",
+    "other": "Прослушивания на этом устройстве и {} импортированных прослушиваний · засчитывается каждое воспроизведение дольше 30 секунд"
+  },
+  "Spotify'dan içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} прослушивание, импортированное из Spotify, будет удалено из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "few": "{} прослушивания, импортированные из Spotify, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "many": "{} прослушиваний, импортированных из Spotify, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "other": "{} прослушиваний, импортированных из Spotify, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта."
+  },
+  "Last.fm'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} прослушивание, импортированное из Last.fm, будет удалено из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "few": "{} прослушивания, импортированные из Last.fm, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "many": "{} прослушиваний, импортированных из Last.fm, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "other": "{} прослушиваний, импортированных из Last.fm, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта."
+  },
+  "ListenBrainz'den içe aktarılan {} dinleme istatistiklerden silinecek. Bu bilgisayarda çaldıkların ve diğer kaynaklar kalır; onlarda da olan dinlemeler, onları yeniden içe aktarınca geri gelir.": {
+    "one": "{} прослушивание, импортированное из ListenBrainz, будет удалено из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "few": "{} прослушивания, импортированные из ListenBrainz, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "many": "{} прослушиваний, импортированных из ListenBrainz, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта.",
+    "other": "{} прослушиваний, импортированных из ListenBrainz, будут удалены из статистики. Прослушанное на этом устройстве и другие источники останутся; прослушивания, которые были и там, вернутся после их повторного импорта."
+  },
+  "İstatistiklerdeki tüm dinlemeler bu bilgisayardan kalıcı olarak silinecek. Bu işlem geri alınamaz.": "Все прослушивания из статистики будут навсегда удалены с этого устройства. Это действие нельзя отменить.",
+  "Spotify'dan verilerini indir (Hesap › Gizlilik › Verilerini indir: \"Uzun süreli yayın geçmişi\") ve gelen ZIP dosyasını seç. Yıllar öncesine kadar dinlediklerin istatistiklere eklenir; dosyalar yalnızca bu bilgisayarda okunur.": "Скачайте свои данные в Spotify (Аккаунт › Конфиденциальность › Скачать данные: «Расширенная история прослушиваний») и выберите полученный ZIP-файл. Годы прослушиваний добавятся в статистику; файлы читаются только на этом устройстве.",
+  "Nasıl dinlediğinden bu bilgisayarda öğrenir: sonuna kadar dinlediğin, atladığın, beğendiğin ve engellediğin şarkılar. Akıllı karıştırma, sonsuz çalma, radyo ve istasyonlar önerilerini buna göre sıralar. Hiçbir şey bir sunucuya gönderilmez; gizli oturumda öğrenmez.": "Учится на этом устройстве по тому, как ты слушаешь: какие треки дослушиваешь, пропускаешь, лайкаешь и блокируешь. Умное перемешивание, бесконечное воспроизведение, радио и станции упорядочивают рекомендации по этому. Ничего не отправляется на сервер; в приватном сеансе не учится.",
+  "Sonuna kadar indirilen şarkılar bu bilgisayarda saklanır; tekrar çalınca beklemeden ve internet olmadan başlar. Sınıra gelince en uzun süredir çalınmayanlar silinir. İndirdiğin şarkılar burada yer kaplamaz.": "Полностью загруженные треки сохраняются на этом устройстве: при повторном воспроизведении они запускаются сразу, даже без интернета. При достижении лимита первыми удаляются те, что дольше всего не звучали. Скачанные треки здесь места не занимают.",
+  "Kitaplığın bu bilgisayarda": "Твоя медиатека на этом устройстве",
+  "Bu bilgisayarda": "На этом устройстве",
+  "Arkadaşlarınla aynı şarkıyı aynı anda dinle. Kimsenin hesabı olması gerekmez: şarkılar herkesin bilgisayarında aynı YouTube kaydından çalar.": "Слушайте одну и ту же песню одновременно с друзьями. Аккаунт никому не нужен: песни играют из одной и той же записи на YouTube на устройстве каждого.",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir.": "Медиатека, скачанные треки, настройки, сеансы и кэш будут удалены с этого устройства.",
+  "Kitaplık, indirilen şarkılar, ayarlar, oturumlar ve önbellek bu bilgisayardan silinir. Bu seçenekle ShadeTube kapanır.": "Медиатека, скачанные треки, настройки, сеансы и кэш будут удалены с этого устройства. При этом ShadeTube закроется.",
+  "\"{}\" bu bilgisayardan silinir. Kullanılıyorsa varsayılan temaya dönülür.": "«{}» будет удалена с этого устройства. Если она используется, вернётся тема по умолчанию.",
+  "Kullandığın temayı paylaşmak için bir .json dosyası olarak dışa aktar ya da bir tema dosyasını içe aktar. Kendi temanı yapmak için bir temaya sağ tıkla.": "Экспортируй текущую тему в файл .json, чтобы поделиться ею, или импортируй файл темы. Чтобы сделать свою тему, нажми и удерживай тему.",
+  "Aynı sayfadaki \"Shared secret\" değeri. Bu bilgisayarda şifrelenmiş olarak saklanır.": "Значение «Shared secret» с той же страницы. Хранится на этом устройстве в зашифрованном виде.",
+  "listenbrainz.org/settings sayfasındaki \"User token\" değerini yapıştır. Doğrulanınca bu bilgisayarda şifrelenmiş olarak saklanır.": "Вставь значение «User token» со страницы listenbrainz.org/settings. После проверки оно хранится на этом устройстве в зашифрованном виде.",
+  "Sunucu istiyorsa. Şifre bu bilgisayarda şifrelenmiş olarak saklanır; kullanıcı adını silersen şifre de silinir.": "Если сервер их требует. Пароль хранится на этом устройстве в зашифрованном виде; если удалить имя пользователя, пароль тоже удалится.",
+  "Adlar sunucuda çözülür: bu bilgisayar DNS sorgusu yapmaz.": "Имена разрешает сервер: это устройство не делает DNS-запросов.",
+  "Bu bilgisayardaki ve yerel ağdaki adresler (192.168.x.x, .local adları, noktasız adlar) proxy'ye uğramadan doğrudan bağlanır.": "Адреса этого устройства и локальной сети (192.168.x.x, имена .local, имена без точки) подключаются напрямую, без прокси.",
+  "\"{}\" artık güncel tutulmayacak. Senkronla indirilen şarkılar bu bilgisayarda kalsın mı? Kalanlar İndirilenler'de senin indirdiklerin gibi durur.": "«{}» больше не будет обновляться. Оставить на этом устройстве треки, скачанные синхронизацией? Оставленные треки останутся в «Загрузках», как скачанные тобой.",
+  "{} şarkının dosyası bu bilgisayardan silinecek. İstediğinde yeniden indirebilirsin.": {
+    "one": "Файл {} трека будет удалён с этого устройства. Его можно скачать снова в любой момент.",
+    "few": "Файлы {} треков будут удалены с этого устройства. Их можно скачать снова в любой момент.",
+    "many": "Файлы {} треков будут удалены с этого устройства. Их можно скачать снова в любой момент.",
+    "other": "Файлы {} трека будут удалены с этого устройства. Их можно скачать снова в любой момент."
+  },
+  "Etiketinde BPM olmayan yerel dosyaların, indirilenlerin ve önbellekteki şarkıların temposunu bu bilgisayarda, arka planda ölçer: dakikada birkaç şarkı, çalmayı yavaşlatmadan. Kapalıyken yalnızca dosyaların BPM etiketleri okunur.": "Измеряет в фоне на этом устройстве темп локальных файлов, загрузок и треков из кэша без тега BPM: несколько треков в минуту, не замедляя воспроизведение. Если выключено, читаются только теги BPM файлов.",
+  "Blend'den ayrıldın ya da bu bilgisayardan silindi.": "Вы вышли из Blend, или он удалён с этого устройства.",
+  "Bu Blend bu bilgisayardan silinir ve paylaştığın zevk diğerlerinin listesinden çıkar (onlar bir dahaki bağlanışlarında görür). Aynı davet bağlantısıyla yeniden katılabilirsin.": "Этот Blend удалится с этого устройства, а ваши вкусы исчезнут из списка остальных (они увидят это при следующем подключении). Вернуться можно по той же ссылке-приглашению.",
+  "Bilgisayarındaki müziği ekle": "Добавь музыку со своего телефона",
+  "Bilgisayarındaki bir .lrc ya da .txt dosyasını kullan": "Использовать файл .lrc или .txt с телефона",
+  "Bu bilgisayarda olmayanları indir": "Скачать отсутствующие на этом устройстве",
+  "{} şarkı bu bilgisayarda analiz edilir": {
+    "one": "{} трек анализируется на этом устройстве",
+    "few": "{} трека анализируются на этом устройстве",
+    "many": "{} треков анализируются на этом устройстве",
+    "other": "{} треков анализируются на этом устройстве"
+  },
+  "Bu bilgisayar": "Это устройство",
+  "Bu bilgisayarda çal": "Воспроизвести на этом устройстве",
+  "Bu bilgisayarda çalıyor": "Воспроизводится на этом устройстве",
+  "Cihaz bağlantısı kesildi: {} — bu bilgisayarda duraklatıldı": "Связь с {} потеряна — пауза на этом устройстве",
+  "Bir başlangıç noktası seç; bantları sürükleyerek ya da tekerlekle ince ayar yapabilirsin. Çift tıklama bandı sıfırlar.": "Выберите основу, а затем настройте её, перетаскивая полосы.",
+  "Ayrı bir pencerede Google hesabınla giriş yaparsın. Şifren değil, yalnızca oturum bu bilgisayarda şifrelenmiş olarak saklanır.": "Вы входите в аккаунт Google в отдельном окне. На этом устройстве в зашифрованном виде хранится только сеанс, а не пароль.",
+  "Oturum YouTube Music'e sorularak doğrulanır, sonra bu bilgisayarda şifrelenmiş olarak saklanır.": "Сеанс проверяется на YouTube Music, а затем хранится на этом устройстве в зашифрованном виде."
+}

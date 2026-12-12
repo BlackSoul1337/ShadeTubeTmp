@@ -247,7 +247,8 @@ private:
         auto* c = resetContent(0.f);
         auto* top = c->add<ui::Box>();
         top_ = top;
-        auto* title = top->add<ui::Label>(tr(L"Ayarlar"), type::displayM);
+        // A category's own page on a phone names it in a smaller size: "Ses ve çalma" beside the back arrow, not a banner.
+        auto* title = top->add<ui::Label>(tr(L"Ayarlar"), subpage_ ? type::displayS.withSize(24) : type::displayM);
         title->setVAlign(gfx::VAlign::Center);
         title_ = title;
         all_ = top->add<Button>(ButtonKind::Link, tr(L"Tümünü aç"));

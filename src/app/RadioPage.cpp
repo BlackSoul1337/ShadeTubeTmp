@@ -524,8 +524,12 @@ public:
         return true;
     }
 
+    // At most `rows` rows; the last chip ("Tüm türler") always shows, at the end of the last row. 0: no limit.
+    void setMaxRows(int rows) { maxRows_ = rows; }
+
 private:
     float place(float width, bool apply) {
+        if (maxRows_ > 0 && !children().empty()) return placeCapped(width, apply);
         float x = 0, y = 0;
         for (const auto& child : children()) {
             auto* btn = static_cast<Button*>(child.get());
@@ -539,6 +543,41 @@ private:
         }
         return children().empty() ? 0.f : y + itemH_;
     }
+    float placeCapped(float width, bool apply) {
+        const size_t n = children().size();
+        auto* last = static_cast<Button*>(children()[n - 1].get());
+        const float lw = std::min(last->naturalWidth(), width);
+        float x = 0, y = 0;
+        int row = 0;
+        bool full = false;
+        for (size_t i = 0; i + 1 < n; ++i) {
+            auto* btn = static_cast<Button*>(children()[i].get());
+            const float w = std::min(btn->naturalWidth(), width);
+            if (!full && x > 0 && x + w > width) {
+                if (row + 1 >= maxRows_) full = true;
+                else {
+                    x = 0;
+                    y += itemH_ + 8;
+                    ++row;
+                }
+            }
+            // The last row keeps room for the last chip.
+            if (!full && row + 1 == maxRows_ && x + w + 8 + lw > width) full = true;
+            if (full) {
+                if (apply) btn->setRect({});
+                continue;
+            }
+            if (apply) btn->setRect({x, y, w, itemH_});
+            x += w + 8;
+        }
+        if (x > 0 && x + lw > width) {   // only when a single row cannot hold anything else
+            x = 0;
+            y += itemH_ + 8;
+        }
+        if (apply) last->setRect({x, y, lw, itemH_});
+        return y + itemH_;
+    }
+    int maxRows_ = 0;
     float itemH_;
     int current_ = 0;
 };
@@ -796,6 +835,7 @@ private:
 
     void buildGenreChips(ui::Column* c) {
         auto* flow = addFlow(c, 32);
+        if (gfx::metrics::phone()) flow->setMaxRows(2);   // a phone: two rows, the rest is one tap away in "Tüm türler"
         for (const auto& tag : radio::featuredGenres()) {
             auto* chip = flow->add<Button>(ButtonKind::Chip, radio::genreLabel(tag));
             chip->onClick = [tag] { ctx().router->navigate({RouteKind::Radio, "tag:" + tag}); };

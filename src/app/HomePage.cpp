@@ -308,6 +308,9 @@ std::vector<Item> quickItems(const std::string& skip) {
                                Dest{tr(L"Yerel dosyalar"), "music-note", RouteKind::LocalFiles},
                                Dest{tr(L"İndirilenler"), "download", RouteKind::Downloads}}) {
             if (out.size() >= 6) break;
+#ifdef __ANDROID__   // no folder picker on Android yet: the page could only say so
+            if (pg.kind == RouteKind::LocalFiles) continue;
+#endif
             Item it;
             it.title = pg.name;
             it.icon = pg.icon;

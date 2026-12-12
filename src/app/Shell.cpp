@@ -2610,6 +2610,9 @@ const std::array<NavItem, 4>& navItems() {
 std::vector<ui::Button*> BottomNav::moreButtons() const {
     const Sidebar* sb = static_cast<Shell*>(parent())->sidebar();
     auto out = sb->groupButtons();
+#ifdef __ANDROID__   // no folder picker on Android yet (ui/Platform_android.cpp): Yerel dosyalar would be a dead end
+    std::erase(out, sb->local_);
+#endif
     out.push_back(sb->settings_);
     return out;
 }

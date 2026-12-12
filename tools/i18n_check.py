@@ -95,8 +95,9 @@ def scan():
     return used, unwrapped
 
 
-def check_lang(code, used):
-    path = os.path.join(I18N, code + '.json')
+def check_lang(code, used, phone=False):
+    # phone: assets/i18n/android/<code>.json, the phone's wording for some keys only (Turkish included)
+    path = os.path.join(I18N, 'android', code + '.json') if phone else os.path.join(I18N, code + '.json')
     problems = []
     if not os.path.exists(path):
         return [f'{code}: file missing'], 0
@@ -105,6 +106,8 @@ def check_lang(code, used):
     except Exception as ex:
         return [f'{code}: invalid JSON: {ex}'], 0
     for key, info in sorted(used.items()):
+        if phone and key not in table:
+            continue
         if key not in table:
             problems.append(f'{code}: missing {json.dumps(key, ensure_ascii=False)}')
             continue
@@ -112,11 +115,11 @@ def check_lang(code, used):
         value = table[key]
         if isinstance(value, str):
             forms = {'other': value}
-            if info['plural'] and len(PLURAL_FORMS[code]) > 1:
+            if info['plural'] and len(PLURAL_FORMS.get(code, ['other'])) > 1:
                 problems.append(f'{code}: plural key needs {PLURAL_FORMS[code]}: {json.dumps(key, ensure_ascii=False)}')
         elif isinstance(value, dict):
             forms = value
-            for f in PLURAL_FORMS[code] if info['plural'] else []:
+            for f in PLURAL_FORMS.get(code, ['other']) if info['plural'] else []:
                 if f not in forms and not (f == 'other' and forms):
                     problems.append(f'{code}: plural form "{f}" missing for {json.dumps(key, ensure_ascii=False)}')
         else:
@@ -151,6 +154,15 @@ def main():
             print(f'{code}: {n} texts, {len(problems)} problem(s)')
             for p in problems[:200]:
                 print('   ', p)
+        if '--all' in args:
+            for code in ['tr'] + LANGS:
+                if not os.path.exists(os.path.join(I18N, 'android', code + '.json')):
+                    continue
+                problems, n = check_lang(code, used, phone=True)
+                total += len(problems)
+                print(f'{code} (android): {n} texts, {len(problems)} problem(s)')
+                for p in problems[:200]:
+                    print('   ', p)
         return 1 if ('--strict' in args and total) else 0
     print(f'{len(used)} keys used ({sum(1 for v in used.values() if v["plural"])} plural)')
     print(f'unwrapped Turkish literals ({len(unwrapped)}):')

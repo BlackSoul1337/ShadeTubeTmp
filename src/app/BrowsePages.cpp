@@ -220,9 +220,28 @@ private:
         for (ui::Widget* w : std::initializer_list<ui::Widget*>{sortTag, sort, toggle}) w->setVisible(tab_ != 3);
         sortBtn_ = sort;
         viewToggle_ = toggle;
-        bar->onPreferredHeight = [](float) { return 44.f; };
-        bar->onLayout = [box, count, sortTag, sort, toggle](ui::Box& b) {
+        // A phone: the search on its own full-width row, the count, sort and view toggle on a row under it.
+        const bool phone = gfx::metrics::phone();
+        bar->onPreferredHeight = [phone](float) { return phone ? 44.f + 8.f + 40.f : 44.f; };
+        bar->onLayout = [box, count, sortTag, sort, toggle, phone](ui::Box& b) {
             const float w = b.rect().w;
+            if (phone) {
+                box->setRect({0, 0, w, 44});
+                const float y = 52;
+                float x = w;
+                if (toggle->visible()) {
+                    toggle->setRect({w - ViewToggle::kW, y + 2, ViewToggle::kW, 36});
+                    x = w - ViewToggle::kW - 8;
+                }
+                if (sort->visible()) {
+                    const float sw = std::min(sort->naturalWidth(), std::max(0.f, x * 0.6f));
+                    sort->setRect({x - sw, y + 2, sw, 36});
+                    x -= sw + 8;
+                }
+                sortTag->setRect({});
+                count->setRect({0, y + 2, std::max(0.f, x), 36});
+                return;
+            }
             float x = w;
             if (toggle->visible()) {
                 toggle->setRect({w - ViewToggle::kW, 4, ViewToggle::kW, 36});
