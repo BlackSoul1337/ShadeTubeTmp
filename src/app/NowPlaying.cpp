@@ -948,7 +948,15 @@ void NowPlayingView::layout() {
             lx += sw + 6;
         }
         const float pillW = std::min(240.f, std::ceil(jamLabel_->naturalWidth()));
-        const bool pill = together::active() && lx + pillW <= rx;
+        bool pill = together::active() && lx + pillW <= rx;
+        constexpr float kBtn = 40, kGap = 14;   // a phone's spread row (below)
+        if (pill && phone) {   // ... has it room for the pill? Decided once: a visibility set twice a layout loops.
+            float total = pillW;
+            for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_})
+                if (wd->visible()) total += kBtn + kGap;
+            if (speed_->visible()) total += speed_->rect().w + kGap;
+            pill = total <= rx - utilRow.x;
+        }
         jamLabel_->setVisible(pill);
         jam_->setVisible(!pill);
         if (pill) jamLabel_->setRect({lx, cy - 16, pillW, 32});
@@ -964,23 +972,12 @@ void NowPlayingView::layout() {
 #endif
         if (castPill) castLabel_->setRect({lx, cy - 16, castW, 32});
         if (phone) {   // a phone: the row centered under the transport, thumb-sized buttons spread a little
-            constexpr float kBtn = 40, kGap = 14;
             std::vector<Widget*> row;
+            for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_})
+                if (wd->visible()) row.push_back(wd);
             float total = 0;
-            const auto measureRow = [&] {
-                row.clear();
-                total = 0;
-                for (Widget* wd : std::initializer_list<Widget*>{sleep_, videoBtn_, vizBtn_, speed_, jamLabel_, jam_})
-                    if (wd->visible()) row.push_back(wd);
-                for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
-                total -= row.empty() ? 0 : kGap;
-            };
-            measureRow();
-            if (total > rx - utilRow.x && jamLabel_->visible()) {   // the spread row has no room for the pill
-                jamLabel_->setVisible(false);
-                jam_->setVisible(true);
-                measureRow();
-            }
+            for (Widget* wd : row) total += (wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn) + kGap;
+            total -= row.empty() ? 0 : kGap;
             float x = std::round(utilRow.x + (rx - utilRow.x - total) * 0.5f);
             for (Widget* wd : row) {
                 const bool pillLike = wd == speed_ || wd == jamLabel_;
