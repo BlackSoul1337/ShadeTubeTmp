@@ -28,6 +28,19 @@ void Text::setOptions(const TextOptions& opts) {
     layout_.Reset();
 }
 
+std::wstring hardenRowBreaks(TextLayout* layout, std::wstring text) {
+    const auto rows = lineMetrics(layout);
+    size_t pos = 0;
+    for (size_t r = 0; r + 1 < rows.size(); ++r) {
+        pos += rows[r].length;
+        // A row that ends in its own newline is already hard; else its last whitespace character is where it broke.
+        if (rows[r].newlineLength == 0 && rows[r].trailingWhitespaceLength > 0 && pos > 0 && pos <= text.size() &&
+            (text[pos - 1] == L' ' || text[pos - 1] == L'\t'))
+            text[pos - 1] = L'\n';
+    }
+    return text;
+}
+
 TextLayout* Text::layout(float maxWidth, float maxHeight) {
     if (fontGen_ != Fonts::generation()) {   // the UI font changed: shape again
         fontGen_ = Fonts::generation();

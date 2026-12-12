@@ -129,6 +129,11 @@ std::vector<HitTestMetrics> hitTestRange(TextLayout* layout, uint32_t pos, uint3
 // Draws [pos, pos + len) at `weight` (variable weight axis; a static font's semibold face) in `color` instead of the
 // color the layout is drawn with (search highlights).
 void emphasizeRange(TextLayout* layout, uint32_t pos, uint32_t len, float weight, const Color& color);
+// `text` (what `layout` was made from) with the layout's wrapped rows made hard: the whitespace that ends each wrapped
+// row becomes a newline, so the text wraps the same way in another style or size (lyrics: a line at rest wraps where it
+// will wrap once sung). Same length and positions. A row broken with no whitespace (a word wider than the width, CJK,
+// after a hyphen) can't be marked and stays as it is.
+std::wstring hardenRowBreaks(TextLayout* layout, std::wstring text);
 
 struct TextStyle {
     float size = 14;
