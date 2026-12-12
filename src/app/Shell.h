@@ -131,6 +131,7 @@ class SidebarEdge;
 class PlayerBar : public ui::Widget {
 public:
     static constexpr float kCompactH = 64;   // the compact layout's bar (gfx::metrics::compact())
+    static constexpr float kCardInset = 4;   // a phone: the card's room above and below inside kCompactH
     PlayerBar();
     void sync();                         // player state changed
     void setNowPlayingMode(bool on);
@@ -217,7 +218,8 @@ public:
     float preferredHeight(float) override { return rect().h; }
     void layout() override;
     void paint(Canvas& c) override;
-    bool onWheel(float dy, float, const ui::MouseEvent&) override;
+    // Touch: an upcoming row slid left leaves the queue (with "Geri al"); other steps scroll the rows.
+    bool onWheel(float dy, float dx, const ui::MouseEvent& e) override;
     bool onMouseDown(const ui::MouseEvent& e) override;
     void onMouseMove(const ui::MouseEvent& e) override;
     void onMouseUp(const ui::MouseEvent& e) override;
@@ -262,6 +264,8 @@ private:
     int secPos_ = -2, secSize_ = -1;     // the player's slot / order size sections_ were built for
     uint64_t secGen_ = 0;
     ui::SmoothScroll scroll_;            // the upcoming rows (ui/ScrollPhysics: wheel glide, touchpad 1:1)
+    ui::RowSwipe swipe_;                 // touch: the upcoming row being slid out of the queue (an order index)
+    int swipeItem_ = -1;                 // ... its item (items() index), as the order may move under the finger
     int hover_ = -1;
     int cursor_ = -1;                    // keyboard cursor: upcoming slot k (0 = the row after the playing one)
     bool hoverRemove_ = false;

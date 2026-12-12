@@ -9,6 +9,7 @@
 #include "ui/Anim.h"
 #include "ui/Controls.h"
 #include "ui/Micro.h"
+#include "ui/RowSwipe.h"
 #include "ui/Widget.h"
 
 #include <functional>
@@ -302,6 +303,8 @@ public:
     void onMouseUp(const ui::MouseEvent& e) override;
     void onMouseMove(const ui::MouseEvent& e) override;
     void onMouseLeave() override;
+    // Touch: a row slid right goes into the queue (ui::RowSwipe); every other step scrolls the page.
+    bool onWheel(float dy, float dx, const ui::MouseEvent& e) override;
     // Keyboard (focused: owns its keys like before): Up/Down/PageUp/PageDown/Home/End move the selection cursor
     // (Shift extends it), Enter plays it, menu key / Shift+F10 opens the track menu, Ctrl+A selects all, Escape clears a
     // selection of several rows.
@@ -311,6 +314,9 @@ public:
 
 private:
     enum class Hit { None, Number, Artist, Heart, Queue, More, RecAdd, RecHide };
+    ui::RowSwipe swipe_;               // touch: the row being slid to the queue
+    catalog::Track swipeTrack_;        // ... its song, as it was when the finger took it
+    void paintSwipe(Canvas& c, const Rect& row);   // what the slid row uncovers
     struct RowText {
         gfx::Text title, artist, album, added, dur, num, plays, chip;   // chip: chipFor's label, "" = none
         gfx::Text bpm;            // the tempo (app/Bpm), "" = unknown; re-read when bpmRev changes

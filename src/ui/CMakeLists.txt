@@ -11,6 +11,7 @@ add_library(st_ui STATIC
     Micro.cpp Micro.h MicroPaint.cpp
     Platform.h
     Popups.cpp Popups.h
+    RowSwipe.h
     ScrollDemo.cpp
     ScrollPhysics.cpp ScrollPhysics.h
     TextBox.cpp TextBox.h

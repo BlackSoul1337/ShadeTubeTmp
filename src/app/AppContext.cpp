@@ -587,6 +587,21 @@ void clearQueueWithUndo() {
     });
 }
 
+void removeFromQueueWithUndo(int orderIndex) {
+    auto* p = ctx().player;
+    if (!p) return;
+    const std::vector<int> order = p->order();
+    const int pos = p->currentOrderIndex();
+    const uint64_t gen = p->queueGeneration();
+    p->removeAt(orderIndex);
+    if (p->order().size() >= order.size()) return;   // the playing song, or refused (a listen-together guest)
+    ui::Toasts::show(ctx().window, tr(L"Sıradan kaldırıldı"), ui::ToastKind::Info, tr(L"Geri al"), [order, pos, gen] {
+        auto* pl = ctx().player;
+        if (!pl || pl->queueGeneration() != gen || !pl->restoreOrder(order, pos))
+            toast(tr(L"Sıra değişti, geri alınamadı"), true);
+    });
+}
+
 namespace {
 // ui::Window sets the DWM frame attributes once at creation. When it offers applyTheme() (integration snippet),
 // that is used; until then the same attributes are set here directly.

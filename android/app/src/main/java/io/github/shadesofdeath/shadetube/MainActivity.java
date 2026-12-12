@@ -328,6 +328,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         ui.post(() -> view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
     }
 
+    // A swipe passed the point where letting go acts (a track row to the queue, the mini player to the next song).
+    public void hapticTick() {
+        final int kind = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                                                      : HapticFeedbackConstants.CLOCK_TICK;
+        ui.post(() -> view.performHapticFeedback(kind));
+    }
+
     // src/recognize/Capture_android.cpp: song recognition listens through the microphone.
     public boolean hasMicPermission() {
         return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;

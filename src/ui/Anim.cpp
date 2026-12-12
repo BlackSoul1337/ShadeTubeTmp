@@ -197,6 +197,9 @@ void SmoothScroll::setBounds(float lo, float hi) { p_.setBounds(lo, hi, frame::n
 namespace {
 bool g_touchActive = false;
 SmoothScroll* g_touched = nullptr;   // the scroller the current / last finger moved (cleared when it goes away)
+const void* g_releaseOwner = nullptr;
+std::function<void(bool)> g_release;   // touch::onRelease
+void (*g_haptic)(bool) = nullptr;
 } // namespace
 
 struct TouchAccess {
@@ -213,11 +216,19 @@ bool touch::begin() {
     }
     g_touched = nullptr;
     g_touchActive = true;
+    g_release = nullptr;
+    g_releaseOwner = nullptr;
     return stopped;
 }
 
-void touch::end(float velocity) {
+void touch::end(float velocity, bool cancelled) {
     g_touchActive = false;
+    if (g_release) {
+        auto fn = std::move(g_release);
+        g_release = nullptr;
+        g_releaseOwner = nullptr;
+        fn(cancelled);
+    }
     if (!g_touched || velocity == 0) return;
     auto& p = TouchAccess::physics(*g_touched);
     p.setInstant(motion::reduced());
@@ -226,6 +237,23 @@ void touch::end(float velocity) {
 }
 
 bool touch::active() { return g_touchActive; }
+
+void touch::onRelease(const void* owner, std::function<void(bool cancelled)> fn) {
+    g_releaseOwner = owner;
+    g_release = std::move(fn);
+}
+
+void touch::dropRelease(const void* owner) {
+    if (g_releaseOwner != owner) return;
+    g_releaseOwner = nullptr;
+    g_release = nullptr;
+}
+
+void touch::setHaptic(void (*fn)(bool strong)) { g_haptic = fn; }
+
+void touch::haptic(bool strong) {
+    if (g_haptic) g_haptic(strong);
+}
 
 SmoothScroll::~SmoothScroll() {
     if (g_touched == this) g_touched = nullptr;

@@ -6,6 +6,7 @@
 #include "ui/ScrollPhysics.h"
 
 #include <cstdint>
+#include <functional>
 
 namespace st::ui {
 
@@ -118,8 +119,17 @@ private:
 namespace touch {
 inline constexpr float kNotchDip = 120;
 bool begin();                // a finger came down; true if it stopped a fling (that touch is no tap)
-void end(float velocity);    // lifted (or cancelled: 0); `velocity` in DIP/s, in the scroll offset's direction
+void end(float velocity, bool cancelled = false);   // lifted (or cancelled: 0); `velocity` in DIP/s, in the scroll offset's direction
 bool active();
+// A gesture that isn't a scroll (a row swiped aside): `fn` runs once when this finger lifts, with cancelled = true when
+// the system took the touch away. One at a time (a newer one replaces it); a finger coming down drops it. `owner` lets
+// a widget that goes away drop its own first (dropRelease).
+void onRelease(const void* owner, std::function<void(bool cancelled)> fn);
+void dropRelease(const void* owner);
+// A short vibration where the platform has one (Android): `strong` for a long press, else the light tick of a swipe
+// passing its threshold. The platform sets the hook; elsewhere it does nothing.
+void setHaptic(void (*fn)(bool strong));
+void haptic(bool strong = false);
 } // namespace touch
 
 } // namespace st::ui

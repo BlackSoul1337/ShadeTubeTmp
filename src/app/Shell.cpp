@@ -1416,16 +1416,20 @@ void PlayerBar::layout() {
 // every other control), play / pause and next.
 void PlayerBar::layoutCompact() {
     const Rect r = rect();
-    const float cy = 6 + (kCompactH - 6) * 0.5f;
+    // A phone: a card floating over the navigation (kCardInset around it), the progress a thin line along its foot, as
+    // phone players have it. A narrow desktop window keeps the bar with its seek line on top.
+    const bool card = metrics::phone();
+    const float cy = card ? kCompactH * 0.5f : 6 + (kCompactH - 6) * 0.5f;
     for (Widget* w : std::initializer_list<Widget*>{shuffle_, prev_, repeat_, heart_, lyrics_, queue_, mini_, expand_, sleep_,
                                                    speed_, jam_, jamLabel_, cast_, castLabel_, video_, viz_, knob_})
         if (w) w->setVisible(false);
-    seek_->setRect({0, -5, r.w, 12});
+    if (card) seek_->setRect({14, kCompactH - kCardInset - 2 - 6, r.w - 28, 12});
+    else seek_->setRect({0, -5, r.w, 12});
     // A phone: the thin line only shows the progress (Now Playing seeks); a finger aiming at the bar's edge opens it.
-    seek_->hitTestVisible = !metrics::phone();
+    seek_->hitTestVisible = !card;
     next_->setRect({r.w - 8 - 40, cy - 20, 40, 40});
     play_->setRect({r.w - 8 - 40 - 4 - 44, cy - 22, 44, 44});
-    artRect_ = {12, cy - 22, 44, 44};
+    artRect_ = card ? Rect{12, cy - 20, 40, 40} : Rect{12, cy - 22, 44, 44};
     const float textX = artRect_.right() + 12;
     const float maxW = std::max(40.f, play_->rect().x - 8 - textX);
     shown_.titleW = std::min(maxW, std::ceil(title_.measure().w)) + 2;
@@ -1480,6 +1484,7 @@ bool PlayerBar::onWheel(float dy, float dx, const ui::MouseEvent&) {
             ctx().toggleNowPlaying(true);
         } else if (std::abs(swipeX_) > kSwipe && std::abs(swipeX_) > std::abs(swipeY_)) {
             swipeDone_ = true;
+            ui::touch::haptic();
             if (swipeX_ > 0) ctx().player->next();
             else ctx().player->previous();
         }
@@ -1557,7 +1562,14 @@ void PlayerBar::paint(Canvas& c) {
     // The queue button is lit while its panel is open.
     if (auto* shell = dynamic_cast<Shell*>(parent())) queue_->setActive(shell->queueOpen() && !nowPlaying_);
     c.fillSurface(r);   // bg.base (Mica: its translucent tint)
-    c.hline(r.x, r.right(), r.y, col.hairSubtle);   // the bar's top edge
+    if (metrics::phone() && !nowPlaying_) {   // the floating card (layoutCompact), tinted with the accent
+        const Rect card = r.inset(0, kCardInset);
+        c.shadow(card, 14, 16, 4, col.shadowCard);
+        c.fillRounded(card, 14, col.bgElevated);
+        c.fillRounded(card, 14, acc.tint12);
+    } else {
+        c.hline(r.x, r.right(), r.y, col.hairSubtle);   // the bar's top edge
+    }
     c.pushTransform(gfx::Matrix::Translation(r.x, r.y));
 
     const auto* t = p ? p->current() : nullptr;
@@ -1641,6 +1653,17 @@ QueuePanel::QueuePanel()
     : title_(tr(L"Sıradaki"), type::title), meta_({}, type::monoLabel), nowLabel_(toUpperTr(tr(L"Şimdi çalıyor")), type::monoLabel) {
     clipsChildren = true;
     focusable = true;   // one Tab stop: the keyboard cursor over the upcoming rows (onKeyDown)
+    swipe_.onAction = [this](int, int) {
+        auto* p = ctx().player;
+        if (!p || swipeItem_ < 0) return;
+        const auto& order = p->order();
+        for (int i = p->currentOrderIndex() + 1; i < static_cast<int>(order.size()); ++i)
+            if (order[i] == swipeItem_) {
+                removeFromQueueWithUndo(i);
+                break;
+            }
+        swipeItem_ = -1;
+    };
     gfx::TextOptions right;
     right.align = gfx::TextAlign::Trailing;
     meta_.setOptions(right);
@@ -1803,8 +1826,19 @@ float QueuePanel::maxScroll() const {
     return std::max(0.f, sections_.height() - (rect().h - listTop()) + 16);
 }
 
-bool QueuePanel::onWheel(float dy, float, const ui::MouseEvent&) {
-    if (!ctx().player || dy == 0) return false;
+bool QueuePanel::onWheel(float dy, float dx, const ui::MouseEvent& e) {
+    if (!ctx().player) return false;
+    if (features::touch && dy == 0 && dx != 0) {
+        auto* p = ctx().player;
+        const int i = rowAt(e.pos);
+        if (i <= p->currentOrderIndex() || i >= static_cast<int>(p->order().size())) return false;
+        const bool fresh = swipe_.row() != i;
+        if (!swipe_.step(i, dx, false, true)) return false;
+        if (fresh) swipeItem_ = p->order()[i];
+        invalidate();
+        return true;
+    }
+    if (dy == 0) return false;
     scroll_.setBounds(0, maxScroll());
     scroll_.wheel(dy, queueRowH() * 2.f, (rect().h - listTop()) * 0.9f);   // two rows a notch
     invalidate();
@@ -2202,6 +2236,23 @@ void QueuePanel::paint(Canvas& c) {
         }
         const float hv = hoverFade_.of(oi);
         if (hv > 0.001f && !dragging_) c.fillRect(rr, col.overlayHover.mulAlpha(hv));
+        if (features::touch && oi == swipe_.row() && std::abs(swipe_.offset()) >= 0.5f) {
+            // Slid left: "Sıradan kaldır" under it, the row on the panel's surface over that.
+            const float off = swipe_.offset(), k = swipe_.reach();
+            const bool armed = k >= 1.f;
+            c.pushClip(rr);
+            const Rect gap{rr.right() + off, rr.y + 3, -off, rr.h - 6};   // what the row uncovered
+            c.fillRounded(gap.inset(-12, 0).offset(12, 0), gfx::radii().surface,
+                          col.error.withAlpha(armed ? 0.85f : 0.2f + 0.3f * k));
+            const float s = 20 * (0.85f + 0.3f * ui::ease(ui::Ease::Decelerate, k));
+            c.icon("trash", {std::max(gap.x + 8, rr.right() - 24 - s), rr.cy() - s * 0.5f, s, s},
+                   armed ? gfx::Color::rgb(0xFFFFFF) : col.fgPrimary);
+            c.pushTransform(gfx::Matrix::Translation(off, 0));
+            drawRow(oi, rr, false, 0);
+            c.popTransform();
+            c.popClip();
+            continue;
+        }
         drawRow(oi, rr, false, dragging_ ? 0.f : hv);
     }
     // The insertion line (a row moved here, or songs dragged in from a list / files from Explorer): it glides between
@@ -2635,7 +2686,9 @@ void Shell::layoutCompact() {
     sidebar_->setVisible(false);
     edge_->setVisible(false);
     playerBar_->setVisible(playing && !ime && (!nowPlaying_ || npAnim_.running()));
-    playerBar_->setRect({0, barY, r.w, PlayerBar::kCompactH});
+    // A phone's mini player floats as a card, inset from the edges (PlayerBar::layoutCompact).
+    const float barX = metrics::phone() ? 8.f : 0.f;
+    playerBar_->setRect({barX, barY, r.w - barX * 2, PlayerBar::kCompactH});
     bottomNav_->setRect({0, navY, r.w, BottomNav::kHeight});
     pageHost_->setRect({0, top, r.w, barY - top});
     // The side panels take the whole page area, one at a time, over the page.

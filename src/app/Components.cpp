@@ -587,6 +587,13 @@ std::wstring takeGenre(const std::wstring& text, std::string& key) {
 
 TrackTable::TrackTable(Options opts) : opts_(opts) {
     focusable = true;
+    swipe_.onAction = [this](int, int) {
+        if (!ctx().player || swipeTrack_.id.empty()) return;
+        auto t = swipeTrack_;
+        t.recommended = false;
+        ctx().player->enqueue({t});
+        toast(tr(L"Sıraya eklendi"));
+    };
     // The "downloaded" marks follow the downloads (rows re-read theirs; no text is rebuilt).
     ctx().downloads.subscribe(life_.ref(), [this] { ++dlRev_; });
     // New tempos (app/Bpm): the cells re-read theirs; a sort / range by BPM is applied again.
@@ -606,6 +613,7 @@ TrackTable::~TrackTable() {
 
 void TrackTable::setTracks(std::vector<catalog::Track> tracks) {
     tracks_ = std::move(tracks);
+    swipe_.reset();
     selected_.clear();
     anchor_ = rangeFrom_ = -1;
     nearEndSignaled_ = false;
@@ -1395,7 +1403,21 @@ void TrackTable::paint(Canvas& c) {
     const int first = std::max(0, static_cast<int>((vis.y - top) / m.h));
     const int last = std::min(static_cast<int>(view_.size()) - 1, static_cast<int>((vis.bottom() - top) / m.h));
     paintSelection(c, first, last);
-    for (int i = first; i <= last; ++i) paintRow(c, i, rowRect(i), cl);
+    const int swiped = features::touch ? swipe_.row() : -1;
+    for (int i = first; i <= last; ++i) {
+        if (i != swiped || std::abs(swipe_.offset()) < 0.5f) {
+            paintRow(c, i, rowRect(i), cl);
+            continue;
+        }
+        // The row slid aside: the queue action under it, the row itself on the page's surface over that.
+        const Rect rr = rowRect(i);
+        c.pushClip(rr);
+        paintSwipe(c, rr);
+        c.pushTransform(gfx::Matrix::Translation(swipe_.offset(), 0));
+        paintRow(c, i, rr, cl);
+        c.popTransform();
+        c.popClip();
+    }
     if (dropAt_ >= 0) {   // own rows dragged over the list: they go in front of this row (the line glides there)
         const float y = std::round(dropY_.value());
         c.fillRect({r.x + 9, y - 1, r.w - 9, 2}, accent().base);
@@ -1471,6 +1493,30 @@ void TrackTable::setHover(int row, Hit hit) {
     hover_ = row;
     hoverHit_ = hit;
     invalidate();
+}
+
+void TrackTable::paintSwipe(Canvas& c, const Rect& row) {
+    // Only what the row uncovered (the rows have no background of their own): a pill that fills in as it arms.
+    const float off = swipe_.offset(), k = swipe_.reach();
+    const bool armed = k >= 1.f;
+    const auto& acc = accent();
+    const Rect gap{row.x, row.y + 3, off, row.h - 6};
+    c.fillRounded(gap.inset(-12, 0).offset(-12, 0), gfx::radii().surface, acc.base.withAlpha(armed ? 0.9f : 0.2f + 0.3f * k));
+    const float s = 20 * (0.85f + 0.3f * ui::ease(ui::Ease::Decelerate, k));
+    c.icon("queue", {std::min(row.x + 20, gap.right() - 8 - s), row.cy() - s * 0.5f, s, s}, armed ? acc.onAccent : colors().fgPrimary);
+}
+
+bool TrackTable::onWheel(float dy, float dx, const ui::MouseEvent& e) {
+    if (!features::touch || dy != 0 || dx == 0 || !ctx().player) return false;
+    const int i = rowAt(e.pos.y);
+    if (i < 0 || i >= static_cast<int>(view_.size())) return false;
+    const auto& t = tracks_[view_[i]];
+    if (!t.playable) return false;
+    const bool fresh = swipe_.row() != i;
+    if (!swipe_.step(i, dx, true, false)) return false;
+    if (fresh) swipeTrack_ = t;
+    invalidate();
+    return true;
 }
 
 void TrackTable::onMouseMove(const ui::MouseEvent& e) {

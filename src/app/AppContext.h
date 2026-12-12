@@ -301,6 +301,8 @@ void toast(const std::wstring& message, bool error = false, bool important = fal
 // "Sırayı temizle" (the queue panel's trash, its menu, the command palette): clears the queue, then a toast offers
 // "Geri al" (Player::restoreOrder, while the same queue plays the same song).
 void clearQueueWithUndo();
+// One song out of the queue (a phone's swipe on its row), with the same "Geri al" toast.
+void removeFromQueueWithUndo(int orderIndex);
 // Theme mode in effect (the --theme override, else Settings::theme) and the Ayarlar choice: persists, clears the
 // override and applies live.
 ThemeMode themeMode();

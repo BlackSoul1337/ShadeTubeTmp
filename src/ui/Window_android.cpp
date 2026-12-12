@@ -603,7 +603,7 @@ struct WindowGtkAccess {
             g_fingerDown = false;
             stopLongPress(w);
             stopPressFeedback(w);
-            st::ui::touch::end(0);
+            st::ui::touch::end(0, true);
             g.touch = Gtk::Touch::None;
             captureLost(w);
             w.updateHover(nullptr);
@@ -621,7 +621,7 @@ struct WindowGtkAccess {
         try {
             press(w, g.down, MouseButton::Right, 1);
             release(w, g.down, MouseButton::Right);
-            android::callVoid("haptic", "()V");
+            st::ui::touch::haptic(true);
         } catch (const std::exception& e) {
             ST_LOG_ERROR("ui", "long press handler failed: {}", e.what());
         }
@@ -821,7 +821,13 @@ struct WindowGtkAccess {
 
 namespace androidwin {
 
+namespace {
+// st::ui::touch::haptic: the activity's view vibrates (a long press, or a swipe passing its threshold).
+void hapticJni(bool strong) { android::callVoid(strong ? "haptic" : "hapticTick", "()V"); }
+} // namespace
+
 void setSurface(ANativeWindow* surface, int widthPx, int heightPx) {
+    st::ui::touch::setHaptic(&hapticJni);
     if (gl::g_window && gl::g_window != surface) gl::releaseSurface();   // before the surface itself goes
     if (g_surface && g_surface != surface) ANativeWindow_release(g_surface);
     if (surface && surface != g_surface) ANativeWindow_acquire(surface);
