@@ -43,6 +43,27 @@ float dimAlpha(int line, int active, const Dim& d);
 // Hermite smoothstep of x between e0 and e1 (0..1). Pure.
 float smoothstep(float e0, float e1, float x);
 
+// Now Playing's line growing from the small style into the big one (or back) at emphasis `e` (0 small, 1 big): the
+// small layout (`h0` tall, its widest row `w0`) drawn at scale `small`, the big one (`h1` tall) at `big`, the line
+// `height` tall. `ratio`: the big style's size to the small one's; `width`: the area both are laid out in. `sameRows`:
+// the big style breaks the line where the small one does (sameRows() below). Then the two meet at one size and
+// cross-fade in a short stretch around the middle. When it breaks elsewhere (a line that fits on one small row but
+// not on one big row, or the same count of rows broken at other words; CJK alike), no stretch hides the change: the
+// height follows `e` the whole way (the lines under it glide), the small layout stops growing at the area's edge
+// instead of running past it, and the small wrap fades out while the big one fades in, overlapping only briefly.
+// Pure.
+struct Growth {
+    float small = 1, big = 1, height = 0;
+    float fadeOut = 1, fadeIn = 0;   // each layout's share of the line's alpha
+    bool blend = true;               // fadeOut is over the big layout: alphas() keeps the overlap at the line's alpha
+    // The small and the big layout's alphas for a line drawn at alpha `a`.
+    void alphas(float a, float& a0, float& a1) const;
+};
+Growth growth(float e, float ratio, float h0, float h1, float w0, float width, bool sameRows);
+
+// Whether `a` and `b` laid out `width` wide break into the same rows at the same characters.
+bool sameRows(gfx::Text& a, gfx::Text& b, float width);
+
 // Per-line emphasis and brightness easing towards the sung line.
 class LineMotion {
 public:

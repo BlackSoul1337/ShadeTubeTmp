@@ -3,6 +3,9 @@
 //   motion  : dimAlpha (sung / past / coming / distant lines), smoothstep, LineMotion: the first sung line lands at once,
 //             a change eases every line from where it is (no snap, also when another change comes mid-way), settles at
 //             the targets after LineMotion::kMs, reduce motion is instant
+//   growth  : Now Playing's growing line: the same rows cross-fade at one size around the middle; broken elsewhere (the
+//             big style wraps at other words) the height grows evenly, the small layout stays inside the area, and the
+//             small wrap fades out as the big one fades in, overlapping only briefly; sameRows tells the two cases apart
 //   shape   : gfx::TextShape on the real graphics device: one realization per visual row, an ellipsis-trimmed line, an
 //             emoji line refused (drawn as text), builtFor (layout, width, scale), the idle graphics release drops every
 //             shape (Device::release's hook) and it builds again on the new device
@@ -27,6 +30,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -181,6 +185,62 @@ static Ink ink(const std::vector<float>& a, UINT w) {
         k.cy /= k.sum;
     }
     return k;
+}
+
+// Now Playing's growing line (lyricsview::growth): a line that keeps its rows meets the big style at one size and
+// cross-fades around the middle, as before; one the big style breaks elsewhere grows its height evenly (no step that
+// moves the lines under it at once), the small layout never runs past the area's edge, and the small wrap fades out
+// while the big one fades in, the two overlapping only around the middle.
+static void testGrowth() {
+    std::printf("growth\n");
+    const float ratio = 44.f / 28.f;
+    float a0 = 0, a1 = 0;
+    // The same rows: 32 px small, 51 px big (a pixel over 32 * ratio on the grid).
+    lv::Growth g = lv::growth(0.f, ratio, 32, 51, 500, 650, true);
+    CHECK(approx(g.small, 1) && approx(g.big, 1 / ratio) && approx(g.fadeIn, 0) && approx(g.height, 32));
+    g = lv::growth(1.f, ratio, 32, 51, 500, 650, true);
+    CHECK(approx(g.small, ratio) && approx(g.big, 1) && approx(g.fadeIn, 1) && approx(g.height, 51));
+    g = lv::growth(0.5f, ratio, 32, 51, 500, 650, true);
+    CHECK(approx(g.fadeIn, 0.5f) && approx(g.small, g.big * ratio));   // both at one size
+    g.alphas(1.f, a0, a1);
+    CHECK(approx(a1, 0.5f) && approx(a0, 1.f));   // the overlap keeps the line's alpha
+    CHECK(approx(lv::growth(0.3f, ratio, 32, 51, 500, 650, true).fadeIn, 0) &&
+          approx(lv::growth(0.7f, ratio, 32, 51, 500, 650, true).fadeIn, 1));
+    // Broken elsewhere: one small row (600 of 650 wide), two big ones.
+    const float h0 = 32, h1 = 102, w0 = 600, width = 650;
+    g = lv::growth(0.f, ratio, h0, h1, w0, width, false);
+    CHECK(approx(g.small, 1) && approx(g.fadeOut, 1) && approx(g.fadeIn, 0) && approx(g.height, h0));
+    g = lv::growth(1.f, ratio, h0, h1, w0, width, false);
+    CHECK(approx(g.big, 1) && approx(g.fadeOut, 0) && approx(g.fadeIn, 1) && approx(g.height, h1));
+    float prevH = h0, maxStep = 0, maxW = 0, both = 0;
+    for (int i = 1; i <= 100; ++i) {
+        const lv::Growth s = lv::growth(i / 100.f, ratio, h0, h1, w0, width, false);
+        maxStep = std::max(maxStep, s.height - prevH);
+        CHECK(s.height >= prevH - 1e-4f);
+        prevH = s.height;
+        maxW = std::max(maxW, s.small * w0);
+        if (s.fadeOut > 0.25f && s.fadeIn > 0.25f) both += 0.01f;
+    }
+    std::printf("  broken elsewhere: largest height step %.2f px per 1 %% (even: %.2f), small layout at most %.1f of %.0f "
+                "wide, both wraps over a quarter visible for %.0f %% of the change\n",
+                maxStep, (h1 - h0) / 100, maxW, width, both * 100);
+    CHECK(maxStep <= (h1 - h0) / 100 + 0.01f);   // even: the lines under it glide
+    CHECK(maxW <= width + 0.01f);                 // stays inside the area
+    CHECK(both <= 0.2f);                          // the two wraps overlap only briefly
+    g = lv::growth(0.5f, ratio, h0, h1, w0, width, false);
+    g.alphas(1.f, a0, a1);
+    CHECK(approx(a0, g.fadeOut) && approx(a1, g.fadeIn));
+    // A small layout already wider than the area at rest (it can't be: wrapped) is left at its size.
+    CHECK(approx(lv::growth(0.5f, ratio, h0, h1, 700, width, false).small, 1));
+    // sameRows: the line from the report fits on one small row just as wide as it, not on one big row; a short line does.
+    gfx::TextOptions wrap;
+    wrap.wrap = true;
+    const std::wstring line = L"Я помню всё: и дождь, и твой короткий смех на вокзале";
+    gfx::Text small(line, gfx::type::lyricInactive, wrap), big(line, gfx::type::lyricActive, wrap);
+    const float w = std::ceil(small.measure(10000.f).w) + 1;
+    CHECK(!lv::sameRows(small, big, w));
+    gfx::Text shortSmall(L"Да", gfx::type::lyricInactive, wrap), shortBig(L"Да", gfx::type::lyricActive, wrap);
+    CHECK(lv::sameRows(shortSmall, shortBig, w));
 }
 
 static void testShape() {
@@ -420,6 +480,7 @@ int main() {
     gfx::Fonts::init();   // no embedded fonts here: Segoe UI Variable stands in
 
     testMotion();
+    testGrowth();
     testShape();
     testPixels();
     testWords();

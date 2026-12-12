@@ -149,6 +149,40 @@ float smoothstep(float e0, float e1, float x) {
     return t * t * (3 - 2 * t);
 }
 
+Growth growth(float e, float ratio, float h0, float h1, float w0, float width, bool sameRows) {
+    e = std::clamp(e, 0.f, 1.f);
+    Growth g;
+    const float k = 1.f + (ratio - 1.f) * e;   // the size both are seen at
+    g.big = k / ratio;
+    if (sameRows) {
+        g.small = k;
+        g.fadeIn = smoothstep(0.35f, 0.65f, e);
+        g.fadeOut = 1.f - g.fadeIn;
+        g.height = h0 * k + (h1 * k / ratio - h0 * k) * g.fadeIn;
+    } else {
+        g.small = w0 > 0 ? std::min(k, std::max(1.f, width / w0)) : k;
+        g.fadeOut = 1.f - smoothstep(0.25f, 0.65f, e);
+        g.fadeIn = smoothstep(0.35f, 0.75f, e);
+        g.blend = false;
+        g.height = h0 + (h1 - h0) * e;
+    }
+    return g;
+}
+
+void Growth::alphas(float a, float& a0, float& a1) const {
+    a1 = a * fadeIn;
+    if (!blend) a0 = a * fadeOut;
+    else a0 = a1 < 0.999f ? a * fadeOut / (1.f - a1) : 0.f;   // where both cover a pixel it gets `a`
+}
+
+bool sameRows(gfx::Text& a, gfx::Text& b, float width) {
+    const auto ra = gfx::lineMetrics(a.layout(width)), rb = gfx::lineMetrics(b.layout(width));
+    if (ra.size() != rb.size()) return false;
+    for (size_t i = 0; i < ra.size(); ++i)
+        if (ra[i].length != rb[i].length) return false;
+    return true;
+}
+
 // ---- LineMotion --------------------------------------------------------------------------------------------------------
 
 void LineMotion::reset(size_t lines) {
