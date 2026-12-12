@@ -1073,9 +1073,12 @@ void NowPlayingView::layout() {
             for (auto* b : {sleep_, videoBtn_, vizBtn_, jam_, more_}) b->setIconSize(24.f);
             float total = 0;
             for (Widget* wd : row) total += wd == speed_ || wd == jamLabel_ ? wd->rect().w : kBtn;
-            const float x0 = shuffle_->rect().x, x1 = repeat_->rect().right();
-            const float gap = row.size() > 1 ? std::max(kGap, (x1 - x0 - total) / (row.size() - 1)) : 0.f;
-            float x = row.size() > 1 ? x0 : std::round(utilRow.cx() - total * 0.5f);
+            // Under the transport (the phone's column): the transport's ends; beside it (a wide window): the row's own.
+            const bool under = utilRow.y >= repeat_->rect().bottom() - 1;
+            const float x0 = under ? shuffle_->rect().x : utilRow.x, x1 = under ? repeat_->rect().right() : utilRow.right();
+            const float gap = row.size() > 1 ? std::clamp((x1 - x0 - total) / (row.size() - 1), kGap, 48.f) : 0.f;
+            const float span = total + gap * (row.empty() ? 0 : row.size() - 1);
+            float x = std::round((x0 + x1 - span) * 0.5f);   // end to end, or centered when the gaps are capped
             for (Widget* wd : row) {
                 const bool pillLike = wd == speed_ || wd == jamLabel_;
                 const float bw = pillLike ? wd->rect().w : kBtn, bh = pillLike ? 32 : kBtn;

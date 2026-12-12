@@ -250,7 +250,7 @@ private:
     Rect removeRect(const Rect& row) const;   // the hovered row's "Sıradan kaldır"
     bool hasGrip() const;                // touch: upcoming rows show a grip that drags them (not for a jam guest)
     Rect gripRect(const Rect& row) const;   // ... the grip's touch area at the row's end
-    void dragTo(float localY);           // the moved row under localY: the slot it would land in (dragTo_, the line)
+    void dragTo(float localY, bool tick = true);   // the moved row under localY: the slot it would land in (dragTo_, the line)
     void autoScrollDrag();               // touch: a row held near the list's top / bottom edge scrolls it
     float listTop() const;
     float maxScroll() const;             // the upcoming rows below the current one

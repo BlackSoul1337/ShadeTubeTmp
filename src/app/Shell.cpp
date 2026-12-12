@@ -1846,7 +1846,7 @@ bool QueuePanel::dragsByTouchAt(gfx::Point windowPos) const {
     return gripRect(rowRect(i)).contains({pp.x - rect().x, pp.y - rect().y});
 }
 
-void QueuePanel::dragTo(float localY) {
+void QueuePanel::dragTo(float localY, bool tick) {
     auto* p = ctx().player;
     if (!p) return;
     dragY_ = localY;
@@ -1859,7 +1859,7 @@ void QueuePanel::dragTo(float localY) {
         dragTo_ = to;
         const float y = listTop() + sections_.rowY(slot) - scroll_.value();
         dragLineY_.to(y, ui::motion::microMs(ui::motion::fast), ui::Ease::Decelerate);
-        if (features::touch) ui::touch::haptic();   // a light tick as the row passes a slot
+        if (features::touch && tick) ui::touch::haptic();   // a light tick as the finger takes the row past a slot
     }
     invalidate();
 }
@@ -1885,7 +1885,7 @@ void QueuePanel::autoScrollDrag() {
     const float from = scroll_.value(), to = std::clamp(from + k * 900.f * static_cast<float>(dt) / 1000.f, 0.f, maxScroll());
     if (to == from) return;
     scroll_.snap(to);
-    dragTo(dragY_);   // (invalidates: the next frame takes the next step)
+    dragTo(dragY_, false);   // (no tick while the list runs; invalidates: the next frame takes the next step)
 }
 
 int QueuePanel::rowAt(gfx::Point pt) const {
