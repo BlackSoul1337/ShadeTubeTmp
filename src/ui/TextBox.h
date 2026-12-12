@@ -60,6 +60,7 @@ public:
     // draws no ring. Tab / Shift+Tab always leave it (handled by the Window).
     FocusShape focusShape() const override { return FocusShape::None; }
     bool caretRect(Rect& windowRect) const override;
+    bool searchesOnEnter() const override { return look_ == Look::Search && !masked_; }
 
 private:
     Rect textRect() const;

@@ -728,7 +728,11 @@ public:
         if (lyricsCts_) lyricsCts_->cancel();   // its catalog lookups stop where they are
     }
 
-    void onShown() override { box_->focus(); }
+    void onShown() override {
+#ifndef __ANDROID__   // a phone: the keyboard comes up when the field is tapped, not each time the tab opens
+        box_->focus();
+#endif
+    }
     bool focusSearch() override {
         if (auto* w = window()) w->focusByKeyboard(box_);
         box_->selectAll();
@@ -902,6 +906,9 @@ SearchPage::SearchPage(std::string initial) {
         }
         recents().recordQuery(s);   // Enter = a real search (typing alone never records)
         if (s != query_ || !hasResults_) runSearch(s);
+#ifdef __ANDROID__   // the keyboard's search key: the keyboard goes down, the results get the screen
+        if (auto* w = window()) w->setFocus(nullptr);
+#endif
     };
     // Down from the box: into the results (or the recent searches).
     box_->onKey = [this](const ui::KeyEvent& e) {

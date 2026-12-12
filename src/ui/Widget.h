@@ -155,6 +155,8 @@ public:
         (void)windowRect;
         return false;
     }
+    // Text input: Enter searches (a soft keyboard shows a search key for it).
+    virtual bool searchesOnEnter() const { return false; }
 
     void focus();
 

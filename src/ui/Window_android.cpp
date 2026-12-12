@@ -304,6 +304,7 @@ struct Window::Gtk {
     guint holdTimer = 0;
     std::set<UINT> keysDown;            // for KeyEvent::repeat
     bool keyboardShown = false;
+    bool imeSearch = false;             // the keyboard shows a search key (the focused field searches)
     bool revealFocus = false;
     bool partial = false;   // the last frame painted only `clips` (device pixels; `areas`: their bounds)
     Rect areas{};
@@ -415,8 +416,11 @@ struct WindowGtkAccess {
         Rect r;
         const bool want = &w == g_bound && w.isShown() && w.focus_ && w.inScope(w.focus_) && shown(w.focus_) &&
                           w.focus_->caretRect(r);
-        if (want == g.keyboardShown) return;
+        const bool search = want && w.focus_->searchesOnEnter();
+        if (want == g.keyboardShown && search == g.imeSearch) return;
         g.keyboardShown = want;
+        g.imeSearch = search;
+        if (want) android::callVoid("setImeSearch", "(Z)V", static_cast<jboolean>(search));
         android::callVoid("showKeyboard", "(Z)V", static_cast<jboolean>(want));
     }
 
@@ -556,6 +560,14 @@ struct WindowGtkAccess {
                                  std::abs(g.down.y - g.lastTap.y) <= kDoubleTapDip;
                 showPressed(w, g.down);   // a quick tap shows it too, for a moment
                 press(w, g.down, MouseButton::Left, dbl ? 2 : 1);
+                // Back puts the keyboard away with the field still focused: a tap on that field brings it back.
+                Rect caret;
+                if (w.focus_ && w.focus_->caretRect(caret))
+                    for (Widget* t = w.hitTest(g.down); t; t = t->parent_)
+                        if (t == w.focus_) {
+                            g.keyboardShown = false;
+                            break;
+                        }
                 g.lastTapAt = dbl ? -1e9 : now;
                 g.lastTap = g.down;
             }

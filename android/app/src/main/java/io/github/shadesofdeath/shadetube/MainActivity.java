@@ -218,6 +218,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // ---- called by the native code (any thread)
 
     private volatile boolean keyboardWanted;
+    private volatile boolean imeSearch;   // the focused field searches: the keyboard's Enter key is a search key
+
+    public void setImeSearch(boolean search) {
+        imeSearch = search;
+    }
 
     // Back from another window (a permission prompt, the launcher, the island...), Android brings back the keyboard it
     // had, or shows one for the focused text editor: the app's own state wins. The input method may come up a moment
@@ -562,7 +567,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
             info.inputType = InputType.TYPE_CLASS_TEXT;
-            info.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            info.imeOptions = (imeSearch ? EditorInfo.IME_ACTION_SEARCH : EditorInfo.IME_ACTION_DONE)
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | EditorInfo.IME_FLAG_NO_FULLSCREEN;
             composing = 0;
             return new BaseInputConnection(this, false) {
