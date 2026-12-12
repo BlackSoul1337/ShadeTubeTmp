@@ -138,22 +138,23 @@ void Smtc::setTrack(const catalog::Track& t) {
         i.position = 0;
         i.duration = t.durationMs;
     }
+    // The cover to <cache>/media/<hash>.img, reused while it is there; the newest few files stay. A cached one goes
+    // out with the track's first push (the island and the shade don't flash an empty cover in between).
+    const std::filesystem::path dir = paths::cacheDir() / "media";
+    const std::filesystem::path file = dir / (hashHex(url) + ".img");
     if (url != i.coverFor) {
         i.coverFor = url;
         i.cover = localCoverPath(url);
+        std::error_code ec;
+        if (i.cover.empty() && !url.empty() && url.rfind("file://", 0) != 0 && std::filesystem::exists(file, ec) &&
+            std::filesystem::file_size(file, ec) > 0) {
+            i.cover = file.string();
+            // Newest again: the clean-up after a download keeps the newest files, and this one is on screen.
+            std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now(), ec);
+        }
     }
     i.push();
     if (url.empty() || !i.cover.empty() || url.rfind("file://", 0) == 0) return;
-
-    // The cover to <cache>/media/<hash>.img, reused while it is there; the newest few files stay.
-    const std::filesystem::path dir = paths::cacheDir() / "media";
-    const std::filesystem::path file = dir / (hashHex(url) + ".img");
-    std::error_code ec;
-    if (std::filesystem::exists(file, ec) && std::filesystem::file_size(file, ec) > 0) {
-        i.cover = file.string();
-        i.push();
-        return;
-    }
     async(
         Priority::Low, i.life.ref(),
         [url, dir, file] {
@@ -167,7 +168,8 @@ void Smtc::setTrack(const catalog::Track& t) {
             std::filesystem::create_directories(dir, ec2);
             std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> old;
             for (const auto& e : std::filesystem::directory_iterator(dir, ec2))
-                if (e.is_regular_file(ec2)) old.emplace_back(e.last_write_time(ec2), e.path());
+                if (e.is_regular_file(ec2) && e.path().extension() != ".tmp")   // another download's file in the making
+                    old.emplace_back(e.last_write_time(ec2), e.path());
             std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
             for (size_t k = 3; k < old.size(); ++k) std::filesystem::remove(old[k].second, ec2);
             const std::filesystem::path tmp = file.string() + ".tmp";

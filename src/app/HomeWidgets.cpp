@@ -27,6 +27,8 @@ int columns(float width) {
 }
 
 float cardWidth(float width) {
+    // A phone: two cards and a third one peeking in from the edge, so the shelf reads as one that scrolls sideways.
+    if (metrics::phone() && columns(width) == 2) return std::max(60.f, std::floor((width - kCardGap * 2) / 2.35f));
     const int n = columns(width);
     return std::max(60.f, std::floor((width - kCardGap * static_cast<float>(n - 1)) / static_cast<float>(n)));
 }

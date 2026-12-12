@@ -9,6 +9,7 @@
 #include "app/ContentFilter.h"
 #include "app/DownloadSync.h"
 #include "app/DroppedFiles.h"
+#include "app/Features.h"
 #include "app/InternetRadio.h"
 #include "app/LyricsFullscreen.h"
 #include "app/NowPlaying.h"
@@ -36,6 +37,7 @@
 #include "gfx/ImageCache.h"
 #include "gfx/Theme.h"
 #include "ui/Popups.h"
+#include "ui/AndroidWindow.h"
 
 #include <array>
 #include "ui/Window.h"
@@ -69,7 +71,14 @@ TitleBar::TitleBar() {
     forward_->setTooltip(commands::keyTip(tr(L"İleri"), "go-forward"));
     back_->onClick = [] { ctx().router->back(); };
     forward_->onClick = [] { ctx().router->forward(); };
+#ifdef __ANDROID__
+    // A phone: the chevron that points down, where the player slides away to (a thumb-sized target).
+    collapse_ = add<Button>(ButtonKind::Icon, L"", "chevron-down");
+    collapse_->setIconSize(24);
+    collapse_->setTooltip(tr(L"Küçült"));
+#else
     collapse_ = add<Button>(ButtonKind::Ghost, tr(L"Küçült"), "chevron-up");
+#endif
     collapse_->setVisible(false);
     collapse_->onClick = [] { ctx().toggleNowPlaying(false); };
     // "AÇIK KATALOG · YOUTUBE MUSIC": a click opens the catalog menu (app/Accounts).
@@ -125,7 +134,8 @@ void TitleBar::layout() {
     forward_->setVisible(!compact && !nowPlaying_);
     back_->setRect({lead + 130, 8, 24, 24});
     forward_->setRect({lead + 156, 8, 24, 24});
-    collapse_->setRect({lead + 8, 4, collapse_->naturalWidth(), 32});
+    if (kPhone) collapse_->setRect({lead + 4, 0, 48, r.h});
+    else collapse_->setRect({lead + 8, 4, collapse_->naturalWidth(), 32});
     auto* chip = static_cast<accounts::AccountChip*>(account_);
     if (compact) {
         // The mark (Now Playing: "Küçült") and the catalog chip, up to the caption buttons.
@@ -161,7 +171,11 @@ void TitleBar::paint(Canvas& c) {
         std::wstring label = tr(L"ŞİMDİ ÇALIYOR");
         if (auto* p = ctx().player; p && !p->context().name.empty()) label += L" · " + toUpperTr(p->context().name);
         // After "Küçült" (its width follows the language: "Einklappen", "Свернуть"), up to the caption buttons.
+#ifdef __ANDROID__
+        const float lx = collapse_->rect().right() + 4;   // right after the chevron
+#else
         const float lx = std::max(lead + 108.f, collapse_->rect().right() + 16);
+#endif
         const float lw = std::max(0.f, std::min(500.f, r.w - captionWidth() - 16 - lx));
         c.text(label, type::monoLabel, {r.x + lx, r.y, lw, r.h}, col.fgTertiary, gfx::TextAlign::Leading, gfx::VAlign::Center);
         // Cast to device: "· SALON TV" after it in the accent while a device plays.
@@ -1250,6 +1264,7 @@ void PlayerBar::layout() {
     }
     for (Widget* w : std::initializer_list<Widget*>{shuffle_, prev_, repeat_, lyrics_, queue_, mini_, expand_, sleep_, knob_, cast_})
         w->setVisible(true);
+    seek_->hitTestVisible = true;
     const float cy = kBarMidY;
     // Right group.
     float rx = r.w - 20;
@@ -1406,6 +1421,8 @@ void PlayerBar::layoutCompact() {
                                                    speed_, jam_, jamLabel_, cast_, castLabel_, video_, viz_, knob_})
         if (w) w->setVisible(false);
     seek_->setRect({0, -5, r.w, 12});
+    // A phone: the thin line only shows the progress (Now Playing seeks); a finger aiming at the bar's edge opens it.
+    seek_->hitTestVisible = !metrics::phone();
     next_->setRect({r.w - 8 - 40, cy - 20, 40, 40});
     play_->setRect({r.w - 8 - 40 - 4 - 44, cy - 22, 44, 44});
     artRect_ = {12, cy - 22, 44, 44};
@@ -1444,6 +1461,30 @@ bool PlayerBar::onMouseDown(const ui::MouseEvent& e) {
         return false;
     }
     return false;
+}
+
+// A phone's swipes over the compact bar, as phone players do: up opens Now Playing, sideways goes to the next song
+// (to the left) or the previous one (to the right). A finger's move arrives as wheel steps of 120 DIP (the touch
+// code's notch), so they are summed for one swipe; a pause of a quarter second starts the next swipe.
+bool PlayerBar::onWheel(float dy, float dx, const ui::MouseEvent&) {
+    if (!metrics::phone() || nowPlaying_ || !ctx().player || !ctx().player->current()) return false;
+    constexpr float kNotch = 120, kSwipe = 48;   // DIP
+    const double now = ui::frame::realNow();
+    if (now - swipeAt_ > 250) swipeX_ = swipeY_ = 0, swipeDone_ = false;
+    swipeAt_ = now;
+    swipeX_ += dx * kNotch;   // > 0: the finger went left
+    swipeY_ += dy * kNotch;   // < 0: the finger went up
+    if (!swipeDone_) {
+        if (swipeY_ < -kSwipe && std::abs(swipeY_) > std::abs(swipeX_)) {
+            swipeDone_ = true;
+            ctx().toggleNowPlaying(true);
+        } else if (std::abs(swipeX_) > kSwipe && std::abs(swipeX_) > std::abs(swipeY_)) {
+            swipeDone_ = true;
+            if (swipeX_ > 0) ctx().player->next();
+            else ctx().player->previous();
+        }
+    }
+    return true;
 }
 
 void PlayerBar::onMouseMove(const ui::MouseEvent& e) {
@@ -1779,8 +1820,8 @@ bool QueuePanel::onMouseDown(const ui::MouseEvent& e) {
         return false;
     }
     if (e.button != ui::MouseButton::Left) return false;
-    // The hovered row's "×": out of the queue at once.
-    if (i != p->currentOrderIndex()) {
+    // The hovered row's "×": out of the queue at once (touch has no hover, so no "×": the row's menu removes it).
+    if (!features::touch && i != p->currentOrderIndex()) {
         const Rect rr = rowRect(i);
         if (removeRect(rr).contains({e.pos.x - rect().x, e.pos.y - rect().y})) {
             p->removeAt(i);
@@ -2108,7 +2149,7 @@ void QueuePanel::paint(Canvas& c) {
             drawPlayingBars(c, this, {right - 16, rr.cy() - 8, 16, 16}, acc.base);   // moving / frozen
             return;
         }
-        const float rm = (hover_ == oi && !dragging_) ? hv : 0.f;
+        const float rm = (!features::touch && hover_ == oi && !dragging_) ? hv : 0.f;
         if (!station && rm < 0.999f)   // stations have no duration
             c.text(ui::formatDuration(t.durationMs), type::monoMeta, {right - 52, rr.y, 52, rr.h},
                    col.fgTertiary.mulAlpha(alpha * (1 - rm)), gfx::TextAlign::Trailing, gfx::VAlign::Center);
@@ -2367,7 +2408,7 @@ void Shell::setNowPlaying(bool on) {
     if (on == nowPlaying_) return;
     nowPlaying_ = on;
     // A phone: a sheet that slides up (slowing as it lands) and back down (speeding up as it leaves, a little quicker).
-    const bool sheet = metrics::compact();
+    const bool sheet = metrics::phone();
     npAnim_.to(on ? 1.f : 0.f, sheet && !on ? ui::motion::medium : ui::motion::slow,
                sheet && !on ? ui::Ease::Accelerate : ui::Ease::Decelerate);
     nowPlayingView_->setVisible(true);
@@ -2411,7 +2452,14 @@ void Shell::paintSidePanel(Canvas& c, ui::Widget* panel, float t, bool leaving) 
 void Shell::layout() {
     const Rect r = rect();
     // The phone layout below 600 DIPs. A switch rebuilds the page (pages take their margins when they are built).
-    if (const bool compact = r.w < 600; compact != metrics::compact()) {
+#ifdef __ANDROID__
+    // A phone stays a phone on its side (the desktop's sidebar and hover controls on a turned phone are a different
+    // app); a tablet gets the desktop layout.
+    const bool wantCompact = std::min(r.w, r.h) < 600;
+#else
+    const bool wantCompact = r.w < 600;
+#endif
+    if (const bool compact = wantCompact; compact != metrics::compact()) {
         metrics::setCompact(compact);
         Dispatcher::post([ref = life_.ref()] {
             if (!ref.expired() && ctx().router) ctx().router->navigate(ctx().router->current(), true);
@@ -2424,6 +2472,7 @@ void Shell::layout() {
         return;
     }
     bottomNav_->setVisible(false);
+    if (auto* toasts = ui::Toasts::hostOf(window())) toasts->bottomInset = metrics::playerBarH + 16;
     const float top = metrics::titleBarH, bottom = r.h - metrics::playerBarH;
     titleBar_->setRect({0, 0, r.w, top});
     if (connectMode_) {
@@ -2574,13 +2623,18 @@ void Shell::layoutCompact() {
     const Rect r = rect();
     // No player bar until something plays (nothing to show or control).
     const bool playing = ctx().player && ctx().player->current();
-    const float top = metrics::titleBarH, navY = r.h - BottomNav::kHeight,
-                barY = navY - (playing ? PlayerBar::kCompactH : 0.f);
+#ifdef __ANDROID__
+    const bool ime = ui::androidwin::imeShown();   // the keyboard up: the bottom bars step aside, the page gets the room
+#else
+    constexpr bool ime = false;
+#endif
+    const float top = metrics::titleBarH, navY = ime ? r.h : r.h - BottomNav::kHeight,
+                barY = navY - (playing && !ime ? PlayerBar::kCompactH : 0.f);
     titleBar_->setRect({0, 0, r.w, top});
     connect_->setVisible(false);
     sidebar_->setVisible(false);
     edge_->setVisible(false);
-    playerBar_->setVisible(playing && (!nowPlaying_ || npAnim_.running()));
+    playerBar_->setVisible(playing && !ime && (!nowPlaying_ || npAnim_.running()));
     playerBar_->setRect({0, barY, r.w, PlayerBar::kCompactH});
     bottomNav_->setRect({0, navY, r.w, BottomNav::kHeight});
     pageHost_->setRect({0, top, r.w, barY - top});
@@ -2597,7 +2651,9 @@ void Shell::layoutCompact() {
     nowPlayingView_->setTopInset(top);
     nowPlayingView_->setRect({0, 0, r.w, r.h});
     nowPlayingView_->setVisible(nowPlaying_ || npAnim_.running());
-    bottomNav_->setVisible(!nowPlaying_);
+    bottomNav_->setVisible(!nowPlaying_ && !ime);
+    // Toasts above the mini player and the navigation, not over them.
+    if (auto* toasts = ui::Toasts::hostOf(window())) toasts->bottomInset = r.h - barY + 12;
 }
 
 void Shell::paint(Canvas& c) {
@@ -2635,7 +2691,7 @@ void Shell::paint(Canvas& c) {
             if (t >= 0.999f) {
                 child->paint(c);
                 titleBar_->paint(c);
-            } else if (metrics::compact()) {
+            } else if (metrics::phone()) {
                 // A phone: Now Playing is a sheet sliding over the page (as phone players open from the mini player),
                 // not a second page dissolving into the first. Opening, its title bar rides with it; closing, the
                 // page's own title bar stays put above it.

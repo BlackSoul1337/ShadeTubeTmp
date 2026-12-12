@@ -186,9 +186,14 @@ private:
     bool heartSliding_ = false;   // laid out mid-slide: one more layout after the transition puts it in place
     std::string likedId_;         // the track the heart showed at the last sync() and whether it was liked: a change
     bool likedWas_ = false;       // of the same track plays the like feedback
+    // A phone's swipes over the compact bar (onWheel): up opens Now Playing, sideways skips. One action a swipe.
+    float swipeX_ = 0, swipeY_ = 0;
+    double swipeAt_ = 0;
+    bool swipeDone_ = false;
 
 public:
     bool onMouseDown(const ui::MouseEvent& e) override;
+    bool onWheel(float dy, float dx, const ui::MouseEvent& e) override;
     void onMouseMove(const ui::MouseEvent& e) override;
     void onMouseLeave() override;
     LPCWSTR cursor() const override { return infoHover_ ? IDC_HAND : IDC_ARROW; }

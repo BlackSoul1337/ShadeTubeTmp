@@ -305,6 +305,7 @@ struct Window::Gtk {
     std::set<UINT> keysDown;            // for KeyEvent::repeat
     bool keyboardShown = false;
     bool imeSearch = false;             // the keyboard shows a search key (the focused field searches)
+    bool imeVisible = false;            // the soft keyboard is up (the window's insets; Android 11 and later)
     bool revealFocus = false;
     bool partial = false;   // the last frame painted only `clips` (device pixels; `areas`: their bounds)
     Rect areas{};
@@ -470,6 +471,13 @@ struct WindowGtkAccess {
         return {static_cast<float>((n * stx - st * sx) / den), static_cast<float>((n * sty - st * sy) / den)};
     }
 
+    // Whether the widget under the finger (or one around it) is dragged by a sideways move.
+    static bool dragsByTouch(Window& w, Point p) {
+        for (Widget* t = w.hitTest(p); t; t = t->parent_)
+            if (t->dragsByTouch()) return true;
+        return false;
+    }
+
     static void stopLongPress(Window& w) {
         auto& g = *w.gtk_;
         if (g.longPress) g_source_remove(g.longPress);
@@ -511,7 +519,19 @@ struct WindowGtkAccess {
                 // The content starts moving from here, not with a jump of the slop: the first delta is what lies past it.
                 const float k = (dist - kSlopDip) / dist;
                 const Point past{g.down.x + dx * (1 - k), g.down.y + dy * (1 - k)};
-                if (std::abs(dy) >= std::abs(dx)) {
+                const bool sideways = std::abs(dy) < std::abs(dx);
+                const bool hscroll = sideways && wheel(w, g.down, 0, -(dx > 0 ? std::max(0.5f, dx * k) : std::min(-0.5f, dx * k)) / kNotchDip, 0);
+                if (hscroll) {
+                    g.touch = Gtk::Touch::HScroll;
+                    g.last = p;
+                    g.samples.push_back({now, p});
+                    return;
+                }
+                if (sideways && dragsByTouch(w, g.down)) {
+                    press(w, g.down, MouseButton::Left, 1);   // a slider / the seek bar: pressed where the finger came down
+                    g.touch = Gtk::Touch::Drag;
+                } else {
+                    // A slanted swipe over a list scrolls it: it never plays the track or opens the card it crossed.
                     g.touch = Gtk::Touch::Scroll;
                     g.last = past;
                     // Scrolling the page puts the keyboard away (as phone apps do): the field keeps its text.
@@ -520,14 +540,6 @@ struct WindowGtkAccess {
                         w.setFocus(nullptr);
                         syncKeyboard(w);
                     }
-                } else if (wheel(w, g.down, 0, -(dx > 0 ? std::max(0.5f, dx * k) : std::min(-0.5f, dx * k)) / kNotchDip, 0)) {
-                    g.touch = Gtk::Touch::HScroll;
-                    g.last = p;
-                    g.samples.push_back({now, p});
-                    return;
-                } else {
-                    press(w, g.down, MouseButton::Left, 1);   // a slider / the seek bar: pressed where the finger came down
-                    g.touch = Gtk::Touch::Drag;
                 }
             }
             if (g.touch == Gtk::Touch::Scroll || g.touch == Gtk::Touch::HScroll) {
@@ -560,9 +572,10 @@ struct WindowGtkAccess {
                                  std::abs(g.down.y - g.lastTap.y) <= kDoubleTapDip;
                 showPressed(w, g.down);   // a quick tap shows it too, for a moment
                 press(w, g.down, MouseButton::Left, dbl ? 2 : 1);
-                // Back puts the keyboard away with the field still focused: a tap on that field brings it back.
+                // The keyboard put away with the field still focused (Android 10, which doesn't tell when): a tap on
+                // that field brings it back. A tap on a field whose keyboard is up leaves the input method be.
                 Rect caret;
-                if (w.focus_ && w.focus_->caretRect(caret))
+                if (!g.imeVisible && w.focus_ && w.focus_->caretRect(caret))
                     for (Widget* t = w.hitTest(g.down); t; t = t->parent_)
                         if (t == w.focus_) {
                             g.keyboardShown = false;
@@ -725,15 +738,40 @@ struct WindowGtkAccess {
 
     static void foreground(Window& w, bool on) {
         if (on) {
-            w.gtk_->keyboardShown = false;   // the system hid it meanwhile
+            auto& g = *w.gtk_;
+            // Back from the launcher: the system put the keyboard away, and it stays away (a tap on the field brings it
+            // back). The field lets go first, so the activity stops asking for a keyboard too.
+            if (g.keyboardShown && w.focus_) {
+                w.setFocus(nullptr);
+                syncKeyboard(w);
+            }
+            g.keyboardShown = false;   // the system hid it meanwhile
+            g.imeVisible = false;
             syncKeyboard(w);
             w.invalidate();
         }
         if (w.onMinimizeChanged) w.onMinimizeChanged(!on);
     }
 
+    static bool imeShown(const Window& w) { return w.gtk_->imeVisible; }
+
+    static void imeVisible(Window& w, bool on) {
+        auto& g = *w.gtk_;
+        const bool was = g.imeVisible;
+        g.imeVisible = on;
+        // Put away by the user (Back, the home gesture) while a field wanted it: the field lets go, or Android shows the
+        // keyboard again on the next focus change (a notification shade, coming back from the launcher).
+        if (was && !on && g.keyboardShown && w.focus_) {
+            w.setFocus(nullptr);
+            syncKeyboard(w);
+        }
+        if (w.root_) w.root_->requestLayout();   // the phone's bottom bars hide above the keyboard
+        w.invalidate();
+    }
+
     static void back(Window& w) {
-        if (!w.overlays_.empty()) {
+        // A menu, sheet or dialog: Esc closes it. A toast's layer (it stays once shown) or a drag ghost isn't one.
+        if (w.hasModal()) {
             androidwin::key(111, 0, 0, true);   // Esc closes the topmost overlay
             androidwin::key(111, 0, 0, false);
         } else if (w.onNavButton) {
@@ -836,6 +874,17 @@ void deleteBefore(int before) {
         key(67, 0, 0, false);
     }
 }
+
+void imeVisible(bool on) {
+    if (!g_bound) return;
+    try {
+        WindowGtkAccess::imeVisible(*g_bound, on);
+    } catch (const std::exception& e) {
+        ST_LOG_ERROR("ui", "keyboard visibility handler failed: {}", e.what());
+    }
+}
+
+bool imeShown() { return g_bound && WindowGtkAccess::imeShown(*g_bound); }
 
 void back() {
     if (!g_bound) return;

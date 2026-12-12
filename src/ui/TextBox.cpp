@@ -101,7 +101,12 @@ size_t TextBox::indexAt(float x) {
 
 bool TextBox::onMouseDown(const MouseEvent& e) {
     if (e.button != MouseButton::Left) return false;
-    if (look_ == Look::Search && !text_.empty() && clearRect().contains(e.pos)) {
+#ifdef __ANDROID__
+    const Rect clearHit = clearRect().inset(-10, -12);   // a finger's 44-48 DIP around the drawn "×"
+#else
+    const Rect clearHit = clearRect();
+#endif
+    if (look_ == Look::Search && !text_.empty() && clearHit.contains(e.pos)) {
         apply({}, 0, Kind::Other);   // undoable: Ctrl+Z brings the query back
         return true;
     }

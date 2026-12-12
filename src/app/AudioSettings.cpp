@@ -81,6 +81,7 @@ std::wstring dbText(float db) {
 class EqualizerView : public ui::Widget {
 public:
     EqualizerView() { focusable = true; }
+    bool dragsByTouch() const override { return true; }
     std::function<void()> onChange;   // after Settings (and the engine) took a new value
 
     float preferredHeight(float) override { return 252; }

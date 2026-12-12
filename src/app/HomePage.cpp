@@ -627,11 +627,13 @@ public:
     }
     ~HomePage() override { home::setEditing(false); }   // editing ends with the page
 
+#ifdef __ANDROID__
     void paint(Canvas& c) override {
         ScrollPage::paint(c);
-        // A new track went into the history while the page stays (a phone keeps Home open): "Son çalınanlar"
-        // follows it, after this frame.
-        if (sections_ && !recentPosted_ && recentKey() != recentKey_) {
+        // A new track went into the history while the page stays (a phone keeps Home open under Now Playing): "Son
+        // çalınanlar" follows it, after this frame. Not while the page is being edited. A desktop keeps the shelf as
+        // it was built (it rebuilds when the page is opened again).
+        if (sections_ && !sections_->editing() && !recentPosted_ && recentKey() != recentKey_) {
             recentPosted_ = true;
             Dispatcher::post([this, ref = life_.ref()] {
                 if (ref.expired()) return;
@@ -640,6 +642,7 @@ public:
             });
         }
     }
+#endif
 
 private:
     static std::string recentKey() {

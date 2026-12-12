@@ -205,8 +205,10 @@ struct TouchAccess {
 
 bool touch::begin() {
     bool stopped = false;
-    if (g_touched) {
-        stopped = g_touched->flinging();
+    // A finger stops a fling it lands on. Any other motion of that scroller (the lyrics following the song, a glide
+    // to a line) goes on: a tap elsewhere doesn't freeze it.
+    if (g_touched && g_touched->flinging()) {
+        stopped = true;
         TouchAccess::physics(*g_touched).stop(frame::realNow());
     }
     g_touched = nullptr;

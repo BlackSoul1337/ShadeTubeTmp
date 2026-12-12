@@ -136,6 +136,8 @@ private:
     Acrylic material_;
     Anim exit_;
     bool closing_ = false;
+    float pull_ = 0;      // a phone's sheet: the finger pulling it down from the top of its list (onWheel)
+    double pullAt_ = 0;
     // Hover timers: a submenu opens after resting on its item, an open one closes after the pointer rested on
     // another item of its parent.
     struct Pending {

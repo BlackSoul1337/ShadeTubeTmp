@@ -138,6 +138,15 @@ inline const float& pageTop = detail::g_page.top;
 // The compact layout: a phone-sized window (Shell, under 600 DIPs wide; Android phones). No sidebar, a bottom
 // navigation bar, a one-row player bar, full-width panels, narrow page margins. Pages built after a change use it.
 inline bool compact() { return detail::g_compact; }
+// The compact layout on a phone (Android): the phone-only touches (Now Playing as a sheet, its one-column layout).
+// A narrow desktop window keeps the desktop's look.
+inline bool phone() {
+#ifdef __ANDROID__
+    return compact();
+#else
+    return false;
+#endif
+}
 inline void setCompact(bool on) {
     detail::g_compact = on;
     detail::g_page = on ? detail::PageMargins{16, 16} : detail::PageMargins{};

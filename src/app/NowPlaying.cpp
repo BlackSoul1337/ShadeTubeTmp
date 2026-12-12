@@ -819,12 +819,12 @@ void NowPlayingView::layout() {
         y += playSize + kUtilGap;
         utilRow = {blockX, y, blockW, kUtilH};
         columnRect_ = {padX + leftW + gap, padTop, w - padX - (padX + leftW + gap), h - padTop - padBottom};
-    } else if (gfx::metrics::compact()) {
+    } else if (gfx::metrics::phone()) {
         // A phone (Shell's compact layout): one column, the way phone players are laid out. The cover across the
         // width, the title under it, the seek bar across, the transport spread over the width with a large play
         // button (thumb-sized targets), the utilities centered under it; the tabs below take what is left.
         constexpr float kTitleGap = 18, kSeekGap = 14, kSeekH = 24, kTransGap = 10, kUtilGap = 8, kUtilH = 40;
-        constexpr float kMinColumn = 220;   // the tab row and a few lines of lyrics / queue rows
+        constexpr float kMinColumn = 120;   // the tab row and two lines of lyrics: the cover takes the rest
         const float pad = 20, iw = w - 2 * pad;
         transport = 44;
         playSize = 64;
@@ -902,7 +902,8 @@ void NowPlayingView::layout() {
     totalRect_ = {seekRow.right() - 46, seekRow.y, 46, seekRow.h};
     seek_->setRect({seekRow.x + 46 + 12, seekRow.cy() - 8, seekRow.w - 2 * (46 + 12), 16});
     // Transport: centered under the cover (wide, a phone), from the left (compact).
-    const bool phone = !wide_ && gfx::metrics::compact();
+    const bool phone = !wide_ && gfx::metrics::phone();
+    seek_->hitPadding = phone ? 16.f : 8.f;   // a phone: a 48 DIP band a thumb can find (the line stays thin)
     {
         const float total = 4 * transport + playSize + 4 * gapT;
         float x = wide_ || phone ? std::round(transRow.cx() - total * 0.5f) : transRow.x;
@@ -2214,8 +2215,21 @@ void NowPlayingView::leaveTo(const std::function<void()>& go) {
     if (run) run();
 }
 
-bool NowPlayingView::onWheel(float dy, float, const ui::MouseEvent& e) {
+bool NowPlayingView::onWheel(float dy, float dx, const ui::MouseEvent& e) {
     const gfx::Point lp{e.pos.x - rect().x, e.pos.y - rect().y};
+    // A phone: a finger pulling the player down (over anything but the lyrics / queue) closes it, as phone players do.
+    // The touch code's steps are 120 DIP notches; a quarter second's pause starts a new pull.
+    if (gfx::metrics::phone() && !contentRect_.contains(lp) && dx == 0) {
+        const double now = ui::frame::realNow();
+        if (now - pullAt_ > 250) pullDown_ = 0, pullDone_ = false;
+        pullAt_ = now;
+        pullDown_ += dy * 120;
+        if (!pullDone_ && pullDown_ > 72) {
+            pullDone_ = true;
+            ctx().toggleNowPlaying(false);
+        }
+        return true;
+    }
     if (dy == 0 || !contentRect_.contains(lp)) return false;
     if (shownTab_ == Tab::Lyrics && !lines_.empty()) {
         scroll_.wheel(dy, 90.f, contentRect_.h * 0.8f);   // glides on from wherever the follow motion is

@@ -157,6 +157,8 @@ public:
     }
     // Text input: Enter searches (a soft keyboard shows a search key for it).
     virtual bool searchesOnEnter() const { return false; }
+    // Touch: a finger that moves sideways over it drags it (a slider). Others leave that gesture to scrolling.
+    virtual bool dragsByTouch() const { return false; }
 
     void focus();
 

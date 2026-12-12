@@ -246,6 +246,7 @@ inline constexpr double kWaveFrameMs = 25;
 // that bar is on screen), so a paused or covered bar draws nothing.
 class Slider : public Widget {
 public:
+    bool dragsByTouch() const override { return true; }
     enum class Look { Seek, Volume, Plain, Wave };
     explicit Slider(Look look = Look::Seek);
 
@@ -304,6 +305,7 @@ private:
 // Hi-fi volume knob: 36 ring, 2x12 accent indicator, -135..+135 deg; drag vertically or scroll.
 class Knob : public Widget {
 public:
+    bool dragsByTouch() const override { return true; }
     Knob() { focusable = true; }
     std::function<void(float)> onChange;
     void setValue(float v);

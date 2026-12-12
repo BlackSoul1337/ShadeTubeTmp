@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwctype>
 #include <unordered_map>
 
 namespace st::ui {
@@ -52,6 +53,16 @@ float padTop() { return asSheet() ? kSheetTop : kPadY; }
 float padBottom() { return asSheet() ? kSheetBottom : kPadY; }
 float iconSize() { return asSheet() ? 22.f : kIcon; }
 float iconGap() { return asSheet() ? 16.f : kIconGap; }
+// A keyboard shortcut's hint ("Ctrl+L", "Enter", "F2"), which a phone hides; a short note ("Normal") stays.
+bool keyHint(const std::wstring& h) {
+    if (h.empty()) return false;
+    for (const wchar_t* k : {L"Ctrl", L"Shift", L"Alt", L"Cmd", L"\u2318", L"Win+"})
+        if (h.find(k) != std::wstring::npos) return true;
+    for (const wchar_t* k : {L"Enter", L"Delete", L"Del", L"Esc", L"Space", L"Tab", L"Backspace", L"Home", L"End"})
+        if (h == k) return true;
+    if (h.size() >= 2 && h.size() <= 3 && h[0] == L'F' && std::iswdigit(h[1])) return true;
+    return h.size() == 1;
+}
 
 // An item's tooltip: an invisible child over the item, so the Window's hover delay and placement apply. The pointer
 // still drives the menu's own highlight.
@@ -209,7 +220,7 @@ std::unique_ptr<Menu::Panel> Menu::makePanel(std::vector<MenuItem> items, Panel*
     p->parentItem = parentItem;
     for (auto& it : p->items) {
         p->labels.emplace_back(shownLabel(it), asSheet() ? type::bodyRegular.withSize(16) : type::secondary);
-        p->hints.emplace_back(it.shortcut, type::monoMeta);
+        p->hints.emplace_back(asSheet() && keyHint(it.shortcut) ? std::wstring() : it.shortcut, type::monoMeta);
         p->tips.push_back(it.tooltip.empty() || it.separator ? nullptr : add<TipZone>(this, it.tooltip));
         if (it.separator) continue;
         p->iconCol = p->iconCol || !it.icon.empty();
@@ -623,6 +634,24 @@ void Menu::onMouseLeave() {
 bool Menu::onWheel(float dy, float, const MouseEvent& e) {
     if (closing_ || dy == 0) return true;
     pointer_ = fromWindow(e.windowPos);
+    if (asSheet()) {
+        // A sheet pulled down from the top of its list (its handle, or rows that don't scroll) goes away, as phone
+        // sheets do. The finger's steps come as 120 DIP notches; a quarter second's pause starts a new pull.
+        Panel* p = panelAt(pointer_);
+        const double now = frame::realNow();
+        if (now - pullAt_ > 250) pull_ = 0;
+        pullAt_ = now;
+        if (!p || p->scroll.target() <= 0.5f) {
+            pull_ += dy * 120;
+            if (pull_ > 72) {
+                close();
+                return true;
+            }
+            if (dy > 0) return true;   // at the top: nothing above to scroll to
+        } else {
+            pull_ = 0;
+        }
+    }
     if (Panel* p = panelAt(pointer_)) {
         const float viewH = viewRect(*p).h;
         if (p->rowsH > viewH) p->scroll.wheel(dy, itemH() * 3, viewH);

@@ -161,14 +161,14 @@ bool TrackSwap::update(const player::Player* p) {
 TrackSwap::Layer TrackSwap::outgoing() const {
     const float t = t_.value();
     if (t >= 1.f) return {0, 0};
-    const float u = std::clamp(t / (gfx::metrics::compact() ? kPhoneSwapSplit : 0.55f), 0.f, 1.f);
+    const float u = std::clamp(t / (gfx::metrics::phone() ? kPhoneSwapSplit : 0.55f), 0.f, 1.f);
     return {1 - u, -dir_ * kSwapShift * ui::ease(ui::Ease::Accelerate, u)};
 }
 
 TrackSwap::Layer TrackSwap::incoming() const {
     // A phone: the old title is gone before the new one shows (two titles over each other read as one garbled line
     // on a narrow screen); a desktop overlaps them a little.
-    const float from = gfx::metrics::compact() ? kPhoneSwapSplit : 0.3f;
+    const float from = gfx::metrics::phone() ? kPhoneSwapSplit : 0.3f;
     const float u = std::clamp((t_.value() - from) / (1 - from), 0.f, 1.f);
     const float e = ui::ease(ui::Ease::Decelerate, u);
     return {e, dir_ * kSwapShift * (1 - e)};
@@ -239,7 +239,7 @@ bool MediaCard::onMouseDown(const ui::MouseEvent& e) {
         return false;
     }
     if (e.button != ui::MouseButton::Left) return false;
-    playPressed_ = onPlay && playRect().contains(e.pos);
+    playPressed_ = onPlay && !features::touch && playRect().contains(e.pos);   // touch: the hover play isn't drawn
     (playPressed_ ? playPressA_ : press_).to(1, ui::motion::microMs(80));
     invalidate();
     return true;
@@ -251,7 +251,7 @@ void MediaCard::onMouseUp(const ui::MouseEvent& e) {
     playPressed_ = false;
     invalidate();
     if (!rect().contains(e.pos)) return;
-    if (onPlay && playRect().contains(e.pos)) {
+    if (onPlay && !features::touch && playRect().contains(e.pos)) {
         pagetx::arm(cover());   // "#play" opens the page too
         onPlay();
     } else if (onOpen) {
@@ -272,7 +272,7 @@ bool MediaCard::coverFor(const std::string& key, SharedCover& out) {
 }
 
 void MediaCard::onMouseMove(const ui::MouseEvent& e) {
-    const bool hot = onPlay && playRect().contains(e.pos);
+    const bool hot = onPlay && !features::touch && playRect().contains(e.pos);
     if (hot != playHot_) {
         playHot_ = hot;
         playHotA_.to(hot ? 1.f : 0.f, ui::motion::microMs(ui::motion::fast));
@@ -340,7 +340,7 @@ void MediaCard::paint(Canvas& c) {
             c.fillPill(pill, accent().base);
             c.text(badge_, pill.inset(6, 0), accent().onAccent, gfx::VAlign::Center);
         }
-        if (onPlay)
+        if (onPlay && !features::touch)
             ui::card::paintPlay(c, playRect(), {h, playHotA_.value(), playPressA_.value()}, accent().base, accent().hover,
                                 accent().onAccent);
     }
@@ -1245,8 +1245,10 @@ void TrackTable::paintRow(Canvas& c, int i, const Rect& r, const Layout& cl) {
     const float hv = hoverFade_.of(i);   // the hover look fades in / out (ui::HoverFade)
     // The row actions show on the hovered row and on the keyboard cursor's.
     const bool cursorRow = keyboardFocused() && i == std::clamp(anchor_, 0, static_cast<int>(view_.size()) - 1);
-    const float act = std::max(hv, cursorRow ? 1.f : 0.f);
+    // Touch has no hover: the row shows only its "more" dots, always (a tap must not reach what isn't drawn).
+    const float act = features::touch ? 0.f : std::max(hv, cursorRow ? 1.f : 0.f);
     const float slide = (1.f - ui::ease(ui::Ease::Decelerate, act)) * 6.f;   // the actions slide in 6 DIP from the right
+    const float moreA = features::touch ? 1.f : act;
     auto& tx = rowText(i);
     const RowMetrics m = rowMetrics();
     // Unplayable and blocked (kara liste) rows are dimmed; a blocked row still plays when picked directly. Rows of this
@@ -1360,7 +1362,8 @@ void TrackTable::paintRow(Canvas& c, int i, const Rect& r, const Layout& cl) {
             c.icon("queue", slotIcon(cl.queue, r, slide), actionInk(Hit::Queue).mulAlpha(act));
     }
     c.text(tx.dur, {cl.dur, r.y, cl.durW, r.h}, col.fgSecondary.mulAlpha(alpha), gfx::VAlign::Center);
-    if (act > 0.001f) c.icon("more", slotIcon(cl.more, r, slide), actionInk(Hit::More).mulAlpha(act));
+    if (moreA > 0.001f)
+        c.icon("more", slotIcon(cl.more, r, features::touch ? 0.f : slide), actionInk(Hit::More).mulAlpha(moreA));
 }
 
 void TrackTable::paint(Canvas& c) {
@@ -1432,6 +1435,16 @@ TrackTable::Hit TrackTable::hitAt(int i, gfx::Point p) {
     const auto& t = tracks_[view_[i]];
     if (p.x >= cl.num && p.x < cl.num + cl.numW) return Hit::Number;
     const bool rec = t.recommended && onAddRecommended;
+    if constexpr (features::touch) {
+        // Only what a finger can see answers: the right end of the row (the duration and the dots) opens the menu, a
+        // drawn heart (liked) or "+" takes its tap. The rest of the row plays.
+        if (p.x >= cl.dur && p.y >= rr.y && p.y < rr.bottom()) return Hit::More;
+        if (Rect{cl.heart, rr.y, trackcols::kActionW, rr.h}.contains(p)) {
+            if (rec) return Hit::RecAdd;
+            if (ctx().library.isLiked(t.id)) return Hit::Heart;
+        }
+        return Hit::None;
+    }
     if (slotRect(cl.more, rr).contains(p)) return Hit::More;
     if (slotRect(cl.heart, rr).contains(p)) {
         if (rec) return Hit::RecAdd;

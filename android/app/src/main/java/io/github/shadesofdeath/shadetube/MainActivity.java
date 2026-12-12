@@ -69,6 +69,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeCommitText(String text);
     native void nativeDeleteBefore(int before);
     native void nativeBack();
+    native void nativeImeVisible(boolean visible);   // the soft keyboard came up / went away (Back, the launcher...)
     native void nativeOpenLink(String link);
     static native void nativeLoginResult(String cookieHeader);
     static native void nativeMediaButton(int button);   // Smtc_android.cpp (Media.java's session and notification)
@@ -110,6 +111,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 t = bars.top;
                 r = bars.right;
                 b = Math.max(bars.bottom, ime.bottom);
+                boolean imeShown = insets.isVisible(WindowInsets.Type.ime());
+                if (imeShown != imeVisible) {
+                    imeVisible = imeShown;
+                    nativeImeVisible(imeShown);
+                }
             } else {
                 l = insets.getSystemWindowInsetLeft();
                 t = insets.getSystemWindowInsetTop();
@@ -218,6 +224,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // ---- called by the native code (any thread)
 
     private volatile boolean keyboardWanted;
+    private boolean imeVisible;   // UI thread: the soft keyboard as the window's insets last showed it
     private volatile boolean imeSearch;   // the focused field searches: the keyboard's Enter key is a search key
 
     public void setImeSearch(boolean search) {
