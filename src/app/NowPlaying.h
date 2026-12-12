@@ -216,6 +216,8 @@ private:
         int line = -1;
         gfx::Text text;
         gfx::TextShape shape;
+        float rowsWidth = -1;   // sameRows is for this width
+        bool sameRows = true;   // breaks into the same rows as the small style (lyricsview::sameRows)
     };
     std::vector<Big> big_;
     Big* bigFor(int line);               // created on demand

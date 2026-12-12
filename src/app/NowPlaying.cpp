@@ -1211,6 +1211,7 @@ NowPlayingView::Big* NowPlayingView::bigFor(int line) {
     slot->line = line;
     slot->text = gfx::Text(lines_[line].text(), wide_ ? type::lyricActive : type::lyricActive.withSize(32), wrap);
     slot->shape.reset();
+    slot->rowsWidth = -1;
     return slot;
 }
 
@@ -1360,26 +1361,29 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
     motion_.setActive(active_, kDim, fade < 0.05f);
     const gfx::TextStyle& smallStyle = lines_.empty() ? type::lyricInactive : lines_[0].style();
     const float ratio = (wide_ ? type::lyricActive.size : 32.f) / smallStyle.size;   // the big style's size to the small one's
-    // Growing / shrinking: the small layout scaled up and the big one scaled down to the same size `k`, cross-faded by
-    // `w` (the weight changes with it) in a short stretch around the middle, so the two - whose letters differ in width
-    // and may wrap differently - are seen together only briefly.
-    auto grow = [&](float e, float& k, float& w) {
-        k = ui::lerp(1.f, ratio, e);
-        w = lyricsview::smoothstep(0.35f, 0.65f, e);
-    };
+    // Growing / shrinking: the small layout scaled up and the big one scaled down to the same size, cross-faded with
+    // the weight (lyricsview::growth: also when the big style wraps into more rows, without a jump).
     auto bigHeight = [&](int i) -> float {
         Big* b = bigFor(i);
         return b ? b->text.measure(area.w).h : lineHeight(i, area.w) * ratio;
     };
+    auto grow = [&](int i, float e) {
+        const float h0 = lyricsview::ceilPx(c, lineHeight(i, area.w)), h1 = lyricsview::ceilPx(c, bigHeight(i));
+        bool same = true;
+        if (Big* b = bigFor(i)) {
+            if (b->rowsWidth != area.w) {
+                b->sameRows = lyricsview::sameRows(lines_[i], b->text, area.w);
+                b->rowsWidth = area.w;
+            }
+            same = b->sameRows;
+        }
+        return lyricsview::growth(e, ratio, h0, h1, lines_[i].measure(area.w).w, area.w, same);
+    };
     // A line's main height at emphasis e: what is drawn of it (whole pixels at rest).
     auto mainH = [&](int i, float e) {
-        const float h0 = lyricsview::ceilPx(c, lineHeight(i, area.w));
-        if (e <= 0.f) return h0;
-        const float h1 = lyricsview::ceilPx(c, bigHeight(i));
-        if (e >= 1.f) return h1;
-        float k = 1, w = 0;
-        grow(e, k, w);
-        return ui::lerp(h0 * k, h1 * k / ratio, w);
+        if (e <= 0.f) return lyricsview::ceilPx(c, lineHeight(i, area.w));
+        if (e >= 1.f) return lyricsview::ceilPx(c, bigHeight(i));
+        return grow(i, e).height;
     };
     // Layout all lines (heights cached) and find where the sung line will be once the change has eased out.
     const float gap = wide_ ? 18.f : 14.f;
@@ -1460,12 +1464,10 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
         if (!big) {
             lyricsview::draw(c, lines_[i], shapes_[i], area.w, {{lr.x, lr.y}, 1.f, {ax, 0}}, colr, ratio);
         } else {
-            // Alphas such that where both cover a pixel it gets colr's.
-            float k = 1, w = 0;
-            grow(e, k, w);
-            const float a1 = colr.a * w;
-            const float a0 = a1 < 0.999f ? colr.a * (1.f - w) / (1.f - a1) : 0.f;
-            const lyricsview::Place atSmall{{lr.x, lr.y}, k, {ax, 0}}, atLarge{{lr.x, lr.y}, k / ratio, {ax, 0}};
+            const lyricsview::Growth g = grow(i, e);
+            float a0 = 0, a1 = 0;
+            g.alphas(colr.a, a0, a1);
+            const lyricsview::Place atSmall{{lr.x, lr.y}, g.small, {ax, 0}}, atLarge{{lr.x, lr.y}, g.big, {ax, 0}};
             if (a0 > 0.002f) {
                 if (wordTimed) wordFill(lines_[i], shapes_[i], atSmall, colr.withAlpha(a0));
                 else lyricsview::draw(c, lines_[i], shapes_[i], area.w, atSmall, colr.withAlpha(a0), ratio);

@@ -3985,8 +3985,14 @@ player. Tested by `lyricsview_test`.
   emphasis, the scroll heads for where the sung line will be once it settled.
   - Now Playing: a growing / shrinking line is drawn twice at the same visual size - the small layout scaled up and the
     big one (`Big`, made on demand for the lines in a change) scaled down - cross-faded in a short stretch around the
-    middle (`smoothstep(0.35, 0.65)`), so the weights' different letter widths and wraps show together only for ~60 ms;
-    alphas are set so that where both cover a pixel it gets the line's alpha. The line's height is what is drawn of it.
+    middle (`smoothstep(0.35, 0.65)`), so the weights' different letter widths show together only for ~60 ms; alphas
+    are set so that where both cover a pixel it gets the line's alpha. The line's height is what is drawn of it. When
+    the big style breaks the line elsewhere (`lyricsview::sameRows` compares the rows' lengths, cached per `Big` and
+    width: a line that fits on one small row but takes two big ones, or the same count broken at other words, CJK
+    alike), `lyricsview::growth` changes course: the height follows the emphasis evenly the whole way, so the lines
+    under it glide instead of jumping by a row half way; the small layout stops growing at the area's edge instead of
+    running past it; and the small wrap fades out (`0.25-0.65`) while the big one fades in (`0.35-0.75`), both over a
+    quarter visible only around the middle. Lines keep the full width at rest.
   - Full screen: lines not sung rest at 90 % (scaled around their top center), the sung line grows to 100 % and its
     fill: `drawFill` draws each row once with a gradient brush - the accent up to where the sung part has reached, the
     line's color after it, a soft edge 0.6 em wide - instead of the clip; a line handing over keeps its full fill while
@@ -6876,7 +6882,8 @@ differs from GitHub's asset digest or from the `sha256:` line in the notes.
   observed (a fixture stands in). Korean skips the grammar-dependent rules (ㄴ insertion, nouns keeping ㅎ, the ㄼ
   exceptions); Chinese is not romanized. Not in the mini player or the lyrics share card.
 - **Lyrics rendering** (3.62): while a Now Playing line grows or shrinks, its two styles are seen together for ~60 ms;
-  when the big style wraps a line into more rows than the small one, that moment shows both wraps. Lines with color emoji
+  when the big style breaks a line at other words, the two wraps fade through each other around the middle of the
+  change (smoothly, no jump; a short dimmer moment). Lines with color emoji
   are drawn as text (16-level edges, no fill gradient per row beyond a clip). Geometry antialiasing has no gamma
   correction: light text on a dark ground carries ~3 % less ink than DirectWrite's bitmap glyphs (it matches
   DirectWrite's own outline mode).
