@@ -8,7 +8,7 @@
 // swaps red and blue). The widgets, layout and painting are the same code as everywhere (Window.cpp).
 //
 // - One surface (ui/AndroidWindow.h): the first shown window draws on it, full screen inside the system bars (the
-//   activity pads the SurfaceView by the bars' insets). One DIP is one Android dp (DisplayMetrics.density).
+//   activity pads the SurfaceView by the bars' insets). One DIP is 1.1 Android dp (kPhoneScale, Window::dpiScale).
 // - Frames on demand: the same GLib frame pump as on Linux renders a window that needsFrame() before the loop sleeps;
 //   eglSwapBuffers (the fallback: ANativeWindow_unlockAndPost) paces frames to the display.
 // - Touch is turned into the mouse input the widgets know:
@@ -1187,7 +1187,12 @@ bool Window::renderToPng(const std::wstring& path) {
     return ok;
 }
 
-float Window::dpiScale() const { return android::density(); }
+// A phone is held closer than a desktop monitor but read at a glance, often in one hand: the desktop's sizes (13 DIP
+// body text, 34 DIP rows) come out small. One DIP is 1.1 dp here, so text and touch targets land near Material's
+// sizes (14 sp body, 48 dp targets) while every page keeps its proportions. Arayüz ölçeği still applies on top.
+constexpr float kPhoneScale = 1.1f;
+
+float Window::dpiScale() const { return android::density() * kPhoneScale; }
 
 void Window::setZoom(float zoom) {
     zoom = std::clamp(zoom, 0.5f, 3.f);
@@ -1242,7 +1247,7 @@ void Window::simulateText(std::wstring_view text) {
 void Window::resizeClient(float, float) {}
 
 void Window::resized() {
-    scale_ = android::density() * zoom_;
+    scale_ = dpiScale() * zoom_;
     if (this == g_bound && g_surfW > 0) {
         widthDip_ = g_surfW / scale_;
         heightDip_ = g_surfH / scale_;
