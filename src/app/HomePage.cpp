@@ -627,7 +627,33 @@ public:
     }
     ~HomePage() override { home::setEditing(false); }   // editing ends with the page
 
+    void paint(Canvas& c) override {
+        ScrollPage::paint(c);
+        // A new track went into the history while the page stays (a phone keeps Home open): "Son çalınanlar"
+        // follows it, after this frame.
+        if (sections_ && !recentPosted_ && recentKey() != recentKey_) {
+            recentPosted_ = true;
+            Dispatcher::post([this, ref = life_.ref()] {
+                if (ref.expired()) return;
+                recentPosted_ = false;
+                refreshRecent();
+            });
+        }
+    }
+
 private:
+    static std::string recentKey() {
+        const auto& h = ctx().library.history();
+        return h.empty() ? std::string() : h.front().track.album.id;
+    }
+    void refreshRecent() {
+        recentKey_ = recentKey();
+        if (!sections_) return;
+        if (auto* recent = sections_->reset("recent")) addRecentShelf(recent);
+        sections_->arrange();
+        scroll_->contentChanged();
+    }
+
     // The movable sections under the greeting / hero / quick access, with the pinned shelf first and the support card.
     home::Sections* beginSections(ui::Column* c) {
         sections_ = c->add<home::Sections>();
@@ -763,6 +789,7 @@ private:
 
         // --- Son çalınanlar (local history).
         addRecentShelf(s->add("recent", tr(L"Son çalınanlar")));
+        recentKey_ = recentKey();
 
         // --- Senin için listeler.
         smart::addSection(s->add("smart", tr(L"Senin için listeler")), home::shelfRow);
@@ -977,6 +1004,8 @@ private:
     }
 
     home::Sections* sections_ = nullptr;   // the movable sections of the current build (app/HomeCustomize)
+    std::string recentKey_;                // the history's newest album when "Son çalınanlar" was built
+    bool recentPosted_ = false;
     std::vector<std::string> skipped_;     // hidden sections whose data was not fetched
     Lifetime netLife_;            // the open catalog's load (its sections: group "net")
     std::vector<Artist> forYou_;  // YouTube Music: artists related to the one played most here
