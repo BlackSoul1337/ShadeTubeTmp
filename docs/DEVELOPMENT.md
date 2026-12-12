@@ -3985,12 +3985,8 @@ player. Tested by `lyricsview_test`.
   emphasis, the scroll heads for where the sung line will be once it settled.
   - Now Playing: a growing / shrinking line is drawn twice at the same visual size - the small layout scaled up and the
     big one (`Big`, made on demand for the lines in a change) scaled down - cross-faded in a short stretch around the
-    middle (`smoothstep(0.35, 0.65)`), so the weights' different letter widths show together only for ~60 ms; alphas
-    are set so that where both cover a pixel it gets the line's alpha. The line's height is what is drawn of it. Synced
-    lines wrap at rest where the big style wraps them (`matchSungRows`: `gfx::hardenRowBreaks` turns the space that
-    ends each of the big layout's rows into a newline, same length so the word times still match): a line that fits on
-    one small row but takes two big ones rests on two, and growing only scales it. Before, the small layout grew past
-    the area's width and the big one swapped in with its second row half way, the lines under it jumping down.
+    middle (`smoothstep(0.35, 0.65)`), so the weights' different letter widths and wraps show together only for ~60 ms;
+    alphas are set so that where both cover a pixel it gets the line's alpha. The line's height is what is drawn of it.
   - Full screen: lines not sung rest at 90 % (scaled around their top center), the sung line grows to 100 % and its
     fill: `drawFill` draws each row once with a gradient brush - the accent up to where the sung part has reached, the
     line's color after it, a soft edge 0.6 em wide - instead of the clip; a line handing over keeps its full fill while
@@ -6879,9 +6875,8 @@ differs from GitHub's asset digest or from the `sha256:` line in the notes.
   development PC) Japanese lines show the kana in romaji and the kanji as written, and the analyzer's real output was not
   observed (a fixture stands in). Korean skips the grammar-dependent rules (ㄴ insertion, nouns keeping ㅎ, the ㄼ
   exceptions); Chinese is not romanized. Not in the mini player or the lyrics share card.
-- **Lyrics rendering** (3.62): while a Now Playing line grows or shrinks, its two styles are seen together for ~60 ms.
-  A synced line rests in the big style's rows; where the big style breaks a row with no space (a word wider than the
-  area, CJK, after a hyphen) the small one can't be made to break there, and that moment shows both wraps. Lines with color emoji
+- **Lyrics rendering** (3.62): while a Now Playing line grows or shrinks, its two styles are seen together for ~60 ms;
+  when the big style wraps a line into more rows than the small one, that moment shows both wraps. Lines with color emoji
   are drawn as text (16-level edges, no fill gradient per row beyond a clip). Geometry antialiasing has no gamma
   correction: light text on a dark ground carries ~3 % less ink than DirectWrite's bitmap glyphs (it matches
   DirectWrite's own outline mode).

@@ -1,6 +1,5 @@
 // uiport_test: the drawing stack and the widget toolkit on Windows and Linux alike (offline, no window shown).
-//   text      : layouts of the bundled fonts (sizes, line height, trimming, wrapping to N lines), hit testing, a wrapped
-//               lyric line's rows made hard (hardenRowBreaks: the small style then wraps like the big one)
+//   text      : layouts of the bundled fonts (sizes, line height, trimming, wrapping to N lines), hit testing
 //   textedit  : caret stops over clusters (emoji, combining marks, flags; UTF-16 on Windows, UTF-32 on Linux)
 //   canvas    : an Offscreen render: fills, a rounded rect, an icon, text; pixels read back where they must be
 //   seekwave  : the wave seek bar flows only with reduce motion off, the system's animations on and "Dalgalı ilerleme
@@ -23,7 +22,6 @@
 #include "ui/TextEdit.h"
 #include "ui/Window.h"
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -150,26 +148,6 @@ void testText() {
     CHECK(hm.textPosition + (trailing ? hm.length : 0) == 3 || hm.textPosition == 3);
     const auto boxes = gfx::hitTestRange(line.Get(), 0, 7);
     CHECK(!boxes.empty() && boxes[0].width > 20);
-
-    // hardenRowBreaks (Now Playing's lyrics): a line that fits on one row in the small style but wraps into two in the
-    // big one rests in the big one's rows, so growing only scales it.
-    gfx::TextOptions wrap;
-    wrap.wrap = true;
-    const std::wstring lyric = L"В каждой детали прям сквозит от вас вторичностью";
-    const float w = gfx::Text(lyric, gfx::type::lyricInactive).measure().w + 4;   // just wide enough for one small row
-    gfx::Text small(lyric, gfx::type::lyricInactive, wrap), sung(lyric, gfx::type::lyricActive, wrap);
-    const auto smallRows = gfx::lineMetrics(small.layout(w)), sungRows = gfx::lineMetrics(sung.layout(w));
-    std::printf("  lyric at %.0f: small %zu row(s), sung %zu\n", w, smallRows.size(), sungRows.size());
-    CHECK(smallRows.size() == 1 && sungRows.size() >= 2);   // the case that jumped
-    const std::wstring hard = gfx::hardenRowBreaks(sung.layout(w), lyric);
-    CHECK(hard.size() == lyric.size());                     // word times keep their positions
-    CHECK(std::count(hard.begin(), hard.end(), L'\n') == static_cast<long>(sungRows.size()) - 1);
-    gfx::Text rested(hard, gfx::type::lyricInactive, wrap), sungHard(hard, gfx::type::lyricActive, wrap);
-    const auto restedRows = gfx::lineMetrics(rested.layout(w)), sungHardRows = gfx::lineMetrics(sungHard.layout(w));
-    CHECK(restedRows.size() == sungRows.size() && sungHardRows.size() == sungRows.size());
-    for (size_t i = 0; i < std::min(restedRows.size(), sungRows.size()); ++i)
-        CHECK(restedRows[i].length == sungRows[i].length && sungHardRows[i].length == sungRows[i].length);
-    CHECK(gfx::hardenRowBreaks(sung.layout(100000.f), lyric) == lyric);   // one row: nothing to mark
 }
 
 std::vector<size_t> forward(std::wstring_view s) {
