@@ -333,6 +333,7 @@ private:
     void loadCurrent(int64_t startMs, bool autoplay);
     void startResolve(int orderIndex, int64_t startMs, bool autoplay, bool bypassStreamCache);
     void maybePrefetch();
+    static void armPrefetchTick();   // not Windows: the prefetch check one second on, while something plays
     void onEngineState(audio::State s, uint64_t tag, uint64_t at);   // at: GetTickCount64() on the engine thread
     void onEngineEnded(uint64_t finished, uint64_t next);
     // The engine moved on to the prepared track by itself (a gapless handoff or crossfade at the current item's end): it

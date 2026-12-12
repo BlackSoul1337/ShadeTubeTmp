@@ -23,6 +23,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.view.Choreographer;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -60,11 +61,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // ---- into the native code (main_android.cpp, LoginWindow_android.cpp)
+    static volatile boolean visible;   // resumed (PlaybackService keeps the paused notification while the app is open)
+
     native void nativeStart(String filesDir, String cacheDir, String musicDir, String locale, float density);
     native void nativeSurface(Object surface, int width, int height);
     native void nativeSurfaceDestroyed();
     native void nativeForeground(boolean on);
     native void nativeRefreshRate(float hz);   // the display's refresh rate: frames are paced on it
+    native boolean nativeVsync(long frameTimeNanos);   // a display refresh; true: keep reporting them
     native void nativeTouch(int action, float x, float y, long timeNs);
     native void nativeKey(int keyCode, int unicodeChar, int meta, boolean down);
     native void nativeCommitText(String text);
@@ -75,6 +79,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeImeVisible(boolean visible, int coverPx);
     native void nativeOpenLink(String link);
     static native void nativeLoginResult(String cookieHeader);
+    static native void nativeQuitIfIdle();   // main_android.cpp: the app quits unless something plays
     static native void nativeMediaButton(int button);   // Smtc_android.cpp (Media.java's session and notification)
     // RecognizeUi.cpp: the answer to the microphone prompt (or the permission given in the system's settings since).
     static native void nativeMicPermission(boolean granted);
@@ -213,6 +218,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onResume() {
         super.onResume();
+        visible = true;
         nativeForeground(true);
         // Back from the system's settings with a permission given there: the waiting feature goes on by itself.
         if (micDenied && hasMicPermission()) {
@@ -248,6 +254,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     protected void onPause() {
+        visible = false;
         nativeForeground(false);
         super.onPause();
     }
@@ -449,6 +456,29 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     // Full screen (the visualizer, karaoke): the system bars hide until swiped in.
     @SuppressWarnings("deprecation")
+    // Display refreshes for the app's frame times, while it animates: the app asks (watchVsync, from its own thread),
+    // Choreographer reports each refresh until the app has had nothing to animate for a moment. Idle: no callbacks.
+    private boolean vsyncPosted;
+    private final Choreographer.FrameCallback vsyncCallback = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            vsyncPosted = false;
+            if (nativeVsync(frameTimeNanos)) {
+                vsyncPosted = true;
+                Choreographer.getInstance().postFrameCallback(this);
+            }
+        }
+    };
+
+    public void watchVsync(boolean on) {
+        if (!on) return;
+        runOnUiThread(() -> {
+            if (vsyncPosted) return;
+            vsyncPosted = true;
+            Choreographer.getInstance().postFrameCallback(vsyncCallback);
+        });
+    }
+
     public void setImmersive(boolean on) {
         ui.post(() -> {
             if (Build.VERSION.SDK_INT >= 30) {

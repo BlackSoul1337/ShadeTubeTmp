@@ -34,5 +34,10 @@ void imeVisible(bool on, int coverPx);
 // The soft keyboard is up: the phone layout hides its bottom bars above it.
 bool imeShown();
 
+// A display refresh (Choreographer's frame time, ms on the uptime clock): any thread. Frames are timed on the grid these
+// marks set (Window::frameTime), so an animation moves the same distance every refresh. Returns whether the activity
+// should keep sending them (something animated lately).
+bool vsync(double ms);
+
 } // namespace st::ui::androidwin
 #endif

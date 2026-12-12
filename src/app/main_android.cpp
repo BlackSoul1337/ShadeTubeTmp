@@ -10,6 +10,7 @@
 #include "app/Instance.h"
 #include "app/ProxySettings.h"
 #include "app/ThemeStudio.h"
+#include "player/Player.h"
 #include "core/Android.h"
 #include "core/CrashHandler.h"
 #include "core/Dispatcher.h"
@@ -198,6 +199,21 @@ ST_JNI(nativeSurfaceDestroyed)(JNIEnv*, jobject) {
 
 ST_JNI(nativeRefreshRate)(JNIEnv*, jobject, jfloat hz) {
     if (hz > 0) st::ui::frame::setRefreshMs(1000.0 / hz);   // atomic: no hop to the app thread
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_shadesofdeath_shadetube_MainActivity_nativeVsync(JNIEnv*, jobject, jlong frameTimeNs) {
+    // On Android's main thread: only stores the time (atomic), no hop to the app thread.
+    return st::ui::androidwin::vsync(static_cast<double>(frameTimeNs) / 1e6) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Swiped away from the recent apps while nothing plays (PlaybackService.onTaskRemoved): the app quits as "Çıkış" does,
+// and runApp ends the process. Playing (it started again meanwhile), it plays on.
+extern "C" JNIEXPORT void JNICALL Java_io_github_shadesofdeath_shadetube_MainActivity_nativeQuitIfIdle(JNIEnv*, jclass) {
+    post([] {
+        auto& c = st::app::ctx();
+        if (c.player && c.player->isPlaying()) return;
+        if (c.quitApp) c.quitApp();
+    });
 }
 
 ST_JNI(nativeForeground)(JNIEnv*, jobject, jboolean on) {

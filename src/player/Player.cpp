@@ -27,6 +27,7 @@ namespace {
 Player* g_timerOwner = nullptr;
 #ifndef _WIN32
 uint64_t g_prefetchTick = 0;   // Dispatcher::postDelayed id of the next prefetch check
+bool g_prefetchArmed = false;  // ... while one is due (only while something plays: idle, the app wakes for nothing)
 #endif
 
 // Milliseconds of a monotonic clock (Windows: GetTickCount64, as before).
@@ -70,30 +71,35 @@ Player::Player(youtube::MatchService& matcher) : matcher_(matcher) {
     shuffle_ = s.shuffle;
     repeat_ = s.repeat;
     ST_LOG_INFO("player", "webm/opus decode supported: {}", allowWebm_);
-    // Prefetch check every second (cheap; only does work near the end of a track).
+    // Prefetch check every second (cheap; only does work near the end of a track). Elsewhere than Windows only while
+    // something plays (armPrefetchTick, from notify()): a paused or idle player doesn't wake the app every second.
     g_timerOwner = this;
 #ifdef _WIN32
     timer_ = SetTimer(nullptr, 0, 1000, [](HWND, UINT, UINT_PTR, DWORD) {
         if (g_timerOwner) g_timerOwner->maybePrefetch();
     });
-#else
-    static void (*arm)() = nullptr;
-    arm = [] {
-        g_prefetchTick = Dispatcher::postDelayed(std::chrono::seconds(1), [] {
-            if (!g_timerOwner) return;
-            g_timerOwner->maybePrefetch();
-            arm();
-        });
-    };
-    arm();
 #endif
 }
+
+#ifndef _WIN32
+void Player::armPrefetchTick() {
+    if (g_prefetchArmed) return;
+    g_prefetchArmed = true;
+    g_prefetchTick = Dispatcher::postDelayed(std::chrono::seconds(1), [] {
+        g_prefetchArmed = false;
+        if (!g_timerOwner) return;
+        g_timerOwner->maybePrefetch();
+        if (g_timerOwner->isPlaying()) armPrefetchTick();
+    });
+}
+#endif
 
 Player::~Player() {
 #ifdef _WIN32
     if (timer_) KillTimer(nullptr, timer_);
 #else
     Dispatcher::cancelDelayed(g_prefetchTick);
+    g_prefetchArmed = false;
 #endif
     g_timerOwner = nullptr;
     if (resolveCts_) resolveCts_->cancel();
@@ -128,6 +134,9 @@ float Player::bufferedFraction() const {
 }
 
 void Player::notify() {
+#ifndef _WIN32
+    if (isPlaying()) armPrefetchTick();
+#endif
     if (onChanged) onChanged();
 }
 

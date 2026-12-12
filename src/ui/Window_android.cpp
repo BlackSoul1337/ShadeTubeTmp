@@ -39,6 +39,8 @@
 #include "ui/Anim.h"
 #include "ui/Layout.h"
 
+#include <atomic>
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -79,6 +81,12 @@ constexpr float kDoubleTapDip = 24;
 constexpr double kVelocityWindowMs = 100;   // the release speed: a curve fitted to the finger's last 100 ms
 constexpr double kVelocityGapMs = 40;       // a pause this long: the finger had stopped (no speed from before it)
 constexpr int kVelocitySamples = 20;
+// A dragged list moves to where the finger was this long before the frame is shown, between the touch samples around
+// that moment (at most kResampleAheadMs past the newest): as Android resamples a move to the frame (its
+// RESAMPLE_LATENCY / RESAMPLE_MAX_PREDICTION). Applying each touch event as it came moved the list twice as far on
+// one frame and not at all on the next: events and frames don't arrive in step.
+constexpr double kResampleLatencyMs = 5;
+constexpr double kResampleAheadMs = 8;
 constexpr double kPressFeedbackMs = 90;     // a resting finger shows the pressed (hover) look after this
 constexpr double kTapFeedbackMs = 140;      // ... and a tap keeps it this long after the lift
 
@@ -106,7 +114,13 @@ std::vector<Window*>& allWindows() {
 ANativeWindow* g_surface = nullptr;
 int g_surfW = 0, g_surfH = 0;
 int g_imePx = 0;   // the soft keyboard's cover over the surface's bottom (px): the window's height leaves it out
-bool g_foreground = true;
+std::atomic<bool> g_foreground{true};   // also read by vsync() on Android's main thread
+// The display's refresh grid: the last refresh Choreographer reported (ms, uptime clock = frame::realNow's), and when
+// a frame last asked for another (the activity reports refreshes while that is recent: no wake-ups when idle).
+std::atomic<double> g_vsyncAt{0};
+std::atomic<double> g_animatedAt{0};
+std::atomic<bool> g_vsyncOn{false};
+constexpr double kVsyncLingerMs = 600;   // refreshes keep coming this long after the last animated frame
 Window* g_bound = nullptr;
 
 // ---- OpenGL ES (UI thread): Skia draws the frames on the GPU (gfx/Canvas_skia.cpp) straight into the window's buffer.
@@ -323,6 +337,7 @@ struct Window::Gtk {
         Point p;
     };
     std::deque<Sample> samples;         // the last ~100 ms of a scroll (its release velocity)
+    double resampleFrom = 0;            // a drag's frames follow the finger from this sample time on (where it began)
     guint pressFeedback = 0;            // the pressed look: shown (a resting finger) or cleared (after a tap)
     double lastTapAt = -1e9;
     Point lastTap{};
@@ -458,6 +473,46 @@ struct WindowGtkAccess {
         return G_SOURCE_REMOVE;
     }
 
+    // The dragged list to finger point p (the content follows the finger 1:1 as wheel deltas the scroller takes as DIPs).
+    static void dragTo(Window& w, Gtk::Touch kind, Point p) {
+        auto& g = *w.gtk_;
+        const float dy = p.y - g.last.y, dx = p.x - g.last.x;
+        if (kind == Gtk::Touch::Scroll && dy != 0) wheel(w, g.down, dy / kNotchDip, 0, 0);
+        if (kind == Gtk::Touch::HScroll && dx != 0) wheel(w, g.down, 0, -dx / kNotchDip, 0);
+        g.last = p;
+    }
+
+    // Where the finger was at `t` (ms, the samples' clock): between the samples around it, a little past the newest
+    // along its last move, never before the drag began.
+    static Point fingerAt(const std::deque<Gtk::Sample>& samples, double t, double from) {
+        t = std::max(t, from);
+        const auto& b = samples.back();
+        if (samples.size() == 1 || t >= b.t) {
+            if (samples.size() < 2) return b.p;
+            const auto& a = samples[samples.size() - 2];
+            const double span = b.t - a.t;
+            if (span < 2 || span > kVelocityGapMs) return b.p;
+            const double k = std::min({t - b.t, kResampleAheadMs, span * 0.5}) / span;
+            return {static_cast<float>(b.p.x + (b.p.x - a.p.x) * k), static_cast<float>(b.p.y + (b.p.y - a.p.y) * k)};
+        }
+        for (size_t i = samples.size() - 1; i > 0; --i) {
+            const auto& lo = samples[i - 1];
+            const auto& hi = samples[i];
+            if (t >= lo.t) {
+                const double k = hi.t > lo.t ? (t - lo.t) / (hi.t - lo.t) : 1.0;
+                return {static_cast<float>(lo.p.x + (hi.p.x - lo.p.x) * k), static_cast<float>(lo.p.y + (hi.p.y - lo.p.y) * k)};
+            }
+        }
+        return samples.front().p;
+    }
+
+    // At the start of a frame shown at `frameMs`: a list under a dragging finger moves to where the finger was then.
+    static void applyDrag(Window& w, double frameMs) {
+        auto& g = *w.gtk_;
+        if ((g.touch != Gtk::Touch::Scroll && g.touch != Gtk::Touch::HScroll) || g.samples.empty()) return;
+        dragTo(w, g.touch, fingerAt(g.samples, frameMs - kResampleLatencyMs, g.resampleFrom));
+    }
+
     // The finger's speed at the lift (DIP/ms), as Android works it out (VelocityTracker, Compose's too): a curve
     // (x = a + b t + c t^2, least squares) through the newest samples, its slope at the newest one. A straight line
     // through the same samples gives the average speed over them: on a flick, which speeds up to the lift, that was
@@ -538,6 +593,7 @@ struct WindowGtkAccess {
             g.samples.push_back({at, p});
             if (wasFlinging) {   // a touch that stops a fling is not a tap
                 g.touch = Gtk::Touch::Scroll;
+                g.resampleFrom = at;
                 w.invalidate();
                 return;
             }
@@ -572,6 +628,7 @@ struct WindowGtkAccess {
                 if (hscroll) {
                     g.touch = Gtk::Touch::HScroll;
                     g.last = p;
+                    g.resampleFrom = at;
                     g.samples.push_back({at, p});
                     return;
                 }
@@ -582,6 +639,7 @@ struct WindowGtkAccess {
                     // A slanted swipe over a list scrolls it: it never plays the track or opens the card it crossed.
                     g.touch = Gtk::Touch::Scroll;
                     g.last = past;
+                    g.resampleFrom = at;
                     // Scrolling the page puts the keyboard away (as phone apps do): the field keeps its text.
                     Rect caret;
                     if (w.focus_ && w.focus_->caretRect(caret)) {
@@ -591,13 +649,13 @@ struct WindowGtkAccess {
                 }
             }
             if (g.touch == Gtk::Touch::Scroll || g.touch == Gtk::Touch::HScroll) {
-                const float dy = p.y - g.last.y, dx = p.x - g.last.x;
-                if (g.touch == Gtk::Touch::Scroll && dy != 0) wheel(w, g.down, dy / kNotchDip, 0, 0);
-                if (g.touch == Gtk::Touch::HScroll && dx != 0) wheel(w, g.down, 0, -dx / kNotchDip, 0);
+                // The list follows at the next frame, resampled to its time (applyDrag).
                 g.samples.push_back({at, p});
                 while (g.samples.size() > 2 && (at - g.samples.front().t > kVelocityWindowMs ||
                                                 g.samples.size() > static_cast<size_t>(kVelocitySamples)))
                     g.samples.pop_front();
+                w.invalidate();
+                return;
             } else if (g.touch == Gtk::Touch::Drag) {
                 move(w, p);
             }
@@ -612,6 +670,7 @@ struct WindowGtkAccess {
             g.touch = Gtk::Touch::None;
             float velocity = 0;   // the scroll offset's, DIP/s: the content moves against the finger's coordinates
             if (kind == Gtk::Touch::Scroll || kind == Gtk::Touch::HScroll) {
+                if (!g.samples.empty()) dragTo(w, kind, g.samples.back().p);   // the list where the finger left it
                 // The lift point itself is left out (as Android does): it often repeats the last move, or lands late.
                 const Point v = releaseVelocity(g.samples, at);
                 velocity = -1000.f * (kind == Gtk::Touch::Scroll ? v.y : v.x);
@@ -976,6 +1035,15 @@ void back() {
     }
 }
 
+bool vsync(double ms) {
+    g_vsyncAt.store(ms, std::memory_order_relaxed);
+    if (ms - g_animatedAt.load(std::memory_order_relaxed) < kVsyncLingerMs && g_foreground) return true;
+    g_vsyncOn.store(false);
+    // A frame that asked for refreshes between the check and the store: keep them coming.
+    if (ms - g_animatedAt.load(std::memory_order_relaxed) < kVsyncLingerMs && !g_vsyncOn.exchange(true)) return true;
+    return false;
+}
+
 } // namespace androidwin
 
 // ---- Window ----------------------------------------------------------------------------------------------------------
@@ -1126,7 +1194,21 @@ void Window::setFullscreen(bool on) {
     invalidate();
 }
 
-double Window::frameTime() { return lastFrameAt_ = frame::realNow(); }
+// Animation time of the frame about to be drawn: the refresh it is shown at, on the grid Choreographer reports. Frames
+// start unevenly (eglSwapBuffers returns at once while the buffer queue has room, then waits), but they appear on whole
+// refresh periods: with these times a fling advances by the same amount every refresh; with the start times it judders
+// (one refresh moves twice as far, the next not at all). Two frames in one period go a period apart. Without a recent
+// refresh mark the plain clock is used.
+double Window::frameTime() {
+    const double now = frame::realNow();
+    const double period = frame::refreshMs();
+    const double v = g_vsyncAt.load(std::memory_order_relaxed);
+    if (v <= 0 || period < 2 || period > 60 || v > now + period || now - v > 5000) return lastFrameAt_ = now;
+    period_ = period;
+    double t = v + std::ceil((now - v) / period) * period;   // the next refresh
+    if (t < lastFrameAt_ + period * 0.5) t = std::min(lastFrameAt_ + period, t + period);
+    return lastFrameAt_ = t;
+}
 
 void Window::render() {
     graveyard_.clear();
@@ -1161,9 +1243,10 @@ void Window::paintNow() {
 void Window::paintFrame() {
     auto& g = *gtk_;
     const double now = frame::realNow();
+    frame::begin(frameTime());
+    WindowGtkAccess::applyDrag(*this, frame::now());   // (before the frame's kind: a moved list repaints it all)
     const bool areasOnly = !dirty_ && !animating_ && !layoutDirty_ && now < wakeAt_ && now >= areaWakeAt_;
     const std::vector<Rect> dueAreas = now >= areaWakeAt_ ? wakeAreas_ : std::vector<Rect>{};
-    frame::begin(frameTime());
     if (now >= wakeAt_) wakeAt_ = 1e300;
     if (now >= areaWakeAt_) {
         areaWakeAt_ = 1e300;
@@ -1270,6 +1353,11 @@ void Window::paintFrame() {
     const bool more = frame::consumeRequest() || accentAnimating;
     dirty_ = false;
     animating_ = more;
+    if (more || areaWakeAt_ - frame::realNow() < 3 * frame::refreshMs()) {
+        // Keep the refresh grid fresh while frames follow each other (a fling, the lyrics fill).
+        g_animatedAt.store(frame::realNow(), std::memory_order_relaxed);
+        if (!g_vsyncOn.exchange(true)) android::callVoid("watchVsync", "(Z)V", JNI_TRUE);
+    }
     if (layoutDirty_) dirty_ = true;
     WindowGtkAccess::syncKeyboard(*this);
 }

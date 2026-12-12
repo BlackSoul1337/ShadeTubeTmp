@@ -30,6 +30,7 @@ final class Media {
     static final String CHANNEL = "playback";
     // MainActivity.nativeMediaButton's buttons (Smtc::Button's order).
     static final int PLAY = 0, PAUSE = 1, NEXT = 2, PREVIOUS = 3, STOP = 4;
+    static final int DISMISSED = 100;   // the paused notification was swiped away (MediaActionReceiver; no native button)
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     // What the native output plays (MiniaudioOutput.cpp sets the same on its AAudio stream).
@@ -51,6 +52,11 @@ final class Media {
     private static boolean resumeOnGain;   // paused for a call / a voice prompt: plays again when it is over
 
     private Media() {}
+
+    // Playing, or paused for a call / a voice prompt and to play on afterwards.
+    static boolean keepsPlaying() {
+        return playing || resumeOnGain;
+    }
 
     static void update(Context c, String t, String a, String album, String coverPath, boolean play, long pos, long dur,
                        boolean prev, boolean next) {
@@ -212,7 +218,10 @@ final class Media {
                 .setOngoing(playing)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_TRANSPORT)   // media playback controls
-                .setShowWhen(false);
+                .setShowWhen(false)
+                .setDeleteIntent(PendingIntent.getBroadcast(c, DISMISSED,   // swiped away while paused
+                        new Intent(c, MediaActionReceiver.class).putExtra("button", DISMISSED),
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         // Android 10-12 show these; 13+ builds its controls from the session's actions.
         b.addAction(action(c, android.R.drawable.ic_media_previous, "Previous", PREVIOUS));
         b.addAction(playing ? action(c, android.R.drawable.ic_media_pause, "Pause", PAUSE)

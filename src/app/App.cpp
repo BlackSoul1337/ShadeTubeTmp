@@ -1633,7 +1633,11 @@ void App::persist() {
 
 int App::run() {
     const double start = ui::frame::realNow();
+    double lastHousekeeping = start;
     double nextHousekeeping = start + 2000;
+#ifdef __ANDROID__
+    bool wasHidden = false;
+#endif
     double nextSmtc = start + 1000;   // SMTC timeline refresh while playing
     double nextSponsor = start;       // SponsorBlock check, 4x per second while playing
     bool shot = false;
@@ -1666,9 +1670,22 @@ int App::run() {
 #endif
         if (!running_) break;
         const double now = ui::frame::realNow();
+        double housekeepingMs = 2000;
+#ifdef __ANDROID__
+        // Out of sight with nothing playing or downloading, the saves and the download queue need no 2 s clock: once a
+        // minute, so the idle app stays asleep. A tick as the app leaves the screen writes what changed; playing or
+        // coming back brings the 2 s clock back at once.
+        if (const bool hidden = window_->isMinimized(); hidden != wasHidden) {
+            wasHidden = hidden;
+            if (hidden) lastHousekeeping = now - housekeepingMs;
+        }
+        if (wasHidden && !(player_ && player_->isPlaying()) && ctx().downloads.activeCount() == 0) housekeepingMs = 60000;
+#endif
+        nextHousekeeping = lastHousekeeping + housekeepingMs;
         if (now >= nextHousekeeping) {
             housekeeping();
-            nextHousekeeping = now + 2000;
+            lastHousekeeping = now;
+            nextHousekeeping = now + housekeepingMs;
         }
         if (now >= nextSmtc) {
             if (player_ && player_->isPlaying()) syncSmtc();

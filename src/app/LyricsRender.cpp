@@ -307,16 +307,21 @@ bool rowsFromSweep(gfx::TextLayout* layout, const std::vector<gfx::HitTestMetric
     const size_t rows = metrics.size();
     if (rows == 0) return false;
     fill.assign(rows, -1e9f);
+    // A row can come as several boxes (Pango splits a run of CJK or mixed scripts): the row is all sung only once
+    // every one of its boxes is, else the fill stands at the furthest x reached.
+    std::vector<char> whole(rows, 1);
     float acc = 0;
     for (const auto& b : boxes) {
         float top = 0;
         size_t row = 0;
         for (; row + 1 < rows && top + metrics[row].height * 0.5f < b.top; ++row) top += metrics[row].height;
         const float cover = std::clamp(sweep - acc, 0.f, b.width);
-        if (cover >= b.width - 0.01f) fill[row] = std::max(fill[row], 1e9f);
-        else if (cover > 0) fill[row] = std::max(fill[row], b.left + cover);
+        if (cover < b.width - 0.01f) whole[row] = 0;
+        if (cover > 0) fill[row] = std::max(fill[row], b.left + cover);
         acc += b.width;
     }
+    for (size_t row = 0; row < rows; ++row)
+        if (whole[row] && fill[row] > -1e8f) fill[row] = 1e9f;
     return true;
 }
 
