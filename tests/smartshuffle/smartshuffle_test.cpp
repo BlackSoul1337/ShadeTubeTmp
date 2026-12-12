@@ -353,10 +353,18 @@ void testPlayer(const fs::path& tmp) {
         std::vector<std::string> now;
         for (int i = 0; i <= p.currentOrderIndex(); ++i) now.push_back(p.items()[p.order()[i]].id);
         CHECK(now == history && p.current() && p.current()->id == "recA");
+        // The list's order from the last of its songs that played (recA is a recommendation) on, then its earlier
+        // songs that haven't played; no recommendation back.
+        size_t last = 0;
+        for (const auto& id : history)
+            for (size_t k = 0; k < own.size(); ++k)
+                if (own[k].id == id) last = k;
         std::vector<std::string> expected;
-        for (const auto& t : own)
-            if (std::find(history.begin(), history.end(), t.id) == history.end()) expected.push_back(t.id);
-        CHECK(upcomingIds(p) == expected);   // the list's order, no recommendation back
+        for (size_t k = last + 1; k < own.size() + last + 1; ++k) {
+            const std::string& id = own[k % own.size()].id;
+            if (std::find(history.begin(), history.end(), id) == history.end()) expected.push_back(id);
+        }
+        CHECK(upcomingIds(p) == expected);
         CHECK(upcomingIds(p).size() + history.size() == own.size() + 1);   // + recA, which played
         pumpUntil([] { return false; }, 200);
     }

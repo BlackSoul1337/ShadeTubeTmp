@@ -53,6 +53,8 @@ struct Track {
     bool queued = false;            // added to the play queue by the user (Player::playNext / enqueue / insertAt), not
                                     // part of the context it plays in: the queue panel's "Sırada" section (the player's
                                     // session keeps it; catalogs never set it)
+    bool played = false;            // the player's own mark: this item became the current song in this round of the
+                                    // queue (Player::markPlayed; the session keeps it; catalogs never set it)
 
     std::string artistLine() const; // "Artist A, Artist B"
 };

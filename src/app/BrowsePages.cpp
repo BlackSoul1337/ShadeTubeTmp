@@ -635,9 +635,7 @@ private:
         auto* p = ctx().player;
         const std::string& context = (*cells_)[i].context;
         if (p && p->current() && !context.empty() && p->context().uri == context) {
-            // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
-            if (p->status() == player::Status::Resolving) p->pause();
-            else p->togglePause();
+            p->togglePause();   // a song being looked up to play pauses, a paused load starts
             return;
         }
         Route r = acts_[i].open;

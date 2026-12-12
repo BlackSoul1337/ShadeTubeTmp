@@ -1660,9 +1660,7 @@ bool TrackTable::onMouseDown(const ui::MouseEvent& e) {
     // The playing row pauses / resumes; another row of the same song plays that row.
     auto togglePlaying = [] {
         auto* p = ctx().player;
-        // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
-        if (p->status() == player::Status::Resolving) p->pause();
-        else p->togglePause();
+        p->togglePause();   // a song being looked up to play pauses, a paused load starts
     };
     if (features::touch && !e.ctrl && !e.shift) {   // touch: no selection, a tap plays (a mouse keeps click-to-select)
         if (isPlayingRow(ti)) togglePlaying();

@@ -171,6 +171,7 @@ json QueueSet::trackToJson(const Track& t) {
               {"ali", t.album.id}, {"img", imgs}, {"e", t.explicitContent}};
     if (t.recommended) item["rec"] = true;
     if (t.queued) item["q"] = true;
+    if (t.played) item["p"] = true;
     return item;
 }
 
@@ -189,6 +190,7 @@ Track QueueSet::trackFromJson(const json& it) {
     if (const auto e = it.find("e"); e != it.end() && e->is_boolean()) t.explicitContent = e->get<bool>();
     if (const auto r = it.find("rec"); r != it.end() && r->is_boolean()) t.recommended = r->get<bool>();
     if (const auto q = it.find("q"); q != it.end() && q->is_boolean()) t.queued = q->get<bool>();
+    if (const auto p = it.find("p"); p != it.end() && p->is_boolean()) t.played = p->get<bool>();
     if (const auto a = it.find("a"); a != it.end() && a->is_array())
         for (const auto& ar : *a)
             if (ar.is_object()) t.artists.push_back({ar.value("id", ""), ar.value("n", "")});

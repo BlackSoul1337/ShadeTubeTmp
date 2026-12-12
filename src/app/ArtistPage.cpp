@@ -1115,15 +1115,13 @@ private:
         attachHeader(hero, nullptr);
         hero->isPlaying = [ctxUri] {
             auto* p = ctx().player;
-            // A top track still being looked up (Resolving) counts: it starts by itself.
-            return p && (p->isPlaying() || p->status() == player::Status::Resolving) && p->context().uri == ctxUri;
+            // A top track being looked up to play counts: it starts by itself (a paused load doesn't).
+            return p && p->playingOrLoading() && p->context().uri == ctxUri;
         };
         hero->play_->onClick = [top, ctxUri, ctxName] {
             auto* p = ctx().player;
             if (p && p->context().uri == ctxUri) {
-                // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
-                if (p->status() == player::Status::Resolving) return p->pause();
-                return p->togglePause();
+                return p->togglePause();   // a song being looked up to play pauses, a paused load starts
             }
             playArtist(top, ctxUri, ctxName, false);
         };
@@ -1206,9 +1204,9 @@ private:
             auto* p = ctx().player;
             const bool mine = p && p->context().uri == ctxUri;
             const player::Status st = p ? p->status() : player::Status::Idle;
-            if (mine && st == player::Status::Paused) p->play();
-            else if (!mine || (st != player::Status::Playing && st != player::Status::Buffering && st != player::Status::Resolving))
-                playArtist(top, ctxUri, ctxName, false);
+            const bool active = mine && p->playingOrLoading();
+            if (mine && !active && (st == player::Status::Paused || st == player::Status::Resolving)) p->play();
+            else if (!active) playArtist(top, ctxUri, ctxName, false);
         }
     }
 

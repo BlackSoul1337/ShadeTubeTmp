@@ -82,8 +82,9 @@ public:
     // Listener time silence trimming has saved since the start (ms; app/PodcastsPage attributes it to shows). Nothing is
     // trimmed on a cast device, so it stands still while one plays.
     int64_t silenceTrimmedMs() const { return engine_->silenceTrimmedMs(); }
-    // What already played and the songs the user queued keep their places; only the rest of the queue is shuffled, or
-    // put back in the context's order (arrangeUpcoming()).
+    // The playing song, what already played (behind it, for Previous) and the songs the user queued keep their
+    // places. Every other song, unplayed ones before the current slot included, is shuffled (on) or put in the
+    // context's order from the current song on (off) (arrangeUpcoming()).
     void setShuffle(bool on);
     void setRepeat(RepeatMode mode);
     void cycleRepeat();
@@ -96,6 +97,9 @@ public:
     // --- state -----------------------------------------------------------------------------------
     Status status() const { return status_; }
     bool isPlaying() const { return status_ == Status::Playing || status_ == Status::Buffering; }
+    // Playing, or a song being looked up to play (Resolving to start it). A paused load (Resolving to open paused)
+    // doesn't count: Play / togglePause() starts it.
+    bool playingOrLoading() const;
     const Track* current() const;
     // Play order: order()[i] indexes into items(); currentOrderIndex() is the playing slot.
     const std::vector<Track>& items() const { return items_; }
@@ -356,7 +360,8 @@ private:
     void advanceAfterError();
     void restoreSessionFile();
     void rebuildOrder(int keepItemIndex);
-    void arrangeUpcoming();                             // setShuffle: the slots after the current one in the new mode
+    void arrangeUpcoming();                             // setShuffle: the play order in the new mode
+    void markPlayed();                                  // the current item counts as played (Track::played)
     bool resumeAfterEnd();                              // songs added after a queue ran out: play on with them
     void notify();
     // `keep`: a complete download goes to the song cache (queue items; previews only read it).
@@ -419,6 +424,8 @@ private:
     uintptr_t timer_ = 0;                // Windows: the prefetch check's SetTimer id
     bool live_ = false;                 // current item plays through liveStreamFor (internet radio)
     bool direct_ = false;               // current item plays through directStreamFor (podcast episode)
+    bool outPaused_ = false;            // the output holds its song paused (opened paused, or Pause): while the engine
+                                        // still prepares it (State::Loading) the song shows paused, not loading to play
     std::wstring liveTitle_;            // ICY StreamTitle of the current live item
     int unfiltered_ = 0;                // Unfiltered scopes open (commandFilter skipped)
     bool followingHost_ = false;        // setFollowingHost
@@ -444,7 +451,6 @@ private:
     // Several queues: the active queue as it stands / replacing it with another (playing, or loaded paused).
     QueueState captureQueue() const;
     void installQueue(QueueState q, bool autoplay);
-    bool playingOrLoading() const;   // a switch keeps playing
     QueueSet queues_;
     // Not a `= {}` default argument: GCC refuses that for a nested struct with member initializers.
     bool filtered(Command c) { return filtered(c, CommandArgs{}); }

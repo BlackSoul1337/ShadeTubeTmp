@@ -156,20 +156,44 @@ void Player::rebuildOrder(int keepItemIndex) {
     }
 }
 
-// Shuffle turned on or off (setShuffle). What already played, up to the current slot, stays as it is, so Previous still
-// walks back through it and the playing song keeps its place. The songs the user queued (Sonra çal / Sıraya ekle) stay
-// next, in their order. The rest of what hasn't played yet is shuffled, or put back in the context's order: the item
-// order, where the context's songs come first and songs added later follow in the order they came. Only the slots of the
-// play order take part, so songs removed from the queue or cut by "Sırayı temizle" don't come back.
+// Shuffle turned on or off (setShuffle). The playing song stays current, the songs that already played this round
+// (Track::played) stay behind it in the order they played, so Previous walks back through them, and the songs the user
+// queued (Sonra çal / Sıraya ekle) that haven't come yet stay next, in their order. Every other song comes after
+// them: the ones still ahead and the ones before the current slot that never played (an album started from its third
+// row: the first two). On, they are shuffled. Off, they are in the context's order from the current song on: the
+// songs after it first, then the ones before it, so the list goes on where it is and nothing that hasn't played is
+// lost. While a queued or recommended song plays, the context goes on after the last context song that played. Songs
+// added later (higher item index) follow the context's songs in the order they came. Only the slots of the play order
+// take part, so songs removed from the queue or cut by "Sırayı temizle" don't come back.
 void Player::arrangeUpcoming() {
-    const int from = std::clamp(pos_ + 1, 0, static_cast<int>(order_.size()));
-    std::vector<int> queued, rest;
-    for (auto it = order_.begin() + from; it != order_.end(); ++it) (items_[*it].queued ? queued : rest).push_back(*it);
-    if (shuffle_) shuffleSlots(rest.begin(), rest.end());
-    else std::sort(rest.begin(), rest.end());
-    order_.resize(static_cast<size_t>(from));
+    const int n = static_cast<int>(order_.size());
+    const int cur = pos_ >= 0 && pos_ < n ? order_[pos_] : -1;
+    const int from = std::clamp(pos_ + 1, 0, n);
+    std::vector<int> behind, queued, rest;
+    for (int s = 0; s < from; ++s)
+        if (s != pos_) (items_[order_[s]].played ? behind : rest).push_back(order_[s]);
+    for (int s = from; s < n; ++s) (items_[order_[s]].queued ? queued : rest).push_back(order_[s]);
+    if (shuffle_) {
+        shuffleSlots(rest.begin(), rest.end());
+    } else {
+        auto inContext = [this](int i) { return !items_[i].queued && !items_[i].recommended; };
+        int anchor = cur >= 0 && inContext(cur) ? cur : -1;
+        for (auto it = behind.rbegin(); anchor < 0 && it != behind.rend(); ++it)
+            if (inContext(*it)) anchor = *it;
+        std::sort(rest.begin(), rest.end());
+        std::rotate(rest.begin(), std::upper_bound(rest.begin(), rest.end(), anchor), rest.end());
+    }
+    order_ = std::move(behind);
+    if (cur >= 0) {
+        pos_ = static_cast<int>(order_.size());
+        order_.push_back(cur);
+    }
     order_.insert(order_.end(), queued.begin(), queued.end());
     order_.insert(order_.end(), rest.begin(), rest.end());
+}
+
+void Player::markPlayed() {
+    if (pos_ >= 0 && pos_ < static_cast<int>(order_.size())) items_[static_cast<size_t>(order_[pos_])].played = true;
 }
 
 // The queue had run out (stopAtEnd) and songs were just added after its last slot: playback goes on with the first of
@@ -207,6 +231,7 @@ void Player::playContext(std::vector<Track> tracks, int startIndex, PlayContext 
         start = shuffle_ ? candidates[std::random_device{}() % candidates.size()] : candidates.front();
     }
     items_ = std::move(playable);
+    for (auto& t : items_) t.played = false;   // a new round (tracks copied from a queue carry its marks)
     context_ = std::move(context);
     ++queueGen_;
     failStreak_ = 0;
@@ -226,6 +251,7 @@ void Player::playContextAt(std::vector<Track> tracks, int startIndex, PlayContex
     }
     if (playable.empty()) return;
     items_ = std::move(playable);
+    for (auto& t : items_) t.played = false;   // a new round (tracks copied from a queue carry its marks)
     context_ = std::move(context);
     ++queueGen_;
     failStreak_ = 0;
@@ -239,6 +265,7 @@ void Player::playContextAt(std::vector<Track> tracks, int startIndex, PlayContex
     endedAtEnd_ = false;
     preloadFailed_.clear();
     clearLiveTitle();
+    markPlayed();
     startResolve(pos_, std::max<int64_t>(0, startMs), autoplay, false);
     if (const Track* t = current(); t && onTrackChanged) onTrackChanged(*t);
     notify();
@@ -645,8 +672,7 @@ void Player::togglePause() {
     if (filtered(Command::TogglePause)) return;
     // A song being looked up to play counts as playing: pausing it lets the lookup finish and opens it paused, where
     // play() would look it up again and start it.
-    if (status_ == Status::Playing || status_ == Status::Buffering || (status_ == Status::Resolving && resolveAutoplay_))
-        pause();
+    if (playingOrLoading()) pause();
     else play();
 }
 
@@ -669,6 +695,7 @@ void Player::play() {
         loadCurrent(std::max<int64_t>(0, positionMs()), true);
         return;
     }
+    outPaused_ = false;
     if (remote_) remote_->play();
     else engine_->play();
 }
@@ -683,6 +710,7 @@ void Player::pause() {
         notify();
         return;
     }
+    outPaused_ = true;
     if (remote_) remote_->pause();
     else engine_->pause();
 }
@@ -741,6 +769,7 @@ void Player::advance(bool userInitiated) {
             stopAtEnd();
             return;
         }
+        for (auto& t : items_) t.played = false;   // a new round: nothing in it has played yet
         if (shuffle_) {
             // A new round of the songs in the queue now, not of every item it ever held: songs removed from the queue
             // and hidden recommendations stay out.
@@ -903,6 +932,7 @@ audio::Transition Player::transitionFor(const Track& t) const {
 void Player::loadCurrent(int64_t startMs, bool autoplay) {
     const Track* t = current();
     if (!t) return;
+    markPlayed();
     retries_ = 0;
     endedAtEnd_ = false;
     preloadFailed_.clear();
@@ -921,7 +951,7 @@ void Player::loadCurrent(int64_t startMs, bool autoplay) {
         loadVia_ = "preloaded";
         outOpen(prepared_->source, *t, 0, autoplay);
         prepared_.reset();
-        status_ = Status::Buffering;
+        status_ = outPaused_ ? Status::Paused : Status::Buffering;
         if (onTrackChanged) onTrackChanged(*t);
         notify();
         checkQueueLow();
@@ -1036,7 +1066,6 @@ void Player::startResolve(int orderIndex, int64_t startMs, bool autoplay, bool b
         loadVia_ = "station";
         stream_ = {};
         pendingSeekMs_ = -1;
-        status_ = Status::Buffering;
         audio::StreamSource s;
         s.url = live->url;
         s.mimeType = live->mimeType;
@@ -1044,6 +1073,7 @@ void Player::startResolve(int orderIndex, int64_t startMs, bool autoplay, bool b
         s.allowLocalNetwork = live->allowLocalNetwork;
         s.tag = tag;
         outOpen(s, track, 0, autoplay);
+        status_ = outPaused_ ? Status::Paused : Status::Buffering;
         notify();
         return;
     }
@@ -1055,12 +1085,12 @@ void Player::startResolve(int orderIndex, int64_t startMs, bool autoplay, bool b
         match_.reset();
         stream_ = {};
         loadVia_ = "file";
-        status_ = Status::Buffering;
         audio::StreamSource s = localSource(localPath, tag, track.durationMs);
         s.speed = speedFor(track);
         s.transition = transitionFor(track);
         s.speech = speechOf(track);
         outOpen(s, track, startMs, autoplay);
+        status_ = outPaused_ ? Status::Paused : Status::Buffering;   // a pause pressed while it opened wins
         notify();
         return;
     }
@@ -1229,6 +1259,7 @@ void Player::outOpen(const audio::StreamSource& s, const Track& track, int64_t s
         autoplay = resolveAutoplay_;
         resolveTag_ = 0;
     }
+    outPaused_ = !autoplay;
     if (remote_) remote_->open(s, track, startMs, autoplay);
     else engine_->open(s, startMs, autoplay);
 }
@@ -1279,9 +1310,10 @@ void Player::setRemoteOutput(std::shared_ptr<RemoteOutput> output, bool keepPlay
 void Player::onEngineState(audio::State s, uint64_t tag, uint64_t at) {
     if (tag != currentTag_) return;
     switch (s) {
-    case audio::State::Loading: status_ = Status::Buffering; break;
+    case audio::State::Loading: status_ = outPaused_ ? Status::Paused : Status::Buffering; break;
     case audio::State::Playing:
         status_ = Status::Playing;
+        outPaused_ = false;
         if (loadStartedAt_) {   // how long the item took from the click (or the track change) to its first sound
             if (const Track* t = current())
                 ST_LOG_INFO("player", "\"{}\" playing after {} ms ({})", t->name, at > loadStartedAt_ ? at - loadStartedAt_ : 0,
@@ -1295,7 +1327,10 @@ void Player::onEngineState(audio::State s, uint64_t tag, uint64_t at) {
         retries_ = 0;
         failStreak_ = 0;
         break;
-    case audio::State::Paused: status_ = Status::Paused; break;
+    case audio::State::Paused:
+        status_ = Status::Paused;
+        outPaused_ = true;
+        break;
     case audio::State::Error: status_ = Status::Error; break;
     case audio::State::Ended:
     case audio::State::Idle: break;
@@ -1317,6 +1352,7 @@ bool Player::followPrepared() {
         return false;
     }
     pos_ = slot;
+    markPlayed();
     currentTag_ = prepared_->tag;
     currentCacheKey_ = prepared_->cacheKey;
     currentLocal_ = !prepared_->source.localPath.empty() && currentCacheKey_.empty();
@@ -1564,7 +1600,7 @@ QueueState Player::captureQueue() const {
 
 bool Player::playingOrLoading() const {
     return status_ == Status::Playing || status_ == Status::Buffering ||
-           (status_ == Status::Resolving && loadStartedAt_ != 0);   // resolving to play (not a paused load)
+           (status_ == Status::Resolving && resolveAutoplay_);   // resolving to play (not a paused load), as togglePause()
 }
 
 void Player::installQueue(QueueState q, bool autoplay) {

@@ -925,6 +925,42 @@ void testOrder(const fs::path& tmp) {
         p.setShuffle(false);
         CHECK(ids(p) == (V{"a", "b", "c", "q1", "q2", "d", "e", "f", "g"}) && p.currentOrderIndex() == 2);
 
+        // An album started from its third row, shuffle on: the two rows before it never played, so they join the
+        // shuffle and nothing is behind c. Off again: the album goes on after c, then the two rows it skipped.
+        const std::vector<Track> album{T("a"), T("b"), T("c"), T("d"), T("e"), T("f"), T("g"), T("h")};
+        p.playContext(album, 2, {"album:m", L"Mid"});
+        p.setShuffle(true);
+        {
+            const V o = ids(p);
+            V up(o.begin() + 1, o.end());
+            std::sort(up.begin(), up.end());
+            CHECK(cur() == "c" && p.currentOrderIndex() == 0 && up == (V{"a", "b", "d", "e", "f", "g", "h"}));
+        }
+        p.setShuffle(false);
+        CHECK(ids(p) == (V{"c", "d", "e", "f", "g", "h", "a", "b"}) && p.currentOrderIndex() == 0);
+        // A shuffled start on the fifth row, shuffle off: the album goes on after e (not from its first row), then
+        // the rows before e, which haven't played either.
+        p.setShuffle(true);
+        p.playContext(album, 4, {"album:m", L"Mid"});
+        CHECK(cur() == "e" && p.currentOrderIndex() == 0);
+        p.setShuffle(false);
+        CHECK(ids(p) == (V{"e", "f", "g", "h", "a", "b", "c", "d"}) && p.currentOrderIndex() == 0);
+        p.next();
+        CHECK(cur() == "f");
+        // Shuffle on after e and f played: they stay behind the current song for Previous, the rest is shuffled.
+        p.next();
+        p.setShuffle(true);
+        {
+            const V o = ids(p);
+            CHECK(cur() == "g" && p.currentOrderIndex() == 2 && V(o.begin(), o.begin() + 3) == (V{"e", "f", "g"}));
+            V up(o.begin() + 3, o.end());
+            std::sort(up.begin(), up.end());
+            CHECK(up == (V{"a", "b", "c", "d", "h"}));
+        }
+        p.previous();
+        CHECK(cur() == "f");
+        p.setShuffle(false);
+
         // Repeat All under shuffle: every round holds the songs in the queue now (s5 was removed) and doesn't start
         // with the song that just ended.
         p.setRepeat(st::RepeatMode::All);
@@ -1004,6 +1040,7 @@ void testOrder(const fs::path& tmp) {
             pumpUntil([] { return false; }, 1500);
             CHECK(!seen.empty() && seen.front() == Status::Paused);   // opened paused, never shown loading to play
             CHECK(std::find(seen.begin(), seen.end(), Status::Playing) == seen.end());
+            CHECK(std::find(seen.begin(), seen.end(), Status::Buffering) == seen.end());
             CHECK(p.status() == Status::Paused && cur() == "ep1" && p.positionMs() < 200);
             CHECK(lookups == 1);
             p.togglePause();
@@ -1037,6 +1074,9 @@ void testOrder(const fs::path& tmp) {
             pumpUntil([] { return false; }, 800);
             CHECK(p.status() == Status::Paused && p.positionMs() < 200);
             CHECK(std::find(seen.begin(), seen.end(), Status::Playing) == seen.end());
+            // A downloaded / local file opened paused shows paused while the engine prepares it, not loading to play
+            // (a click then would pause what is already paused).
+            CHECK(std::find(seen.begin(), seen.end(), Status::Buffering) == seen.end());
 
             p.onChanged = nullptr;
             p.playContext({T("a")}, 0, {"after", L"Test"});   // off the server before it goes

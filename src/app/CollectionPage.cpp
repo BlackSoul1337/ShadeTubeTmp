@@ -317,8 +317,8 @@ private:
 
     bool isPlayingThis() const {
         auto* p = ctx().player;
-        // A song of this list still being looked up (Resolving) counts: it starts by itself.
-        return p && (p->isPlaying() || p->status() == player::Status::Resolving) && p->context().uri == contextUri();
+        // A song of this list being looked up to play counts: it starts by itself (a paused load doesn't).
+        return p && p->playingOrLoading() && p->context().uri == contextUri();
     }
 
     void loadAlbum() {
@@ -554,12 +554,11 @@ private:
         if (!table_ || !header_) return;
         // The play button toggles what this list started; shuffle always starts it again, shuffled.
         if (!shuffle && displayIndex < 0 && isPlayingThis()) {
-            // While Resolving, togglePause() would play (look the song up again): pause() stops it from starting.
-            if (p->status() == player::Status::Resolving) p->pause();
-            else p->togglePause();
+            p->togglePause();   // a song being looked up to play pauses, a paused load starts
             return;
         }
-        if (!shuffle && displayIndex < 0 && p->context().uri == contextUri() && p->status() == player::Status::Paused) {
+        if (!shuffle && displayIndex < 0 && p->context().uri == contextUri() &&
+            (p->status() == player::Status::Paused || p->status() == player::Status::Resolving)) {   // or a paused load
             p->play();
             return;
         }

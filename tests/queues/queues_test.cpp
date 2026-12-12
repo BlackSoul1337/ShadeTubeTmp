@@ -304,9 +304,10 @@ void testPlayer(const fs::path& tmp) {
         p.localFileFor = [&](const std::string&) { return wav.wstring(); };
         auto playing = [&] { return p.status() == st::player::Status::Playing; };
 
-        // Queue 1: an album, the fourth song playing from 3 s.
-        p.playContext(songs("a", 8), 3, {"album:a", L"Albüm A"});
-        CHECK(pumpUntil(playing, 5000));
+        // Queue 1: an album played from its first song, the fourth one playing from 3 s.
+        p.playContext(songs("a", 8), 0, {"album:a", L"Albüm A"});
+        for (int i = 0; i < 3; ++i) p.next();
+        CHECK(currentId(p) == "a3" && pumpUntil(playing, 5000));
         p.seek(3000);
         CHECK(pumpUntil([&] { return p.positionMs() >= 3000; }, 3000));
         CHECK(p.queues().size() == 1 && p.queues().active() == 0);
@@ -414,9 +415,12 @@ void testPlayer(const fs::path& tmp) {
             r.restoreSession();
             CHECK(r.queues().active() == 2 && playOrder(r) == upcoming);
             r.setShuffle(false);
+            // The album's order from the playing song on: the later songs first, then the earlier ones.
             std::vector<std::string> unshuffled{upcoming.front()};
             for (const auto& id : sortedUpcoming)
-                if (id != upcoming.front()) unshuffled.push_back(id);
+                if (id > upcoming.front()) unshuffled.push_back(id);
+            for (const auto& id : sortedUpcoming)
+                if (id < upcoming.front()) unshuffled.push_back(id);
             CHECK(itemIds(r.items()) == sortedUpcoming && playOrder(r) == unshuffled);
             CHECK(currentId(r) == upcoming.front() && r.currentOrderIndex() == 0);
         }
