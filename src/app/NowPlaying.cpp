@@ -1255,7 +1255,11 @@ double NowPlayingView::lyricsFrameMs() {
         // A frame on every display refresh while a word fills: the edge moves a little each frame instead of a few
         // DIPs every few frames (that pacing read as a fill that crept forward in jerks on a 120 Hz phone). A held
         // note or a pause between words still waits for the next word.
-        if (!ui::motion::reduced()) return std::max(refresh, 1000.0 / 120);
+        // That holds on a phone. A desktop keeps the old pacing: a frame each time the edge has moved ~4 DIPs (no
+        // visible step at its size), at most one per refresh, so a 144 Hz monitor doesn't render every frame of a song.
+        if (!ui::motion::reduced() && gfx::metrics::phone()) return std::max(refresh, 1000.0 / 120);
+        constexpr double kStepDip = 4;
+        if (!ui::motion::reduced() && fillSpeed_ > 0) return std::clamp(kStepDip / fillSpeed_, refresh, 50.0);
         const int next = lyricsview::nextWordStart(words_[active_], pos);
         return next < 0 ? 50 : std::clamp(static_cast<double>(next - pos), refresh, 50.0);
     }
@@ -1537,6 +1541,18 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
             if (i == active_) {
                 const auto len = static_cast<uint32_t>(t.text().size());
                 lyricsview::fillRows(t.layout(area.w), len, words_[li], pos + 150, ui::motion::reduced(), fill_);
+                // Desktop: how fast the edge moves (20 ms on), so frames come only as often as the edge needs them.
+                if (!gfx::metrics::phone() && !ui::motion::reduced()) {
+                    lyricsview::fillRows(t.layout(area.w), len, words_[li], pos + 170, false, fillLater_);
+                    float moved = 0;
+                    for (size_t row = 0; row < std::min(fill_.size(), fillLater_.size()); ++row) {
+                        const float a = fill_[row], b = fillLater_[row];
+                        const bool aIn = a > -1e8f && a < 1e8f, bIn = b > -1e8f && b < 1e8f;
+                        if (aIn && bIn) moved += b - a;
+                        else if (aIn != bIn) moved += 20;   // a row starts or ends: as if fast
+                    }
+                    fillSpeed_ = std::max(0.f, moved) / 20.f;
+                }
             } else {
                 fill_.assign(64, i < active_ ? 1e9f : -1e9f);
             }

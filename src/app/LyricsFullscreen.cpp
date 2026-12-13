@@ -551,8 +551,10 @@ void LyricsFullscreen::paintLyrics(Canvas& c, const Rect& area) {
     // and the fill moved in uneven steps. With Hareketi azalt a word-timed line steps at its next word.
     if (synced && p && p->isPlaying()) {
         if (auto* w = window()) {
-            if (!ui::motion::reduced()) {
+            if (!ui::motion::reduced() && gfx::metrics::phone()) {
                 w->invalidateAfterShown(ui::frame::alignToRefresh(std::max(ui::frame::refreshMs(), 1000.0 / 120)));
+            } else if (!ui::motion::reduced()) {
+                w->invalidateAfter(16);   // a desktop: ~60 frames a second as before, not every refresh of a fast monitor
             } else {
                 double next = 250;
                 if (active_ >= 0 && active_ < static_cast<int>(words_.size()))
