@@ -1040,7 +1040,9 @@ bool vsync(double ms) {
     if (ms - g_animatedAt.load(std::memory_order_relaxed) < kVsyncLingerMs && g_foreground) return true;
     g_vsyncOn.store(false);
     // A frame that asked for refreshes between the check and the store: keep them coming.
-    if (ms - g_animatedAt.load(std::memory_order_relaxed) < kVsyncLingerMs && !g_vsyncOn.exchange(true)) return true;
+    // (Only in the foreground: in the background the flag stays off, so callbacks stop at once.)
+    if (ms - g_animatedAt.load(std::memory_order_relaxed) < kVsyncLingerMs && g_foreground && !g_vsyncOn.exchange(true))
+        return true;
     return false;
 }
 
