@@ -226,6 +226,7 @@ void Library::setLiked(const Track& t, bool liked) {
         // so it must not show the recommendation badge or be dropped with the recommendations.
         copy.recommended = false;
         copy.queued = false;
+        copy.played = false;   // the queue's round mark, not the song's
         liked_.insert(liked_.begin(), std::move(copy));
         likedIds_.insert(t.id);
         toast(tr(L"Beğenilen Şarkılar'a eklendi"));
@@ -249,6 +250,7 @@ int Library::likeAll(const std::vector<Track>& tracks) {
         copy.addedAt = nowUnix();
         copy.recommended = false;
         copy.queued = false;
+        copy.played = false;   // the queue's round mark, not the song's
         liked_.insert(liked_.begin(), std::move(copy));
         likedIds_.insert((*it)->id);
     }
@@ -497,6 +499,7 @@ void Library::recordPlay(const Track& t) {
         Track copy = t;
         copy.recommended = false;   // the queue's marks: history replays it as an ordinary song
         copy.queued = false;
+        copy.played = false;
         history_.push_front({std::move(copy), nowUnix()});
         if (history_.size() > 300) history_.pop_back();
     }

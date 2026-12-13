@@ -284,6 +284,7 @@ int Player::extend(const std::vector<Track>& tracks) {
     for (const auto& t : tracks) {
         if (!t.playable || t.name.empty()) continue;
         items_.push_back(t);
+        items_.back().played = false;   // a fresh slot: not yet played in this round (library copies may carry it)
         order_.push_back(static_cast<int>(items_.size()) - 1);
         ++added;
     }
@@ -440,6 +441,7 @@ void Player::playNext(const Track& track) {
         return;
     }
     items_.push_back(track);
+    items_.back().played = false;   // a fresh slot: not yet played in this round (library copies may carry it)
     items_.back().queued = true;   // the user's own pick: the queue panel's "Sırada"
     order_.insert(order_.begin() + pos_ + 1, static_cast<int>(items_.size()) - 1);
     dropPrepared();
@@ -462,6 +464,7 @@ void Player::enqueue(const std::vector<Track>& tracks) {
     for (const auto& t : tracks) {
         if (!t.playable) continue;
         items_.push_back(t);
+        items_.back().played = false;   // a fresh slot: not yet played in this round (library copies may carry it)
         items_.back().queued = true;
         order_.insert(order_.begin() + at + added, static_cast<int>(items_.size()) - 1);
         ++added;
@@ -489,6 +492,7 @@ int Player::insertAt(int orderIndex, const std::vector<Track>& tracks) {
     for (const auto& t : tracks) {
         if (!t.playable || t.name.empty()) continue;
         items_.push_back(t);
+        items_.back().played = false;   // a fresh slot: not yet played in this round (library copies may carry it)
         items_.back().queued = !t.recommended;   // smart shuffle's picks are no user picks
         order_.insert(order_.begin() + at + added, static_cast<int>(items_.size()) - 1);
         ++added;
