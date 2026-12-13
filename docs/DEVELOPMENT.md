@@ -639,9 +639,9 @@ second). Then the local library gets them: liked songs in Beğenilen Şarkılar,
 its description (a playlist of the same name gets only the songs it lacks, so importing the same export twice adds
 nothing twice), and the albums and artists the catalog has. A song no result fits is kept by its name: MatchService
 finds its video when it plays (3.4). One import runs at a time. `tests/spotifyexport` covers the reader (documents,
-local-file URIs, the zip / folder / file picks, the distinct songs). Android has no file picker yet
-(`ui/Platform_android.cpp`), so there the import's buttons are not shown (`spotify_export::kCanImport`) and the
-welcome screen's second step speaks of the library instead.
+local-file URIs, the zip / folder / file picks, the distinct songs). On Android the files come from the
+system's document picker (`ui/Platform_android.cpp`: `ACTION_OPEN_DOCUMENT`, the picked documents copied into the
+cache).
 
 **The old sign-in** (`app/LegacySpotify`, standalone, tested with a temp folder). Before 0.18 `accounts.json` listed
 the Spotify accounts and each had `accounts\<id>\` with its cookie (`spotify.dat`), its login's WebView2 profile

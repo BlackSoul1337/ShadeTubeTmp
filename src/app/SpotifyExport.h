@@ -69,12 +69,9 @@ Library read(const std::vector<std::filesystem::path>& files);
 // `liked[i]` / `playlists[p][i]` get the index of each row's song in the returned list.
 std::vector<svc::Song> distinctSongs(const Library& lib, std::vector<size_t>& liked, std::vector<std::vector<size_t>>& playlists);
 
-// False on Android: no file picker there yet (ui/Platform_android.cpp), so the import's buttons are not shown.
-#ifdef __ANDROID__
-inline constexpr bool kCanImport = false;
-#else
+// Whether the import's buttons are shown: every platform has a file picker now (Android: the system's document picker,
+// ui/Platform_android.cpp).
 inline constexpr bool kCanImport = true;
-#endif
 
 // UI thread (app/SpotifyExportUi.cpp): the file picker (posted: safe from a click handler), then importFiles().
 void openImport();

@@ -87,6 +87,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static native void nativeNotificationsOff();
     static native void nativeMediaSeek(long positionMs);
     static native void nativeAudioRoute(boolean personal);   // AudioFocus_android.cpp (AudioRoute.java)
+    static native void nativeFilesPicked(String[] paths);   // ui/Platform_android.cpp (filedialog::open); empty = cancelled
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout root;
@@ -419,6 +420,96 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         // GESTURE_THRESHOLD_ACTIVATE (23, Android 14) by value: the build may compile against an older android.jar.
         final int kind = Build.VERSION.SDK_INT >= 34 ? 23 : HapticFeedbackConstants.CLOCK_TICK;
         ui.post(() -> view.performHapticFeedback(kind));
+    }
+
+    // ui/Platform_android.cpp (filedialog::open): the system's document picker. Every kind of file is offered, since
+    // pickers and senders label CSV, M3U and JSON files inconsistently (often as plain bytes); the importers read the
+    // contents themselves. The picked documents are copied into the cache (the native code reads paths, not
+    // content:// URIs) and their copies reported to nativeFilesPicked, an empty list when nothing was picked.
+    private static final int PICK_FILES = 7;
+    private static final long PICK_MAX_BYTES = 1L << 30;   // a Spotify export with its history stays well under this
+
+    public void pickFiles(boolean multiple) {
+        ui.post(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            if (multiple) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(i, PICK_FILES);
+            } catch (Exception e) {   // no document picker on this device
+                android.util.Log.w("ShadeTube", "file picker", e);
+                nativeFilesPicked(new String[0]);
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PICK_FILES) return;
+        final java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+        if (result == RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int k = 0; k < clip.getItemCount(); k++) if (clip.getItemAt(k).getUri() != null) uris.add(clip.getItemAt(k).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        final android.content.ContentResolver resolver = getContentResolver();
+        final File dir = new File(getCacheDir(), "picked");
+        new Thread(() -> nativeFilesPicked(copyPicked(resolver, uris, dir)), "pick").start();
+    }
+
+    // Each document into dir/<n>/<its name> (the last pick's copies are removed first). A document that can't be read
+    // or is too large is left out.
+    private static String[] copyPicked(android.content.ContentResolver resolver, java.util.List<Uri> uris, File dir) {
+        deleteTree(dir);
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        for (int n = 0; n < uris.size(); n++) {
+            Uri uri = uris.get(n);
+            File folder = new File(dir, Integer.toString(n));
+            File file = new File(folder, displayName(resolver, uri, n));
+            boolean ok = false;
+            if (folder.mkdirs() || folder.isDirectory()) {
+                try (InputStream in = resolver.openInputStream(uri); OutputStream os = new java.io.FileOutputStream(file)) {
+                    if (in != null) {
+                        byte[] buf = new byte[1 << 16];
+                        long total = 0;
+                        int r;
+                        ok = true;
+                        while ((r = in.read(buf)) > 0) {
+                            total += r;
+                            if (total > PICK_MAX_BYTES) { ok = false; break; }
+                            os.write(buf, 0, r);
+                        }
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("ShadeTube", "picked file", e);
+                    ok = false;
+                }
+            }
+            if (ok) out.add(file.getAbsolutePath());
+            else file.delete();
+        }
+        return out.toArray(new String[0]);
+    }
+
+    private static String displayName(android.content.ContentResolver resolver, Uri uri, int n) {
+        String name = null;
+        try (android.database.Cursor c = resolver.query(uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) name = c.getString(0);
+        } catch (Exception e) {
+            android.util.Log.w("ShadeTube", "picked file name", e);
+        }
+        if (name != null) name = name.replace('/', '_').replace('\\', '_').replace('\0', '_').trim();
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")) name = "file" + n;
+        return name;
+    }
+
+    private static void deleteTree(File f) {
+        File[] children = f.listFiles();
+        if (children != null) for (File c : children) deleteTree(c);
+        f.delete();
     }
 
     // src/recognize/Capture_android.cpp: song recognition listens through the microphone.
