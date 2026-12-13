@@ -94,7 +94,15 @@ void ScrollPhysics::setBounds(float lo, float hi, double nowMs) {
     t_ = std::clamp(t_, lo_, hi_);
     if (fling_) {   // the content changed under a fling: it goes on within the new range, or stops at its end
         if (!outside) {
-            planFling(v_);   // eased into the new end, if it reaches it
+            // The planned stop still inside the new range: the fling goes on as it was. A list re-laid out under it
+            // (or lyrics growing a line every frame) would otherwise restart the curve at the lower speed each time,
+            // and each restart travels less than the rest of the first one. Only an end that now cuts it short re-plans.
+            const double stopAt = flingX0_ + flingDir_ * flingDist_ * kEndTravel;
+            if (stopAt >= lo_ && stopAt <= hi_) {
+                t_ = stopAt;
+                return;
+            }
+            planFling(v_);   // eased into the new end
             return;
         }
         t_ = x_;
