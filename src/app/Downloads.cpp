@@ -348,6 +348,7 @@ void DownloadManager::startNext() {
         int64_t size = 0;
         std::string error;
         std::string videoId, sponsorJson;
+        bool wroteLyrics = false;   // this job wrote the .lrc (not one that was already there, e.g. the user's own)
     };
 
     async(
@@ -388,8 +389,10 @@ void DownloadManager::startNext() {
                         if (auto json = sponsorJson(o.videoId, sponsorKey, cache)) o.sponsorJson = std::move(*json);
                     // A .lrc already next to the file stays: after "download again" it may be the user's own synced
                     // lyrics (LyricsSync writes them here), which the fetched ones would overwrite.
-                    if (std::error_code ec3; lyr && !std::filesystem::exists(lyrics::sidecarPath(target), ec3) && !ec3)
+                    if (std::error_code ec3; lyr && !std::filesystem::exists(lyrics::sidecarPath(target), ec3) && !ec3) {
                         writeLyricsSidecar(target, *lyr, track);
+                        o.wroteLyrics = true;
+                    }
                     // The download plays from now on (Player::localFileFor): the song is never kept twice.
                     if (cache) cache->removeVideo(resolved.match.videoId);
                 }
@@ -414,7 +417,8 @@ void DownloadManager::startNext() {
                 !dlrec::fileShared(items_, toUtf8(r->path), trackId)) {
                 std::error_code ec;
                 std::filesystem::remove(r->path, ec);
-                std::filesystem::remove(lyrics::sidecarPath(r->path), ec);
+                // Only the .lrc this job wrote: a cancelled "download again" keeps the user's own synced lyrics.
+                if (r->wroteLyrics || !it) std::filesystem::remove(lyrics::sidecarPath(r->path), ec);
             }
             if (it && wasCancelled && restart) {   // its source changed while it downloaded
                 it->state = DlState::Queued;
