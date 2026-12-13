@@ -6402,8 +6402,8 @@ where it goes.
 ### 3.99 Senkron eklentileri (sync plugins: engine and host API)
 
 The engine that runs the user-installed sync plugins the outbox (3.98) feeds. A plugin is the user's own JavaScript:
-ShadeTube ships none that talks to a music service and asks nothing of one (3.5). The webview API, the runner that hands
-batches out and the Settings card come in later steps.
+ShadeTube ships none that talks to a music service and asks nothing of one (3.5). The runner that hands batches out and
+the Settings card come in a later step (the app registers the platform's view there too).
 
 - **Package**: a folder or a `.zip` with `manifest.json` at the top (or inside one top folder) and the entry script.
   Manifest (`plugins/Manifest`, `api_version` 1): `id` (`[a-z0-9][a-z0-9._-]{1,63}`), `name`, `version`, `entry`
@@ -6444,13 +6444,41 @@ batches out and the Settings card come in later steps.
   A GET or HEAD with a body is refused on every platform; a HEAD answer is never "too large". 8 MB per answer, 30 s (at
   most 2 min). `SHADETUBE_PLUGIN_ALLOW_LOCAL=1` lets plain http and local addresses through (for testing a plugin
   against a local server).
+- **host.webview** (`plugins/WebView`, manifest `"webview": true`; without it `host.webview` is `undefined`):
+  `open({url, visible = true, user_agent, viewport: {width, height}, preload_js, done_url_prefix, timeout_ms})` ->
+  `{closedBy: "resolve" | "done_url" | "user", finalUrl, result, messages}`, and `clearSession()`. `url` passes
+  fetch's check; viewport 100-4000 CSS px; `timeout_ms` defaults to 30 s for a hidden view, none for a visible one
+  (both end at the call's deadline and on cancel; 10 min at most). A document-start script, in the top frame of pages
+  on `allowed_domains` only, defines a frozen `window.__shadetubeBridge {resolve(jsonString), reject(reason),
+  postMessage(jsonString)}` and then runs `preload_js` (a syntax error in it is refused before anything opens; a throw
+  is logged). Bridge messages carry a random nonce of the open; one without it, from a frame inside the page or from a
+  page not on `allowed_domains` is dropped. Navigation is never blocked (SSO, captchas on other sites work), except
+  schemes other than http(s) / about / data / blob; a navigation to `done_url_prefix` is stopped (never requested) and
+  ends the view. Pop-ups load in the same view. One view at a time in the app (`busy`). Errors reject with an Error
+  whose `code` is `not_permitted`, `unsupported_platform`, `url_not_allowed`, `bad_options`, `busy`, `rejected`,
+  `timeout`, `cancelled`, `load_failed` (a hidden view's page), `document_start_unsupported`, `webview_interrupted` (the
+  view went away: the app went to the background) or `failed`. Cookies and site data persist per plugin and stay apart:
+  - Linux (`app/PluginWebView_linux.cpp`, WebKitGTK 6.0): a `WebKitNetworkSession` in `<plugins>/<id>/webview`
+    (cookies in its SQLite file), a user script with WebKit's allow-list, the `shadetube` script message handler.
+    Hidden: a window that is presented (one never shown has a 0x0 viewport, `document.hidden` and throttled timers)
+    undecorated, at opacity 0, the viewport's size (default 1024x768), with no input region, out of the taskbar on X11,
+    and the app window gets the focus back.
+  - Windows (`app/PluginWebView_win.cpp`, WebView2): a user data folder per plugin; `Navigate` only after
+    `AddScriptToExecuteOnDocumentCreated` has answered; `ICoreWebView2Settings2::put_UserAgent`. Hidden: a layered
+    tool window at alpha 0, click-through, never activated, raster scale 1 (the client area is the viewport), and that
+    profile's browser runs without occlusion tracking and background throttling. `clearSession`:
+    `ClearBrowsingDataAll`.
+  - macOS: none (`unsupported_platform`).
 - **Not yet**: the transport resolves a name again after the local-network check (a domain of the plugin's own list that
   turns to a local address between the two lookups could reach this network); `host.storage.get / set` is plain text
   on disk (tokens go through `setSecret`); a running `Host` keeps the manifest it was made with until the runner (a
   later step) makes a new one after an update.
 - **Test**: `plugins_test` (crypto vectors, manifests, install from a folder and a zip with unsafe packages refused,
   sealed settings and `host.storage` secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap,
-  the host API, fetch against a local server with its redirects).
+  the host API, fetch against a local server with its redirects, `host.webview` over a fake view); `pluginwebview_test`
+  (the real view on local pages: user agent and viewport seen by the page, a hidden page not `document.hidden`,
+  preload_js before the page's scripts, done_url never requested, a forged message dropped, no bridge on another site,
+  cookies and localStorage kept per plugin and cleared, timeout, closing the window; Linux under Xvfb, Windows CI).
 
 ## 4. Coding conventions
 

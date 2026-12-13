@@ -5,6 +5,7 @@ add_library(st_plugins STATIC
     Manifest.cpp Manifest.h
     Runtime.cpp Runtime.h
     Store.cpp Store.h
+    WebView.cpp WebView.h
     Zip.cpp Zip.h
 )
 target_link_libraries(st_plugins PUBLIC st_core PRIVATE quickjs_ng)

@@ -25,8 +25,9 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 env:
-  # Offline test programs without a window, an audio device or the network (tests/<folder>, docs/DEVELOPMENT.md 5.2).
-  WIN_TESTS: syncoutbox plugins
+  # Offline test programs without an audio device or the network (tests/<folder>, docs/DEVELOPMENT.md 5.2);
+  # pluginwebview opens WebView2 windows on local pages (the runner has a desktop and the WebView2 Runtime).
+  WIN_TESTS: syncoutbox plugins pluginwebview
 
 jobs:
   build:

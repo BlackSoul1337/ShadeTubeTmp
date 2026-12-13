@@ -1,4 +1,5 @@
 #include "plugins/Runtime.h"
+#include "plugins/WebView.h"
 
 #include "core/Crypto.h"
 #include "core/Log.h"
@@ -76,9 +77,13 @@ constexpr char kPrelude[] = R"JS((function (n) {
     r.json = () => JSON.parse(r.body);
     return r;
   };
+  const info = JSON.parse(n.info());
+  // A failed host call: an Error with the reason's code (host.webview: "timeout", "rejected"...).
+  const failed = (r) => { const e = new Error(r.message); e.code = r.code; return e; };
+  const call = (s) => { const r = JSON.parse(s); if (!r.ok) throw failed(r); return r.value; };
   const host = freeze({
     api_version: 1,
-    plugin: freeze(JSON.parse(n.info())),
+    plugin: freeze(info),
     log(level, ...rest) {
       if (rest.length === 0) n.log("info", text(level));
       else n.log(String(level), rest.map(text).join(" "));
@@ -107,6 +112,12 @@ constexpr char kPrelude[] = R"JS((function (n) {
         });
       },
     }),
+    webview: info.webview ? freeze({
+      open(options) {
+        return new Promise((resolve) => resolve(call(n.webviewOpen(JSON.stringify(options === undefined ? null : options)))));
+      },
+      clearSession() { return new Promise((resolve) => { call(n.webviewClear()); resolve(); }); },
+    }) : undefined,
     crypto: freeze({
       randomUUID: () => n.uuid(),
       sha256Hex: (s) => n.sha256Hex(bytes(s)),
@@ -303,6 +314,8 @@ struct Runtime::Impl {
         add("secretSet", &Impl::nSecretSet, 2);
         add("secretRemove", &Impl::nSecretRemove, 1);
         add("fetch", &Impl::nFetch, 1);
+        add("webviewOpen", &Impl::nWebviewOpen, 1);
+        add("webviewClear", &Impl::nWebviewClear, 0);
         add("uuid", &Impl::nUuid, 0);
         add("sha256Hex", &Impl::nSha256Hex, 1);
         add("hmac", &Impl::nHmac, 2);
@@ -360,7 +373,8 @@ struct Runtime::Impl {
     static JSValue nInfo(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         return guarded(ctx, [&] {
             const Manifest& m = of(ctx)->host->manifest();
-            return newString(ctx, dump({{"id", m.id}, {"name", m.name}, {"version", m.version}, {"api_version", m.apiVersion}}));
+            return newString(ctx, dump({{"id", m.id}, {"name", m.name}, {"version", m.version}, {"api_version", m.apiVersion},
+                                        {"webview", m.webview}}));
         });
     }
     static JSValue nLog(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -435,6 +449,51 @@ struct Runtime::Impl {
             }
             return newString(ctx, dump(self->host->fetch(r, self->ct, self->deadline)));
         });
+    }
+    // host.webview: {ok: true, value} or {ok: false, code, message} (the prelude throws an Error carrying the code).
+    static std::string webviewFailure(const std::string& code, const std::string& message) {
+        return dump({{"ok", false}, {"code", code}, {"message", message}});
+    }
+    static JSValue nWebviewOpen(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        std::string text;
+        if (!arg(ctx, argc, argv, 0, text)) return JS_EXCEPTION;
+        Impl* self = of(ctx);
+        std::string out;
+        try {
+            json options;
+            try {
+                options = json::parse(text);
+            } catch (const std::exception&) {
+                throw WebViewError("bad_options", "webview.open: the options are not an object");
+            }
+            // A syntax error in preload_js would stop the whole document-start script, bridge and all, in the page;
+            // say it here instead.
+            if (options.is_object() && options.contains("preload_js") && options["preload_js"].is_string()) {
+                const std::string body = "(function () {\n" + options["preload_js"].get<std::string>() + "\n})";
+                JSValue f = JS_Eval(ctx, body.c_str(), body.size(), "preload_js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+                if (JS_IsException(f)) throw WebViewError("bad_options", "webview.open: preload_js: " + exceptionText(ctx));
+                JS_FreeValue(ctx, f);
+            }
+            out = dump({{"ok", true}, {"value", self->host->webviewOpen(options, self->ct, self->deadline)}});
+        } catch (const WebViewError& e) {
+            out = webviewFailure(e.code, e.what());
+        } catch (const std::exception& e) {
+            out = webviewFailure("failed", std::string("webview: ") + e.what());
+        }
+        return newString(ctx, out);
+    }
+    static JSValue nWebviewClear(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        Impl* self = of(ctx);
+        std::string out;
+        try {
+            self->host->webviewClear(self->ct);
+            out = dump({{"ok", true}, {"value", nullptr}});
+        } catch (const WebViewError& e) {
+            out = webviewFailure(e.code, e.what());
+        } catch (const std::exception& e) {
+            out = webviewFailure("failed", std::string("webview: ") + e.what());
+        }
+        return newString(ctx, out);
     }
     static JSValue nUuid(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         return guarded(ctx, [&] { return newString(ctx, crypto::uuidV4()); });

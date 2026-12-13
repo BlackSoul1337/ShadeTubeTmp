@@ -10,6 +10,9 @@
 //   fetch     : a local server: GET / POST, json bodies, headers, a 404 with its body, the size cap, redirects (same
 //               host followed, another host refused before any request, 303 turns into GET, 307 keeps the body,
 //               Authorization dropped across origins), https required and local addresses refused without allowLocal
+//   webview   : host.webview over a fake platform view: only with "webview": true, the options' checks, the bridge
+//               (nonce, top frame, allowed origins), resolve / reject / done_url / closed by the user, timeouts,
+//               cancel, one view at a time, the view going away (webview_interrupted), clearSession's profile
 // Offline: a temp folder (SHADETUBE_DATA_DIR) and a server on 127.0.0.1.
 #include "core/Crypto.h"
 #include "core/Http.h"
@@ -17,6 +20,7 @@
 #include "plugins/Manifest.h"
 #include "plugins/Runtime.h"
 #include "plugins/Store.h"
+#include "plugins/WebView.h"
 #include "plugins/Zip.h"
 
 #include "../TestSocket.h"
@@ -24,6 +28,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <mutex>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -885,6 +893,289 @@ export default {
     }
 }
 
+// ---- webview -----------------------------------------------------------------------------------------------------
+
+// The "UI thread" of the fake view: one worker running what is posted, in order.
+class UiQueue {
+public:
+    UiQueue() : thread_([this] { run(); }) {}
+    ~UiQueue() {
+        {
+            std::lock_guard lock(mutex_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        thread_.join();
+    }
+    void post(std::function<void()> fn) {
+        {
+            std::lock_guard lock(mutex_);
+            queue_.push_back(std::move(fn));
+        }
+        cv_.notify_all();
+    }
+
+private:
+    void run() {
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            cv_.wait(lock, [&] { return stop_ || !queue_.empty(); });
+            if (queue_.empty()) return;
+            auto fn = std::move(queue_.front());
+            queue_.pop_front();
+            lock.unlock();
+            fn();
+            lock.lock();
+        }
+    }
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()>> queue_;
+    bool stop_ = false;
+    std::thread thread_;
+};
+
+// A platform view that does what each check tells it to (onOpen runs on the UI queue when the plugin opens one).
+struct FakeWebView : WebViewBackend {
+    std::function<void(std::shared_ptr<WebViewSession>)> onOpen;
+    std::mutex mutex;
+    std::optional<WebViewRequest> last;
+    std::atomic<int> opens{0}, closes{0}, clears{0};
+    fs::path clearedProfile;
+
+    void open(std::shared_ptr<WebViewSession> s) override {
+        ++opens;
+        {
+            std::lock_guard lock(mutex);
+            last = s->request();
+        }
+        std::weak_ptr<WebViewSession> weak = s;
+        s->setCloser([this, weak] {
+            ++closes;
+            if (auto s = weak.lock()) s->onClosed();
+        });
+        if (onOpen) onOpen(s);
+    }
+    void clearSession(const WebViewRequest& r, std::function<void(std::string)> done) override {
+        ++clears;
+        clearedProfile = r.profileDir;
+        done("");
+    }
+};
+
+static std::string bridgeMessage(const WebViewSession& s, const std::string& t, const std::string& v) {
+    return json({{"n", s.request().nonce}, {"t", t}, {"v", v}}).dump();
+}
+
+static void testWebView() {
+    std::printf("webview\n");
+    const fs::path root = g_dir / "webviewroot";
+    Store store(root);
+    auto install = [&](const std::string& id, bool webview, const std::string& source) {
+        const fs::path src = g_dir / ("src-" + id);
+        writeFile(src / "manifest.json",
+                  manifestJson(id, {{"permissions", {{"allowed_domains", {"localhost", "api.example.com", "*.example.org"}},
+                                                     {"webview", webview}}}}));
+        writeFile(src / "main.js", source);
+        return store.install(src);
+    };
+    const std::string source = R"JS(
+export default {
+  kind() { return typeof host.webview; },
+  async open(options) {
+    try { return await host.webview.open(options); } catch (e) { return { code: e.code, message: e.message }; }
+  },
+  async clear() { try { await host.webview.clearSession(); return "ok"; } catch (e) { return e.code; } },
+};
+)JS";
+    UiQueue ui;
+    HostOptions options;
+    options.allowLocal = true;
+    options.postToUi = [&ui](std::function<void()> fn) { ui.post(std::move(fn)); };
+
+    // No "webview": true: no host.webview at all.
+    {
+        const Manifest m = install("no-view", false, source);
+        Runtime rt(std::make_shared<Host>(store, m, nullptr, options), store.entrySource("no-view"));
+        CHECK(rt.call("kind") == "undefined");
+    }
+
+    const Manifest m = install("viewer", true, source);
+    auto host = std::make_shared<Host>(store, m, nullptr, options);
+    Runtime rt(host, store.entrySource("viewer"));
+    CHECK(rt.call("kind") == "object");
+    const std::string start = "https://api.example.com/login";
+    auto open = [&](json o, std::chrono::milliseconds limit = std::chrono::seconds(20)) {
+        return rt.call("open", json::array({o}), limit);
+    };
+
+    setWebViewBackend(nullptr);
+    CHECK(open({{"url", start}})["code"] == "unsupported_platform");
+    auto fake = std::make_shared<FakeWebView>();
+    setWebViewBackend(fake);
+
+    // The options' checks: nothing opens.
+    CHECK(open(json::object())["code"] == "bad_options");
+    CHECK(open({{"url", start}, {"viewport", {{"width", 50}, {"height", 800}}}})["code"] == "bad_options");
+    CHECK(open({{"url", start}, {"visible", "yes"}})["code"] == "bad_options");
+    CHECK(open({{"url", start}, {"user_agent", "a\nb"}})["code"] == "bad_options");
+    {
+        const json r = open({{"url", start}, {"preload_js", "let x = ;"}});
+        CHECK(r["code"] == "bad_options" && r["message"].get<std::string>().find("preload_js") != std::string::npos);
+    }
+    CHECK(open({{"url", "https://evil.example.net/"}})["code"] == "url_not_allowed");
+    CHECK(open({{"url", "https://example.org/"}})["code"] == "url_not_allowed");   // "*.example.org" is below it only
+    CHECK(open({{"url", "file:///etc/passwd"}})["code"] == "url_not_allowed");
+    CHECK(fake->opens == 0);
+
+    // Messages, then resolve: the result, the messages, the page's URL; the view is closed once.
+    fake->onOpen = [&](std::shared_ptr<WebViewSession> s) {
+        std::thread([s, start] {
+            CHECK(!s->onNavigation(start));
+            s->onUrl(start);
+            s->onBridgeMessage(bridgeMessage(*s, "message", "{\"step\":1}"), start, true);
+            // Dropped: another nonce, a frame inside the page, a page not on allowed_domains, not JSON.
+            s->onBridgeMessage(json({{"n", "forged"}, {"t", "resolve"}, {"v", "1"}}).dump(), start, true);
+            s->onBridgeMessage(bridgeMessage(*s, "resolve", "2"), start, false);
+            s->onBridgeMessage(bridgeMessage(*s, "resolve", "3"), "https://sso.other.net/x", true);
+            s->onBridgeMessage("{", start, true);
+            CHECK(!s->finished());
+            s->onBridgeMessage(bridgeMessage(*s, "resolve", "{\"token\":\"abc\"}"), "", true);   // "": the view's URL
+        }).detach();
+    };
+    {
+        const json r = open({{"url", start},
+                             {"visible", false},
+                             {"user_agent", "Mozilla/5.0 (Linux; Android 14) Test"},
+                             {"viewport", {{"width", 412}, {"height", 915}}},
+                             {"preload_js", "window.__x = 1;"}});
+        CHECK(r["closedBy"] == "resolve" && r["result"] == json({{"token", "abc"}}) && r["finalUrl"] == start);
+        CHECK(r["messages"] == json::array({"{\"step\":1}"}));
+        CHECK(fake->closes == 1);
+        std::lock_guard lock(fake->mutex);
+        const WebViewRequest& q = *fake->last;
+        CHECK(q.pluginId == "viewer" && q.title == "Test viewer" && !q.options.visible);
+        CHECK(q.options.userAgent == "Mozilla/5.0 (Linux; Android 14) Test");
+        CHECK(q.options.viewportWidth == 412 && q.options.viewportHeight == 915);
+        CHECK(q.options.timeout == WebViewOptions::kHiddenTimeout);
+        CHECK(q.profileDir == root / "viewer" / "webview" && q.profileName == "shadetube-plugin:viewer");
+        CHECK(q.nonce.size() == 32);
+        CHECK(q.originRules() == std::vector<std::string>({"https://localhost", "http://localhost", "https://api.example.com",
+                                                           "http://api.example.com", "https://*.example.org",
+                                                           "http://*.example.org"}));
+        CHECK(q.originAllowed("https://a.example.org/p") && !q.originAllowed("https://example.org/") &&
+              !q.originAllowed("ftp://api.example.com/"));
+        const std::string script = q.bridgeScript("window.post");
+        CHECK(script.find(q.nonce) != std::string::npos && script.find("__shadetubeBridge") != std::string::npos);
+        CHECK(script.find("window.__x = 1;") != std::string::npos && script.find("window.top !== window") != std::string::npos);
+    }
+
+    // A text that is not JSON comes back as the text.
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) {
+        s->onUrl("https://api.example.com/");
+        s->onBridgeMessage(bridgeMessage(*s, "resolve", "plain text"), "https://api.example.com/", true);
+    };
+    CHECK(open({{"url", start}})["result"] == "plain text");
+
+    // reject(): code "rejected" with the reason.
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) {
+        s->onBridgeMessage(bridgeMessage(*s, "reject", "no account"), "https://x.example.org/", true);
+    };
+    {
+        const json r = open({{"url", start}});
+        CHECK(r["code"] == "rejected" && r["message"].get<std::string>().find("no account") != std::string::npos);
+    }
+
+    // done_url_prefix: the navigation is stopped and ends the view; other schemes are stopped and the view goes on.
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) {
+        CHECK(s->onNavigation("intent://scan/#Intent;end"));
+        CHECK(!s->onNavigation("https://accounts.other.net/sso"));   // another site: a sign-in may pass through it
+        CHECK(!s->finished());
+        CHECK(s->onNavigation("https://api.example.com/done?code=42"));
+    };
+    {
+        const json r = open({{"url", start}, {"done_url_prefix", "https://api.example.com/done"}});
+        CHECK(r["closedBy"] == "done_url" && r["finalUrl"] == "https://api.example.com/done?code=42" && r["result"].is_null());
+    }
+
+    // Closed by the user (a visible view).
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) { s->onClosedByUser(); };
+    CHECK(open({{"url", start}})["closedBy"] == "user");
+
+    // A hidden view that never answers: timeout_ms, and the view is closed.
+    fake->onOpen = nullptr;
+    {
+        const int closes = fake->closes;
+        const auto t0 = std::chrono::steady_clock::now();
+        CHECK(open({{"url", start}, {"visible", false}, {"timeout_ms", 300}})["code"] == "timeout");
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+        CHECK(fake->closes == closes + 1);
+    }
+    // A visible one has no timeout of its own: the plugin call's limit ends it.
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        json r;
+        try {
+            r = rt.call("open", json::array({{{"url", start}}}), std::chrono::milliseconds(600));
+        } catch (const PluginError& e) {
+            r = {{"code", e.kind == PluginError::Kind::Timeout ? "timeout" : "other"}};
+        }
+        CHECK(r["code"] == "timeout");   // the open's own error, or the call's when its interrupt comes first
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(8));
+    }
+
+    // The view goes away by itself (the app went to the background): webview_interrupted.
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) { s->onClosed(); };
+    CHECK(open({{"url", start}, {"visible", false}})["code"] == "webview_interrupted");
+    // A hidden view's page that does not load ends it; a visible one shows its error page and goes on.
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) { s->onLoadFailed("https://api.example.com/login", "no network"); };
+    CHECK(open({{"url", start}, {"visible", false}})["code"] == "load_failed");
+    fake->onOpen = [](std::shared_ptr<WebViewSession> s) {
+        s->onLoadFailed("https://api.example.com/login", "no network");
+        CHECK(!s->finished());
+        s->onClosedByUser();
+    };
+    CHECK(open({{"url", start}})["closedBy"] == "user");
+    // The backend throws: "failed".
+    fake->onOpen = [](std::shared_ptr<WebViewSession>) { throw std::runtime_error("no window"); };
+    CHECK(open({{"url", start}})["code"] == "failed");
+
+    // One view at a time, and cancel() ends a waiting open.
+    fake->onOpen = nullptr;
+    {
+        json first;
+        bool cancelled = false;
+        const int before = fake->opens;
+        std::thread t([&] {
+            try {
+                first = open({{"url", start}});
+            } catch (const PluginError& e) {
+                cancelled = e.kind == PluginError::Kind::Cancelled;
+            }
+        });
+        while (fake->opens == before) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::string busy;
+        try {
+            host->webviewOpen({{"url", start}}, YoutubeExplode::CancellationToken::none());
+        } catch (const WebViewError& e) {
+            busy = e.code;
+        }
+        CHECK(busy == "busy");
+        rt.cancel();
+        t.join();
+        // The open ends with "cancelled", and the call itself with PluginError Cancelled (the interrupt handler).
+        CHECK(cancelled || first.value("code", "") == "cancelled");
+    }
+
+    // clearSession: the plugin's own profile.
+    {
+        Runtime rt2(host, store.entrySource("viewer"));
+        CHECK(rt2.call("clear") == "ok");
+        CHECK(fake->clears == 1 && fake->clearedProfile == root / "viewer" / "webview");
+    }
+    setWebViewBackend(nullptr);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     g_dir = fs::temp_directory_path() / ("st-plugins-test-" + std::to_string(GetCurrentProcessId()));
@@ -898,6 +1189,7 @@ int main() {
     testRuntime();
     testHost();
     testFetch();
+    testWebView();
     fs::remove_all(g_dir, ec);
     if (g_failures) {
         std::printf("plugins_test: %d failure(s)\n", g_failures);

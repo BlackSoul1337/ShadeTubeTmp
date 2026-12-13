@@ -4,10 +4,16 @@
 #include "core/Http.h"
 #include "core/Log.h"
 #include "plugins/Store.h"
+#include "plugins/WebView.h"
+#include "core/Dispatcher.h"
 
 #include <YoutubeExplode/Exceptions.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <optional>
 #include <cctype>
 #include <cstdlib>
 #include <format>
@@ -200,6 +206,111 @@ json Host::fetch(const json& r, const YoutubeExplode::CancellationToken& ct, std
     if (encoding == "base64") out["body_base64"] = crypto::base64Encode(response.body);
     else out["body"] = std::move(response.body);
     return out;
+}
+
+// ---- host.webview ----
+
+namespace {
+
+std::atomic<bool> webviewOpenNow{false};   // the app shows one plugin view at a time (Android: one panel)
+
+struct OneView {
+    OneView() {
+        if (webviewOpenNow.exchange(true)) throw WebViewError("busy", "webview: another plugin's view is open; try again later");
+    }
+    ~OneView() { webviewOpenNow = false; }
+    OneView(const OneView&) = delete;
+    OneView& operator=(const OneView&) = delete;
+};
+
+} // namespace
+
+json Host::webviewOpen(const json& options, const YoutubeExplode::CancellationToken& ct,
+                       std::chrono::steady_clock::time_point latest) {
+    if (!manifest_.webview) throw WebViewError("not_permitted", "webview: the manifest does not ask for \"webview\": true");
+    const auto backend = webViewBackend();
+    if (!backend) throw WebViewError("unsupported_platform", "webview: this version of the app has no browser view for plugins");
+    WebViewRequest request;
+    request.options = WebViewOptions::parse(options);
+    if (std::string why; !urlAllowed(request.options.url, &why)) throw WebViewError("url_not_allowed", "webview: " + why);
+    request.pluginId = manifest_.id;
+    request.title = manifest_.name.empty() ? manifest_.id : manifest_.name;
+    request.allowedDomains = manifest_.allowedDomains;
+    request.allowLocal = allowLocal();
+    request.nonce = crypto::hex(crypto::randomBytes(16));
+    request.profileDir = store_.root() / manifest_.id / "webview";
+    request.profileName = "shadetube-plugin:" + manifest_.id;
+    // The view may report after this Host is gone (a late callback): the log buffer and the id, not `this`.
+    request.log = [logs = logs_, id = manifest_.id](const std::string& level, const std::string& text) {
+        logs->add(level, text);
+        if (level == "warn") ST_LOG_WARN("plugin", "{}: {}", id, cut(text, 500));
+        else if (level == "error") ST_LOG_ERROR("plugin", "{}: {}", id, cut(text, 500));
+    };
+
+    auto until = latest;
+    if (request.options.timeout.count() > 0)
+        until = std::min(until, std::chrono::steady_clock::now() + request.options.timeout);
+    const OneView one;
+    std::function<void(std::function<void()>)> post = options_.postToUi;
+    if (!post) post = [](std::function<void()> fn) { Dispatcher::post(std::move(fn)); };
+    auto session = std::make_shared<WebViewSession>(std::move(request), post);
+    post([backend, session] {
+        try {
+            backend->open(session);
+        } catch (const std::exception& e) {
+            session->onFailure("failed", std::string("webview: ") + e.what());
+            session->onClosed();
+        }
+    });
+    const WebViewOutcome out = session->wait(ct, until);
+    if (!out.ok) throw WebViewError(out.code, out.message);
+    json messages = json::array();
+    for (const std::string& m : session->messages()) messages.push_back(m);
+    return {{"closedBy", out.closedBy}, {"finalUrl", out.finalUrl}, {"result", out.result}, {"messages", messages}};
+}
+
+void Host::webviewClear(const YoutubeExplode::CancellationToken& ct) {
+    if (!manifest_.webview) throw WebViewError("not_permitted", "webview: the manifest does not ask for \"webview\": true");
+    const auto backend = webViewBackend();
+    if (!backend) throw WebViewError("unsupported_platform", "webview: this version of the app has no browser view for plugins");
+    WebViewRequest request;
+    request.pluginId = manifest_.id;
+    request.allowedDomains = manifest_.allowedDomains;
+    request.allowLocal = allowLocal();
+    request.profileDir = store_.root() / manifest_.id / "webview";
+    request.profileName = "shadetube-plugin:" + manifest_.id;
+    const OneView one;   // not while a view of this profile is open
+
+    struct State {
+        std::mutex mutex;
+        std::condition_variable done;
+        std::optional<std::string> error;
+    };
+    auto state = std::make_shared<State>();
+    auto finish = [state](std::string error) {
+        {
+            std::lock_guard lock(state->mutex);
+            if (!state->error) state->error = std::move(error);
+        }
+        state->done.notify_all();
+    };
+    std::function<void(std::function<void()>)> post = options_.postToUi;
+    if (!post) post = [](std::function<void()> fn) { Dispatcher::post(std::move(fn)); };
+    post([backend, request, finish] {
+        try {
+            backend->clearSession(request, finish);
+        } catch (const std::exception& e) {
+            finish(e.what());
+        }
+    });
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    std::unique_lock lock(state->mutex);
+    while (!state->error) {
+        if (ct.isCancellationRequested()) throw WebViewError("cancelled", "webview.clearSession: cancelled");
+        if (std::chrono::steady_clock::now() >= until) throw WebViewError("timeout", "webview.clearSession: no answer in 30 s");
+        state->done.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    if (!state->error->empty()) throw WebViewError("failed", "webview.clearSession: " + *state->error);
 }
 
 } // namespace st::plugins

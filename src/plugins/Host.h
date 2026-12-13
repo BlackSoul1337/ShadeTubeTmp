@@ -11,6 +11,7 @@
 //   host.http.fetch(request)            -> http::sendLimited: every URL, the first and each redirect, must be https and
 //                                          on the manifest's allowed_domains, and not this machine or its network
 //   host.crypto.*                       -> core/Crypto
+//   host.webview.open / clearSession    -> plugins/WebView (manifest "webview": true; one view open at a time)
 // HostOptions::allowLocal (tests; also SHADETUBE_PLUGIN_ALLOW_LOCAL=1) lets plain http and local addresses through;
 // allowed_domains still applies.
 #include "plugins/Manifest.h"
@@ -21,6 +22,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -57,6 +59,8 @@ struct HostOptions {
     size_t maxResponseBytes = size_t{8} << 20;
     std::chrono::milliseconds defaultTimeout{30000};
     std::chrono::milliseconds maxTimeout{120000};
+    // How host.webview reaches the UI thread; empty = Dispatcher::post (tests give their own).
+    std::function<void(std::function<void()>)> postToUi;
 };
 
 // host.http.fetch / storage failures: the message the plugin's promise is rejected with.
@@ -92,6 +96,13 @@ public:
     // Whether host.http.fetch may send a request to `url`; `why` gets the reason when not. Blocks on a name lookup.
     bool urlAllowed(const std::string& url, std::string* why = nullptr) const;
     bool allowLocal() const;
+
+    // host.webview.open(options) -> {closedBy, finalUrl, result, messages} (plugins/WebView.h); waits on the calling
+    // (script) thread until the view is closed, `latest` at the most. Throws WebViewError, whose code the plugin gets.
+    nlohmann::json webviewOpen(const nlohmann::json& options, const YoutubeExplode::CancellationToken& ct,
+                               std::chrono::steady_clock::time_point latest = std::chrono::steady_clock::time_point::max());
+    // host.webview.clearSession(): the plugin's cookies and site data. Throws WebViewError.
+    void webviewClear(const YoutubeExplode::CancellationToken& ct);
 
 private:
     Store& store_;

@@ -70,6 +70,7 @@ set(_linux_tests
     spotifyexport
     stats
     plugins
+    pluginwebview
     syncoutbox
     streamquality
     tags
