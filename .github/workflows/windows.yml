@@ -45,7 +45,7 @@ jobs:
           $failed = 0
           foreach ($name in $env:WIN_TESTS.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
             $exe = Get-ChildItem -Path "build/Debug/tests/$name" -Filter "*_test.exe" -Recurse | Select-Object -First 1
-            if (-not $exe) { Write-Host "::error::$name: no test program built"; $failed++; continue }
+            if (-not $exe) { Write-Host "::error::${name}: no test program built"; $failed++; continue }
             Write-Host "== $($exe.Name)"
             $env:SHADETUBE_DATA_DIR = Join-Path $env:RUNNER_TEMP "st-$name"
             & $exe.FullName
