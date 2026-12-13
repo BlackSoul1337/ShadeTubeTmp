@@ -40,6 +40,7 @@
 #include <optional>
 #include <thread>
 
+
 namespace st::app {
 
 namespace {
@@ -53,6 +54,17 @@ using recognize::Source;
 namespace type = gfx::type;
 
 constexpr char kTag[] = "recognize";
+
+// Android records the microphone only (recognize/Capture_android), on a tablet too: no source to pick, no "this
+// computer" wording. A phone-sized desktop window (SHADETUBE_WINDOW_SIZE) shows the phone's sheet the same way.
+bool micOnly() {
+#ifdef __ANDROID__
+    return true;
+#else
+    return gfx::metrics::phone();
+#endif
+}
+
 constexpr float kStageH = 236;
 constexpr int kBars = 56;
 constexpr double kSampleMs = 40;   // one bar of the wave
@@ -203,7 +215,7 @@ public:
         mic_ = add<ui::Button>(ui::ButtonKind::Chip, tr(L"Mikrofon"));
         mic_->setTooltip(tr(L"Odada çalan müziği mikrofonla dinle"));
         mic_->onClick = [this] { pickSource(Source::Microphone); };
-        if (gfx::metrics::phone()) {   // the microphone only: nothing to choose
+        if (micOnly()) {   // the microphone only: nothing to choose
             sys_->setVisible(false);
             mic_->setVisible(false);
         }
@@ -230,14 +242,18 @@ public:
         scroll_->barAlways = true;   // a short list in a dialog: shows there is more
         list_ = scroll_->setContent<ui::Column>(2.f);
         // A phone's narrow sheet: the short line, on one.
-        privacy_ = gfx::metrics::phone()
+        privacy_ = micOnly()
                        ? gfx::Text(tr(L"Yalnızca sesin parmak izi gönderilir."), type::caption)
                        : gfx::Text(tr(L"Ses bu bilgisayardan çıkmaz; tanıma için yalnızca sesin parmak izi gönderilir."), type::caption);
         histHeader_ = gfx::Text(toUpperTr(tr(L"Son tanınanlar")), type::monoLabel);
         gfx::TextOptions centered;
         centered.align = gfx::TextAlign::Center;
         histEmpty_ = gfx::Text(tr(L"Tanıdığın şarkılar burada listelenir."), type::secondary, centered);
+#ifdef __ANDROID__
+        source_ = Source::Microphone;   // what Capture_android records, whatever a desktop history saved
+#else
         source_ = history().source();
+#endif
         rebuildHistory();
         showResultButtons(false);
     }
@@ -461,7 +477,7 @@ private:
                             type::sectionTitle, centeredOptions());
         // A phone listens to the microphone only: the status says enough.
         std::wstring line = gfx::metrics::phone() ? std::wstring()
-                            : mic ? tr(L"Odada çalan müzik mikrofondan dinleniyor") : tr(L"Bu bilgisayarda çalan ses dinleniyor");
+                            : mic || micOnly() ? tr(L"Odada çalan müzik mikrofondan dinleniyor") : tr(L"Bu bilgisayarda çalan ses dinleniyor");
         noteWarn_ = false;
         if (!mic && shadeTubePlaying()) {
             if (ownIncluded_) {
