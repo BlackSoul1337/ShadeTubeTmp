@@ -559,10 +559,13 @@ Widget* Menu::hitTest(Point p) {   // full-window: click outside closes
 }
 
 bool Menu::onMouseDown(const MouseEvent& e) {
-    if (!panelAt(e.pos)) {
+    Panel* p = panelAt(e.pos);
+    if (!p) {
         close();
         return false;
     }
+    // A phone's sheet lights a row only where the finger presses it (no hover there: see onMouseMove).
+    if (asSheet() && !closing_) setHot(*p, itemAt(*p, e.pos));
     return true;
 }
 
@@ -581,6 +584,9 @@ void Menu::onMouseUp(const MouseEvent& e) {
 void Menu::onMouseMove(const MouseEvent& e) {
     if (closing_) return;
     pointer_ = e.pos;
+    // A phone's sheet has no pointer resting over it: a finger sliding over the rows (or the rows sliding under it in a
+    // scroll) lit them one after another, which read as picks. Only a press lights a row there (onMouseDown).
+    if (asSheet()) return;
     Panel* p = panelAt(e.pos);
     if (!p) {
         // Outside: the deepest panel loses its highlight, unless it is the parent item of an open submenu.
@@ -634,6 +640,9 @@ void Menu::onMouseLeave() {
 bool Menu::onWheel(float dy, float, const MouseEvent& e) {
     if (closing_ || dy == 0) return true;
     pointer_ = fromWindow(e.windowPos);
+    if (asSheet()) {   // a scroll is no pick: the row a press lit goes dark
+        if (Panel* a = active(); a && a->hot >= 0) setHot(*a, -1);
+    }
     if (asSheet() && touch::active()) {
         // A sheet pulled down from the top of its list (its handle, or rows that don't scroll) goes away, as phone
         // sheets do. The finger's steps come as 120 DIP notches; the next finger starts a new pull (a mouse wheel
@@ -812,7 +821,7 @@ void Menu::paintPanel(Canvas& c, Panel& p) {
     if (offset != p.placedAt) {
         // Scrolled: the tooltip zones follow, and the highlight follows the pointer resting over the list.
         placeChildren(p);
-        if (!p.closing && panelAt(pointer_) == &p && view.contains(pointer_)) setHot(p, itemAt(p, pointer_));
+        if (!p.closing && !asSheet() && panelAt(pointer_) == &p && view.contains(pointer_)) setHot(p, itemAt(p, pointer_));
     }
     if (p.filter) p.filter->paint(c);
     const bool scrolls = p.rowsH > view.h + 0.5f;
