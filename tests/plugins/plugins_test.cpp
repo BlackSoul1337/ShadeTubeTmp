@@ -682,6 +682,8 @@ public:
     }
     int port = 0;
     std::atomic<int> requests{0};
+    std::mutex hookMutex;
+    std::string hookBody, hookSignature;   // the last POST to /hook*
     std::string url(const std::string& path, const std::string& host = "localhost") const {
         return "http://" + host + ":" + std::to_string(port) + path;
     }
@@ -755,6 +757,17 @@ private:
                             {"agent", r.headers.count("user-agent") ? r.headers["user-agent"] : ""},
                             {"custom", r.headers.count("x-custom") ? r.headers["x-custom"] : ""}};
             return send(c, 200, j.dump(), {"Content-Type: application/json"});
+        }
+        if (r.path.rfind("/hook", 0) == 0) {   // the sample webhook plugin's target
+            {
+                std::lock_guard lock(hookMutex);
+                hookBody = r.body;
+                hookSignature = r.headers.count("x-signature") ? r.headers["x-signature"] : "";
+            }
+            if (r.path == "/hook-busy") return send(c, 503, "busy", {"Retry-After: 7"});
+            if (r.path == "/hook-bad") return send(c, 400, "bad batch");
+            return send(c, 200, R"({"ids":[{"entity":"track","local_id":"t1","external_id":"remote-1"}]})",
+                        {"Content-Type: application/json"});
         }
         if (r.path == "/missing") return send(c, 404, "nope", {"Content-Type: text/plain"});
         if (r.path == "/big") return send(c, 200, std::string(5000, 'b'));
@@ -1241,6 +1254,66 @@ export default {
     setWebViewBackend(nullptr);
 }
 
+// ---- the sample plugin (examples/plugins/webhook-sync-sample) -------------------------------------------------------
+
+static void testWebhookSample() {
+    std::printf("webhook sample\n");
+    Server server;
+    const fs::path src = g_dir / "src-webhook";
+    fs::create_directories(src);
+    const fs::path sample = fs::path(ST_EXAMPLES_DIR) / "plugins" / "webhook-sync-sample";
+    // The packaged manifest with this machine allowed and no window (no view in a test).
+    json manifest = json::parse(readFile(sample / "manifest.json"));
+    CHECK(parseManifest(manifest.dump()).id == "webhook-sync-sample");
+    manifest["permissions"]["allowed_domains"].push_back("localhost");
+    manifest["permissions"]["webview"] = false;
+    writeFile(src / "manifest.json", manifest.dump());
+    fs::copy_file(sample / "main.js", src / "main.js");
+    Store store(g_dir / "webhookroot");
+    const Manifest m = store.install(src);
+    CHECK(store.missingSettings(m.id) == std::vector<std::string>{"url"});
+    store.setSettings(m.id, {{"url", server.url("/hook")}});
+    CHECK(store.missingSettings(m.id).empty());
+    HostOptions options;
+    options.allowLocal = true;
+    auto host = std::make_shared<Host>(store, m, nullptr, options);
+    Runtime rt(host, store.entrySource(m.id));
+    rt.call("init");
+    CHECK(store.storageGet(m.id, "loads") == 1);
+    CHECK(rt.call("getStatus")["authenticated"] == false);
+    rt.call("login");
+    const auto key = store.secretGet(m.id, "signing_key");
+    CHECK(key && key->size() == 36);
+    const json status = rt.call("getStatus");
+    CHECK(status["authenticated"] == true && status["accountLabel"] == "localhost:" + std::to_string(server.port));
+
+    const json events = json::array({{{"event_id", "e1"}, {"seq", 1}, {"type", "track.like"}, {"timestamp_ms", 5}, {"payload", {{"x", 1}}}},
+                                     {{"event_id", "e2"}, {"seq", 2}, {"type", "track.unlike"}, {"timestamp_ms", 6}, {"payload", json::object()}}});
+    json r = rt.call("syncBatch", json::array({events}));
+    CHECK(r["acked"] == json::array({"e1", "e2"}));
+    CHECK(r["external_id_updates"] == json::array({{{"entity", "track"}, {"local_id", "t1"}, {"provider", "webhook"}, {"external_id", "remote-1"}}}));
+    {
+        std::lock_guard lock(server.hookMutex);
+        const json sent = json::parse(server.hookBody);
+        CHECK(sent["source"] == "shadetube" && sent["events"] == events);
+        CHECK(server.hookSignature == crypto::base64Encode(crypto::hmacSha256(*key, server.hookBody)));
+    }
+    store.setSettings(m.id, {{"url", server.url("/hook-busy")}, {"batch_note", "ids-only"}});
+    r = rt.call("syncBatch", json::array({events}));
+    CHECK(r["retry"].size() == 2 && r["retry"][0]["retry_after_ms"] == 7000 && r["retry"][0]["reason"] == "HTTP 503");
+    {
+        std::lock_guard lock(server.hookMutex);
+        CHECK(!json::parse(server.hookBody)["events"][0].contains("payload"));
+    }
+    store.setSettings(m.id, {{"url", server.url("/hook-bad")}});
+    r = rt.call("syncBatch", json::array({events}));
+    CHECK(r["failed"].size() == 2 && r["failed"][1]["id"] == "e2" && r["failed"][1]["reason"] == "HTTP 400: bad batch");
+    rt.call("logout");
+    CHECK(!store.secretGet(m.id, "signing_key"));
+    r = rt.call("syncBatch", json::array({events}));
+    CHECK(r["retry"].size() == 2 && r["retry"][0]["reason"] == "not signed in");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     g_dir = fs::temp_directory_path() / ("st-plugins-test-" + std::to_string(GetCurrentProcessId()));
@@ -1255,6 +1328,7 @@ int main() {
     testHost();
     testFetch();
     testWebView();
+    testWebhookSample();
     fs::remove_all(g_dir, ec);
     if (g_failures) {
         std::printf("plugins_test: %d failure(s)\n", g_failures);

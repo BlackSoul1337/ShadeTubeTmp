@@ -80,6 +80,7 @@
 #include <utility>
 
 #ifndef _WIN32
+#include "app/SyncPlugins.h"
 #include "app/Installer.h"   // launch (restart)
 #include "app/Instance.h"    // a second launch's activate / link / command (GtkApplication)
 
@@ -635,7 +636,10 @@ App::App(LaunchOptions options) : options_(std::move(options)) {
         Settings::get().markDirty();
     }
     // The network coming back: Linux drops pooled connections and cached names (Windows: nothing to do).
-    netWatch_ = std::make_unique<NetworkWatch>([] { http::networkChanged(); });
+    netWatch_ = std::make_unique<NetworkWatch>([] {
+        http::networkChanged();
+        syncplugins::networkChanged();   // sync plugins: retries that wait for the network go now
+    });
     c.showConnect = [this](bool on) {
         if (shell_) shell_->setConnect(on);
     };

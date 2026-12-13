@@ -284,6 +284,11 @@ static void testBackoff() {
     box.applyResult("p", r, 73000);
     CHECK(box.state("p", 1) == State::RetryScheduled);
     CHECK(*box.nextDueMs("p", 73000) == 77000);
+    // retryNow (the network came back): due at once, its attempts still counted.
+    CHECK(box.retryNow("p", 74000) == 1);
+    CHECK(*box.nextDueMs("p", 74000) == 74000);
+    CHECK(box.retryNow("p", 74000) == 0);
+    CHECK(box.retryNow("nobody", 74000) == 0);
     // ... and the fourth plain one (maxAttempts 4) is dead.
     b = box.takeBatch("p", 77000);
     r = {};

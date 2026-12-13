@@ -146,6 +146,9 @@ public:
                    std::optional<int64_t> retryAfterMs = std::nullopt);
     // Dead events back to pending; returns how many.
     size_t retryDeadLetters(const std::string& pluginId);
+    // Scheduled retries due now (the network came back, the app started, "Şimdi senkronize et"); returns how many. Their
+    // attempts stay counted.
+    size_t retryNow(const std::string& pluginId, int64_t nowMs);
 
     Counts counts(const std::string& pluginId) const;
     State state(const std::string& pluginId, uint64_t seq) const;

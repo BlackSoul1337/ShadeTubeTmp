@@ -2966,5 +2966,50 @@
   "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "Notifikasi nonaktif, jadi pemutar tidak muncul di layar kunci maupun di notifikasi.",
   "Mikrofon izni bekleniyor": "Menunggu akses mikrofon",
   "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "Izinkan mikrofon di jendela yang muncul, lalu ShadeTube langsung mulai mendengarkan.",
-  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Izinkan ShadeTube memakai mikrofon di setelan aplikasi."
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "Izinkan ShadeTube memakai mikrofon di setelan aplikasi.",
+  "Ayarlar kaydedilemedi: {}": "Pengaturan tidak bisa disimpan: {}",
+  "Ayarlar okunamadı: {}": "Pengaturan tidak bisa dibaca: {}",
+  "Başarısız olayları yeniden dene": "Coba lagi peristiwa yang gagal",
+  "Bir eklenti, beğenilerindeki ve çalma listelerindeki değişiklikleri seçtiğin bir hizmete gönderir. Eklentinin ZIP dosyasını seç; yeni eklenti kapalı yüklenir, ayarlarına baktıktan sonra açarsın.": "Plugin mengirim perubahan suka dan playlist ke layanan pilihanmu. Pilih file ZIP plugin; plugin baru dipasang dalam keadaan mati agar kamu bisa memeriksa pengaturannya dulu.",
+  "Bu eklentinin ayarı yok.": "Plugin ini tidak punya pengaturan.",
+  "Eklenti (ZIP, manifest.json)": "Plugin (ZIP, manifest.json)",
+  "Eklenti dosyasını seç": "Pilih file plugin",
+  "Eklenti işlemleri": "Tindakan plugin",
+  "Eklenti yükle": "Pasang plugin",
+  "Eklenti yüklenemedi: {}": "Plugin tidak bisa dipasang: {}",
+  "Eklentinin dosyaları, ayarları, oturumu ve henüz gönderilmemiş olayları silinir. Kitaplığın değişmez.": "File, pengaturan, sesi masuk, dan peristiwa plugin yang belum terkirim dihapus. Pustakamu tetap sama.",
+  "Eksik ayarlar: {}": "Pengaturan kurang: {}",
+  "Giriş penceresi açık…": "Jendela masuk terbuka…",
+  "Giriş yapıldı": "Sudah masuk",
+  "Giriş yapıldı: {}": "Sudah masuk: {}",
+  "Giriş yapılmadı": "Belum masuk",
+  "Gönderilecek olay yok": "Tidak ada yang menunggu dikirim",
+  "Göndermeden önce eksik ayarları doldur.": "Isi pengaturan yang kurang sebelum plugin bisa mengirim.",
+  "Günlük": "Log",
+  "Henüz kayıt yok.": "Belum ada catatan.",
+  "Kaldırılıyor…": "Menghapus…",
+  "Kayıtlı; değiştirmek için yaz": "Tersimpan; ketik untuk mengubah",
+  "Senkronizasyon eklentileri": "Plugin sinkronisasi",
+  "Senkronize ediliyor…": "Menyinkronkan…",
+  "Seç": "Pilih",
+  "Son hata: {}": "Galat terakhir: {}",
+  "Yeniden denenecek olay yok": "Tidak ada peristiwa gagal untuk dicoba lagi",
+  "Yönet": "Kelola",
+  "Yükle": "Pasang",
+  "{} ayarları": "Pengaturan {}",
+  "{} bir sayı olmalı.": "{} harus berupa angka.",
+  "{} günlüğü": "Log {}",
+  "{} kaldırılsın mı?": "Hapus {}?",
+  "{} yüklendi. Açmadan önce ayarlarına göz at.": "{} terpasang. Periksa pengaturannya sebelum menyalakan.",
+  "Çıkış yap": "Keluar",
+  "Önce eklentiyi aç.": "Nyalakan plugin terlebih dahulu.",
+  "{} olay başarısız": {
+    "other": "{} peristiwa gagal"
+  },
+  "{} olay gönderilmeyi bekliyor": {
+    "other": "{} peristiwa menunggu dikirim"
+  },
+  "{} olay yeniden denenecek": {
+    "other": "{} peristiwa akan dicoba lagi"
+  }
 }

@@ -1,0 +1,20 @@
+{
+  "id": "webhook-sync-sample",
+  "name": "Webhook sync (sample)",
+  "version": "1.0.0",
+  "api_version": 1,
+  "description": "Sends library changes to a webhook you choose. A sample for plugin authors.",
+  "author": "ShadeTube",
+  "entry": "main.js",
+  "capabilities": ["library.sync"],
+  "permissions": {
+    "allowed_domains": ["webhook.site", "*.webhook.site"],
+    "webview": true
+  },
+  "settings_schema": [
+    {"key": "url", "type": "string", "label": "Webhook URL", "required": true,
+     "description": "https address that receives each batch as a JSON POST. Its host must be in allowed_domains."},
+    {"key": "label", "type": "string", "label": "Account name", "description": "Shown in Settings once you sign in."},
+    {"key": "batch_note", "type": "select", "label": "Payload", "options": ["full", "ids-only"], "default": "full"}
+  ]
+}

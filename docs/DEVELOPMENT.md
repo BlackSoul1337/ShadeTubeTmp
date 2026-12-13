@@ -6402,8 +6402,8 @@ where it goes.
 ### 3.99 Senkron eklentileri (sync plugins: engine and host API)
 
 The engine that runs the user-installed sync plugins the outbox (3.98) feeds. A plugin is the user's own JavaScript:
-ShadeTube ships none that talks to a music service and asks nothing of one (3.5). The runner that hands batches out and
-the Settings card come in a later step (the app registers the platform's view there too).
+ShadeTube ships none that talks to a music service and asks nothing of one (3.5); `examples/plugins/webhook-sync-sample`
+is the sample for authors (a generic webhook).
 
 - **Package**: a folder or a `.zip` with `manifest.json` at the top (or inside one top folder) and the entry script.
   Manifest (`plugins/Manifest`, `api_version` 1): `id` (`[a-z0-9][a-z0-9._-]{1,63}`), `name`, `version`, `entry`
@@ -6442,8 +6442,14 @@ the Settings card come in a later step (the app registers the platform's view th
   A non-2xx answer comes back with its body. 303 (and 301 / 302 after a POST) become a GET; 307 / 308 keep the method
   and body; https -> http is refused; Authorization, Cookie and Proxy-Authorization are dropped when the origin changes.
   A GET or HEAD with a body is refused on every platform; a HEAD answer is never "too large". 8 MB per answer, 30 s (at
-  most 2 min). `SHADETUBE_PLUGIN_ALLOW_LOCAL=1` lets plain http and local addresses through (for testing a plugin
-  against a local server).
+  most 2 min). The address the connection actually goes to is checked as well (`Limits::allowAddress`, with
+  `http::publicAddress`), so a name that turns to a local address after the first check (DNS rebinding) is refused
+  before anything is sent: Linux checks it in libcurl's open-socket callback (fresh connection, no reuse), Windows in
+  WinHTTP's CONNECTED_TO_SERVER status callback (keep-alive off) with `WINHTTP_OPTION_CONNECTION_INFO` after the answer
+  as a backstop. Through a proxy (the bridge, the system's or the environment's `https_proxy` outside `no_proxy`) the
+  proxy connects, so the check is skipped; a Windows proxy found by WPAD auto-detection makes it refuse. Cancelling the
+  call stops the request at any stage (WinHTTP: a watcher closes its handles). `SHADETUBE_PLUGIN_ALLOW_LOCAL=1` lets
+  plain http and local addresses through, in Debug builds only (for testing a plugin against a local server).
 - **host.webview** (`plugins/WebView`, manifest `"webview": true`; without it `host.webview` is `undefined`):
   `open({url, visible = true, user_agent, viewport: {width, height}, preload_js, done_url_prefix, timeout_ms})` ->
   `{closedBy: "resolve" | "done_url" | "user", finalUrl, result, messages}`, and `clearSession()`. `url` passes
@@ -6480,13 +6486,29 @@ the Settings card come in a later step (the app registers the platform's view th
     the background (`onPause`) destroys it (`webview_interrupted`). `clearSession`: the profile is deleted (in use:
     its cookies and site data are), without profiles the cookies and site data of `allowed_domains`.
   - macOS: none (`unsupported_platform`).
-- **Not yet**: the transport resolves a name again after the local-network check (a domain of the plugin's own list that
-  turns to a local address between the two lookups could reach this network); `host.storage.get / set` is plain text
-  on disk (tokens go through `setSecret`); a running `Host` keeps the manifest it was made with until the runner (a
-  later step) makes a new one after an update.
+- **Runner** (`app/SyncPlugins`): one worker thread per plugin with its `Runtime` (made on first use; `init()` once per
+  load, again after a timeout, cancel or load error; an update or new settings load the script afresh with a new
+  `Host`). The outbox stays on the UI thread: a batch (`Options::maxBatch` = 25 events) is taken there, its JSON goes to
+  `syncBatch`, the answer comes back to `applyResult` (`failBatch` on a throw or an answer that is not a SyncResult).
+  Batches go out 4 s after the library's last record (at most 15 s after the first: 5 quick likes are one batch), at the
+  outbox's next retry (`nextDueMs` timer), at once again while more are due, at the start (5 s in) and when the network
+  comes back (`NetworkWatch`, 3 s later: `retryNow` makes scheduled retries due), and on "Şimdi senkronize et". A plugin
+  is skipped while off, while a required setting is empty and while one of its calls runs. Installed plugins and the
+  outbox's plugin list are matched at the start. Removing a plugin cancels its call, clears its browser profile
+  (Android: the WebView profile `shadetube-plugin:<id>` is deleted), then its folder and its outbox events. Exit:
+  every call is cancelled (its batch goes again at the next start).
+- **Settings** (`app/SyncPluginsUi`, Ayarlar › Bağlantılar › Senkronizasyon eklentileri): "Eklenti yükle" (a `.zip`;
+  on the desktop also a folder's `manifest.json`; Android through SAF), and per plugin its switch with its status
+  (account from `getStatus`, waiting / failed events, missing settings, the last error) and "Yönet": Ayarlar (built
+  from `settings_schema`: text, secret (masked, empty keeps the stored one), number, boolean, select), Giriş yap /
+  Çıkış yap, Şimdi senkronize et, Başarısız olayları yeniden dene, Günlük (the last 60 lines), Kaldır (confirmed).
+- **Not yet**: `host.storage.get / set` is plain text on disk (tokens go through `setSecret`); the runner has no test
+  of its own (it needs the app's dispatcher and outbox; the sample's test covers the plugin side).
 - **Test**: `plugins_test` (crypto vectors, manifests, install from a folder and a zip with unsafe packages refused,
   sealed settings and `host.storage` secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap,
-  the host API, fetch against a local server with its redirects, `host.webview` over a fake view); `pluginwebview_test`
+  the host API, fetch against a local server with its redirects, an address refused at connect time, a hung request
+  cancelled, `host.webview` over a fake view, the webhook sample against a local server: signed batch, ids kept, 503 ->
+  retry with Retry-After, 400 -> failed, signed out -> retry); `pluginwebview_test`
   (the real view on local pages: user agent and viewport seen by the page, a hidden page not `document.hidden`,
   preload_js before the page's scripts, done_url never requested, a forged message dropped, no bridge on another site,
   cookies and localStorage kept per plugin and cleared, timeout, closing the window; Linux under Xvfb, Windows CI).

@@ -1,0 +1,409 @@
+// Ayarlar › Bağlantılar › Senkronizasyon eklentileri (docs/DEVELOPMENT.md 3.99): install a plugin (a .zip, or a folder's
+// manifest.json on the desktop), and for each installed one its switch, its status (account, waiting and failed events,
+// the last error) and its actions: settings (built from its settings_schema), sign in / out, sync now, logs, retry the
+// failed events, remove. The runner is app/SyncPlugins.
+#include "app/AppContext.h"
+#include "app/SettingsWidgets.h"
+#include "app/SyncPlugins.h"
+#include "core/I18n.h"
+#include "core/Log.h"
+#include "core/Utf.h"
+#include "ui/Popups.h"
+#include "ui/TextBox.h"
+#include "ui/Window.h"
+
+#ifdef _WIN32
+#include <shobjidl.h>
+#include <wrl/client.h>
+#else
+#include "ui/FileDialog.h"
+#endif
+
+#include <algorithm>
+#include <charconv>
+#include <ctime>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace st::app {
+
+using ui::Button;
+using ui::ButtonKind;
+
+namespace {
+
+namespace sp = syncplugins;
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+constexpr const char* kTag = "syncplugins";
+constexpr size_t kLogLines = 60;
+
+std::wstring wide(const std::string& s) { return toWide(s); }
+
+// The package to install: a .zip, or (desktop) a plugin folder's manifest.json.
+std::optional<fs::path> pickPackage() {
+    const std::wstring title = tr(L"Eklenti dosyasını seç"), kind = tr(L"Eklenti (ZIP, manifest.json)");
+    std::optional<fs::path> file;
+#ifndef _WIN32
+    ui::filedialog::Options o;
+    o.title = title;
+    o.acceptLabel = tr(L"Yükle");
+    o.filters = {{kind, {L"*.zip", L"manifest.json"}}, {tr(L"Tüm dosyalar"), {L"*"}}};
+    auto files = ui::filedialog::open(ctx().window, o, false);
+    if (!files.empty()) file = files.front();
+#else
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return file;
+    FILEOPENDIALOGOPTIONS opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
+    const std::wstring all = tr(L"Tüm dosyalar");
+    const COMDLG_FILTERSPEC types[] = {{kind.c_str(), L"*.zip;manifest.json"}, {all.c_str(), L"*.*"}};
+    dlg->SetFileTypes(2, types);
+    dlg->SetTitle(title.c_str());
+    dlg->SetOkButtonLabel(tr(L"Yükle").c_str());
+    if (dlg->Show(ctx().window ? ctx().window->hwnd() : nullptr) != S_OK) return file;
+    ComPtr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (SUCCEEDED(dlg->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+        file = fs::path(path);
+        CoTaskMemFree(path);
+    }
+#endif
+    // A folder's manifest.json: the folder is the package.
+    if (file && file->filename() == "manifest.json") file = file->parent_path();
+    return file;
+}
+
+void installPicked() {
+    const auto file = pickPackage();
+    if (!file) return;
+    sp::install(*file, [](std::string id, std::string error) {
+        if (!error.empty()) {
+            ST_LOG_WARN(kTag, "install: {}", error);
+            toast(i18n::format(tr(L"Eklenti yüklenemedi: {}"), {wide(error)}), true);
+            return;
+        }
+        const auto info = sp::get(id);
+        const std::wstring name = info ? wide(info->installed.manifest.name) : wide(id);
+        toast(i18n::format(tr(L"{} yüklendi. Açmadan önce ayarlarına göz at."), {name}));
+    });
+}
+
+std::wstring statusText(const sp::Info& i) {
+    std::vector<std::wstring> lines;
+    if (i.busy == "sync") lines.push_back(tr(L"Senkronize ediliyor…"));
+    else if (i.busy == "login") lines.push_back(tr(L"Giriş penceresi açık…"));
+    else if (i.busy == "remove") lines.push_back(tr(L"Kaldırılıyor…"));
+    if (!i.installed.enabled) {
+        lines.push_back(tr(L"Kapalı"));
+    } else if (i.status.known) {
+        if (i.status.authenticated)
+            lines.push_back(i.status.accountLabel.empty() ? tr(L"Giriş yapıldı")
+                                                          : i18n::format(tr(L"Giriş yapıldı: {}"), {wide(i.status.accountLabel)}));
+        else
+            lines.push_back(tr(L"Giriş yapılmadı"));
+        if (!i.status.message.empty()) lines.back() += L" · " + wide(i.status.message);
+    }
+    if (!i.missingSettings.empty()) {
+        std::wstring keys;
+        for (const auto& k : i.missingSettings) {
+            const auto* s = i.installed.manifest.setting(k);
+            if (!keys.empty()) keys += L", ";
+            keys += wide(s && !s->label.empty() ? s->label : k);
+        }
+        lines.push_back(i18n::format(tr(L"Eksik ayarlar: {}"), {keys}));
+    }
+    const size_t waiting = i.counts.pending + i.counts.inFlight + i.counts.retryScheduled;
+    std::wstring queue = waiting ? i18n::plural(L"{} olay gönderilmeyi bekliyor", static_cast<long long>(waiting))
+                                 : tr(L"Gönderilecek olay yok");
+    if (i.counts.deadLetter) queue += L" · " + i18n::plural(L"{} olay başarısız", static_cast<long long>(i.counts.deadLetter));
+    lines.push_back(std::move(queue));
+    if (!i.lastError.empty()) lines.push_back(i18n::format(tr(L"Son hata: {}"), {wide(i.lastError.substr(0, 300))}));
+    std::wstring out;
+    for (auto& l : lines) {
+        if (!out.empty()) out += L"\n";
+        out += l;
+    }
+    return out;
+}
+
+std::wstring titleOf(const sp::Info& i) { return wide(i.installed.manifest.name) + L" " + wide(i.installed.manifest.version); }
+
+// ---- Settings ---------------------------------------------------------------------------------------------------
+
+struct Field {
+    const plugins::Setting* setting = nullptr;
+    ui::TextBox* box = nullptr;
+    ui::Toggle* toggle = nullptr;
+    std::optional<std::string> choice;   // select
+    bool wasSet = false;                 // a secret that has a value
+};
+
+std::wstring jsonText(const json& v) {
+    if (v.is_string()) return wide(v.get<std::string>());
+    if (v.is_number_integer()) return std::to_wstring(v.get<long long>());
+    if (v.is_number()) {
+        std::string s = v.dump();
+        return wide(s);
+    }
+    return {};
+}
+
+void openSettings(const std::string& id) {
+    const auto info = sp::get(id);
+    if (!info) return;
+    const auto& manifest = info->installed.manifest;
+    json current;
+    try {
+        current = sp::store().settings(id, false);
+    } catch (const std::exception& e) {
+        toast(i18n::format(tr(L"Ayarlar okunamadı: {}"), {wide(e.what())}), true);
+        return;
+    }
+    auto fields = std::make_shared<std::vector<Field>>();
+    auto* d = ui::Dialog::open(ctx().window, i18n::format(tr(L"{} ayarları"), {wide(manifest.name)}),
+                               manifest.settings.empty() ? tr(L"Bu eklentinin ayarı yok.") : std::wstring{}, 560);
+    for (const auto& s : manifest.settings) {
+        Field f;
+        f.setting = &s;
+        const json v = current.contains(s.key) ? current[s.key] : json();
+        std::wstring label = wide(s.label.empty() ? s.key : s.label);
+        if (s.required) label += L" *";
+        auto* row = d->body()->add<SettingRow>(label, wide(s.description));
+        if (s.type == "boolean") {
+            f.toggle = row->control<ui::Toggle>(40.f);
+            f.toggle->setOn(v.is_boolean() ? v.get<bool>() : (s.defaultValue.is_boolean() && s.defaultValue.get<bool>()), false);
+        } else if (s.type == "select") {
+            f.choice = v.is_string() ? v.get<std::string>() : (s.defaultValue.is_string() ? s.defaultValue.get<std::string>() : std::string{});
+            auto* b = row->control<Button>(200.f, ButtonKind::Secondary, f.choice->empty() ? tr(L"Seç") : wide(*f.choice), "");
+            b->setDropdown(true);
+            const size_t index = fields->size();
+            b->onClick = [b, fields, index] {
+                Field& fld = (*fields)[index];
+                std::vector<ui::MenuItem> items;
+                for (const auto& o : fld.setting->options) {
+                    ui::MenuItem it{wide(o), "", {}, [b, fields, index, o] {
+                                        (*fields)[index].choice = o;
+                                        b->setLabel(wide(o));
+                                    }};
+                    it.checked = fld.choice && *fld.choice == o;
+                    items.push_back(std::move(it));
+                }
+                const gfx::Rect r = b->toWindow(b->rect());
+                ui::Menu::open(ctx().window, {r.x, r.bottom() + 4}, std::move(items));
+            };
+        } else {
+            const bool secret = s.type == "secret";
+            f.wasSet = secret && v.is_string();
+            f.box = row->control<ui::TextBox>(240.f, ui::TextBox::Look::Field,
+                                              f.wasSet ? tr(L"Kayıtlı; değiştirmek için yaz") : wide(s.defaultValue.is_null() ? std::string{} : s.defaultValue.dump()));
+            if (secret) f.box->setMasked(true);
+            else f.box->setText(jsonText(v));
+        }
+        fields->push_back(std::move(f));
+    }
+    if (manifest.settings.empty()) {
+        d->addButton(tr(L"Kapat"), ButtonKind::Ghost, {});
+        return;
+    }
+    d->addButton(tr(L"Vazgeç"), ButtonKind::Ghost, {});
+    d->addButton(
+        tr(L"Kaydet"), ButtonKind::Primary,
+        [d, fields, id] {
+            json values = json::object();
+            for (const Field& f : *fields) {
+                const auto& s = *f.setting;
+                if (f.toggle) {
+                    values[s.key] = f.toggle->on();
+                } else if (f.choice) {
+                    values[s.key] = f.choice->empty() ? json() : json(*f.choice);
+                } else if (f.box) {
+                    const std::string text = toUtf8(f.box->text());
+                    if (s.type == "secret") {
+                        if (!text.empty()) values[s.key] = text;   // empty: keeps the stored secret
+                    } else if (text.empty()) {
+                        values[s.key] = nullptr;
+                    } else if (s.type == "number") {
+                        try {
+                            size_t used = 0;
+                            const double n = std::stod(text, &used);
+                            if (used != text.size()) throw std::invalid_argument(text);
+                            values[s.key] = n;
+                        } catch (const std::exception&) {
+                            f.box->setError(true);
+                            toast(i18n::format(tr(L"{} bir sayı olmalı."), {wide(s.label.empty() ? s.key : s.label)}), true);
+                            return;
+                        }
+                    } else {
+                        values[s.key] = text;
+                    }
+                }
+            }
+            try {
+                sp::saveSettings(id, values);
+            } catch (const std::exception& e) {
+                toast(i18n::format(tr(L"Ayarlar kaydedilemedi: {}"), {wide(e.what())}), true);
+                return;
+            }
+            d->close();
+        },
+        false);
+}
+
+// ---- Logs -------------------------------------------------------------------------------------------------------
+
+std::wstring logText(const std::string& id) {
+    const auto entries = sp::logs(id);
+    if (entries.empty()) return tr(L"Henüz kayıt yok.");
+    std::wstring out;
+    const size_t from = entries.size() > kLogLines ? entries.size() - kLogLines : 0;
+    for (size_t i = from; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        const std::time_t t = static_cast<std::time_t>(e.timeMs / 1000);
+        std::tm tm{};
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        char when[16];
+        std::strftime(when, sizeof when, "%H:%M:%S", &tm);
+        if (!out.empty()) out += L"\n";
+        out += wide(when) + L"  " + wide(e.level) + L"  " + wide(e.text.substr(0, 300));
+    }
+    return out;
+}
+
+void openLogs(const std::string& id) {
+    const auto info = sp::get(id);
+    if (!info) return;
+    auto* d = ui::Dialog::open(ctx().window, i18n::format(tr(L"{} günlüğü"), {wide(info->installed.manifest.name)}), logText(id), 640);
+    d->addLeadingButton(tr(L"Temizle"), ButtonKind::Secondary, [id] { sp::clearLogs(id); });
+    d->addButton(tr(L"Kapat"), ButtonKind::Ghost, {});
+}
+
+// ---- Rows -------------------------------------------------------------------------------------------------------
+
+void confirmRemove(const std::string& id) {
+    const auto info = sp::get(id);
+    if (!info) return;
+    ui::Dialog::confirm(ctx().window, i18n::format(tr(L"{} kaldırılsın mı?"), {wide(info->installed.manifest.name)}),
+                        tr(L"Eklentinin dosyaları, ayarları, oturumu ve henüz gönderilmemiş olayları silinir. Kitaplığın "
+                           L"değişmez."),
+                        tr(L"Kaldır"), [id] { sp::remove(id); }, true);
+}
+
+std::vector<ui::MenuItem> actions(const sp::Info& i) {
+    const std::string id = i.installed.manifest.id;
+    const bool idle = i.busy.empty();
+    std::vector<ui::MenuItem> items;
+    items.push_back({tr(L"Ayarlar"), "settings", {}, [id] { openSettings(id); }});
+    const bool on = i.installed.enabled;
+    if (i.status.known && i.status.authenticated) {
+        ui::MenuItem out{tr(L"Çıkış yap"), "logout", {}, [id] { sp::logout(id); }};
+        out.enabled = idle && on;
+        items.push_back(std::move(out));
+    } else {
+        ui::MenuItem in{tr(L"Giriş yap"), "user", {}, [id] { sp::login(id); }};
+        in.enabled = idle && on && i.missingSettings.empty();
+        if (!on) in.tooltip = tr(L"Önce eklentiyi aç.");
+        items.push_back(std::move(in));
+    }
+    ui::MenuItem now{tr(L"Şimdi senkronize et"), "refresh", {}, [id] { sp::syncNow(id); }};
+    now.enabled = idle && on && i.missingSettings.empty();
+    items.push_back(std::move(now));
+    ui::MenuItem retry{tr(L"Başarısız olayları yeniden dene"), "refresh", {}, [id] {
+                           const size_t n = sp::retryFailed(id);
+                           toast(n ? i18n::plural(L"{} olay yeniden denenecek", static_cast<long long>(n))
+                                   : tr(L"Yeniden denenecek olay yok"));
+                       }};
+    retry.enabled = i.counts.deadLetter > 0;
+    items.push_back(std::move(retry));
+    items.push_back({tr(L"Günlük"), "list", {}, [id] { openLogs(id); }});
+    ui::MenuItem sep;
+    sep.separator = true;
+    items.push_back(std::move(sep));
+    ui::MenuItem del{tr(L"Kaldır"), "trash", {}, [id] { confirmRemove(id); }};
+    del.destructive = true;
+    del.enabled = i.busy != "remove";
+    items.push_back(std::move(del));
+    return items;
+}
+
+// One plugin: its switch and its status, kept current.
+class PluginRow : public SettingRow {
+public:
+    PluginRow(const sp::Info& info, const std::function<void()>& rebuild) : SettingRow(titleOf(info), statusText(info)), id_(info.installed.manifest.id) {
+        auto* t = control<ui::Toggle>(40.f);
+        t->setOn(info.installed.enabled, false);
+        t->onChange = [id = id_, t](bool v) {
+            const auto i = sp::get(id);
+            if (v && i && !i->missingSettings.empty()) toast(tr(L"Göndermeden önce eksik ayarları doldur."));
+            sp::setEnabled(id, v);
+            (void)t;
+        };
+        toggle_ = t;
+        sp::subscribe(life_.ref(), [this, rebuild] {
+            const auto i = sp::get(id_);
+            if (!i) return rebuild();   // removed
+            setDescription(statusText(*i));
+            if (toggle_->on() != i->installed.enabled) toggle_->setOn(i->installed.enabled);
+        });
+    }
+
+private:
+    std::string id_;
+    ui::Toggle* toggle_ = nullptr;
+    Lifetime life_;
+};
+
+// The list changed (an install): the page is built again.
+class ListWatch : public ui::Widget {
+public:
+    ListWatch(size_t count, const std::function<void()>& rebuild) {
+        sp::subscribe(life_.ref(), [count, rebuild] {
+            if (sp::list().size() != count) rebuild();
+        });
+    }
+    float preferredHeight(float) override { return 0; }
+
+private:
+    Lifetime life_;
+};
+
+} // namespace
+
+void buildSyncPluginRows(ui::Column* c, const std::function<void()>& rebuild) {
+    settingsSubheading(c, tr(L"Senkronizasyon eklentileri"));
+    const auto plugins = sp::list();
+    c->add<ListWatch>(plugins.size(), rebuild);
+    auto* row = c->add<SettingRow>(tr(L"Eklenti yükle"),
+                                   tr(L"Bir eklenti, beğenilerindeki ve çalma listelerindeki değişiklikleri seçtiğin bir "
+                                      L"hizmete gönderir. Eklentinin ZIP dosyasını seç; yeni eklenti kapalı yüklenir, "
+                                      L"ayarlarına baktıktan sonra açarsın."));
+    auto* install = row->control<Button>(150.f, ButtonKind::Secondary, tr(L"Eklenti yükle"), "plus");
+    install->onClick = [] { installPicked(); };
+    for (const auto& info : plugins) {
+        c->add<PluginRow>(info, rebuild);
+        const std::string id = info.installed.manifest.id;
+        std::wstring about = wide(info.installed.manifest.description);
+        if (about.empty()) about = wide(id);
+        auto* manage = c->add<SettingRow>(tr(L"Eklenti işlemleri"), about);
+        auto* b = manage->control<Button>(150.f, ButtonKind::Secondary, tr(L"Yönet"), "settings");
+        b->setDropdown(true);
+        b->onClick = [b, id] {
+            const auto i = sp::get(id);
+            if (!i) return;
+            const gfx::Rect r = b->toWindow(b->rect());
+            ui::Menu::open(ctx().window, {r.x, r.bottom() + 4}, actions(*i));
+        };
+    }
+}
+
+} // namespace st::app

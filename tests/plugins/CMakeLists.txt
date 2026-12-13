@@ -4,6 +4,7 @@
 # Offline: everything runs in a temp folder and on 127.0.0.1.
 add_executable(plugins_test plugins_test.cpp)
 target_link_libraries(plugins_test PRIVATE st_plugins st_core)
+target_compile_definitions(plugins_test PRIVATE ST_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 if(WIN32)
     target_link_libraries(plugins_test PRIVATE ws2_32)
 else()

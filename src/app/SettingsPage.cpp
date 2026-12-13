@@ -905,6 +905,7 @@ private:
 
         buildYtmHistoryRows(c, rebuilder());   // the YouTube Music history (app/YtmHistoryUi.cpp)
         buildYtmSyncRows(c, rebuilder());      // its sync of likes and playlists (app/YtmSyncUi.cpp)
+        buildSyncPluginRows(c, rebuilder());   // sync plugins: install, status, settings (app/SyncPluginsUi.cpp)
 
 #ifndef __ANDROID__   // Discord Rich Presence talks to the desktop client over its local IPC socket
         settingsSubheading(c, L"Discord");

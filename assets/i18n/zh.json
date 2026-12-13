@@ -3170,5 +3170,50 @@
   "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "通知已关闭，因此播放器不会显示在锁屏和通知中。",
   "Mikrofon izni bekleniyor": "正在等待麦克风权限",
   "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "在弹出的提示中允许使用麦克风，聆听会自动开始。",
-  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "请在应用设置中允许 ShadeTube 使用麦克风。"
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "请在应用设置中允许 ShadeTube 使用麦克风。",
+  "Ayarlar kaydedilemedi: {}": "无法保存设置：{}",
+  "Ayarlar okunamadı: {}": "无法读取设置：{}",
+  "Başarısız olayları yeniden dene": "重试失败的事件",
+  "Bir eklenti, beğenilerindeki ve çalma listelerindeki değişiklikleri seçtiğin bir hizmete gönderir. Eklentinin ZIP dosyasını seç; yeni eklenti kapalı yüklenir, ayarlarına baktıktan sonra açarsın.": "插件会把你的点赞和播放列表的更改发送到你选择的服务。选择插件的 ZIP 文件；新插件安装后处于关闭状态，你可以先检查设置再开启。",
+  "Bu eklentinin ayarı yok.": "此插件没有设置。",
+  "Eklenti (ZIP, manifest.json)": "插件（ZIP、manifest.json）",
+  "Eklenti dosyasını seç": "选择插件文件",
+  "Eklenti işlemleri": "插件操作",
+  "Eklenti yükle": "安装插件",
+  "Eklenti yüklenemedi: {}": "无法安装插件：{}",
+  "Eklentinin dosyaları, ayarları, oturumu ve henüz gönderilmemiş olayları silinir. Kitaplığın değişmez.": "插件的文件、设置、登录信息和尚未发送的事件将被删除。你的音乐库不受影响。",
+  "Eksik ayarlar: {}": "缺少设置：{}",
+  "Giriş penceresi açık…": "登录窗口已打开…",
+  "Giriş yapıldı": "已登录",
+  "Giriş yapıldı: {}": "已登录：{}",
+  "Giriş yapılmadı": "未登录",
+  "Gönderilecek olay yok": "没有待发送的内容",
+  "Göndermeden önce eksik ayarları doldur.": "请先填写缺少的设置，插件才能发送。",
+  "Günlük": "日志",
+  "Henüz kayıt yok.": "暂无记录。",
+  "Kaldırılıyor…": "正在移除…",
+  "Kayıtlı; değiştirmek için yaz": "已保存；输入以更改",
+  "Senkronizasyon eklentileri": "同步插件",
+  "Senkronize ediliyor…": "正在同步…",
+  "Seç": "选择",
+  "Son hata: {}": "最近的错误：{}",
+  "Yeniden denenecek olay yok": "没有需要重试的事件",
+  "Yönet": "管理",
+  "Yükle": "安装",
+  "{} ayarları": "{} 设置",
+  "{} bir sayı olmalı.": "{} 必须是数字。",
+  "{} günlüğü": "{} 日志",
+  "{} kaldırılsın mı?": "要移除 {} 吗？",
+  "{} yüklendi. Açmadan önce ayarlarına göz at.": "已安装 {}。开启前请检查其设置。",
+  "Çıkış yap": "退出登录",
+  "Önce eklentiyi aç.": "请先开启插件。",
+  "{} olay başarısız": {
+    "other": "{} 个事件失败"
+  },
+  "{} olay gönderilmeyi bekliyor": {
+    "other": "{} 个事件等待发送"
+  },
+  "{} olay yeniden denenecek": {
+    "other": "将重试 {} 个事件"
+  }
 }

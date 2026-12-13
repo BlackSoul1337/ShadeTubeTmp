@@ -199,6 +199,8 @@ target_sources(ShadeTube PRIVATE
     SyncOutbox.cpp SyncOutbox.h     # library sync outbox: per-plugin delivery states (standalone)
     PluginWebView.h PluginWebView_win.cpp   # the sync plugins' host.webview (WebView2; other platforms below)
     LibrarySync.cpp LibrarySync.h   # library sync outbox in the app (sync-outbox.json, Library hooks)
+    SyncPlugins.cpp SyncPlugins.h   # the sync plugins' runner (outbox batches to their scripts)
+    SyncPluginsUi.cpp               # Ayarlar › Senkronizasyon eklentileri
     ScrobbleImport.cpp ScrobbleImport.h
     SettingsCards.cpp SettingsCards.h
     SearchPage.cpp

@@ -223,6 +223,7 @@ void initHeadphoneEq();        // app/HeadphoneEqSettings.cpp (Kulaklık düzelt
 void initYtmSync();            // app/YtmSyncUi.cpp      (YouTube Music senkronu: likes and playlists to the account)
 void initTaste();              // app/Taste.cpp          (Öğrenen öneriler: the taste model learns from how the user listens)
 void initLibrarySync();        // app/LibrarySync.cpp    (library sync outbox: likes and playlist changes for sync plugins)
+void initSyncPlugins();        // app/SyncPlugins.cpp    (Senkronizasyon eklentileri: the installed plugins and their runner)
 inline void initFeatures() {
     initListenStats();
     initPlaybackFeatures();
@@ -259,6 +260,7 @@ inline void initFeatures() {
     initYtmSync();
     initTaste();   // after initListenStats / initPlaybackFeatures: its hooks read their state
     initLibrarySync();
+    initSyncPlugins();   // after initLibrarySync: the runner hands out its outbox's events
 }
 
 // YouTube Music senkronu (app/YtmSyncUi.cpp): the user corrected a song's match ("Yanlış eşleşme?"); a synced like or

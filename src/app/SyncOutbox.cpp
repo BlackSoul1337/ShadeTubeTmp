@@ -347,6 +347,18 @@ size_t Outbox::retryDeadLetters(const std::string& pluginId) {
     return n;
 }
 
+size_t Outbox::retryNow(const std::string& pluginId, int64_t nowMs) {
+    auto it = plugins_.find(pluginId);
+    if (it == plugins_.end()) return 0;
+    size_t n = 0;
+    for (auto& [seq, e] : it->second.entries)
+        if (e.state == State::RetryScheduled && e.nextMs > nowMs) {
+            e.nextMs = nowMs;
+            ++n;
+        }
+    return n;
+}
+
 Counts Outbox::counts(const std::string& pluginId) const {
     Counts c;
     auto it = plugins_.find(pluginId);

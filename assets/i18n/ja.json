@@ -2966,5 +2966,50 @@
   "Bildirimler kapalı: oynatıcı kilit ekranında ve bildirimlerde görünmüyor.": "通知がオフのため、プレーヤーがロック画面や通知に表示されません。",
   "Mikrofon izni bekleniyor": "マイクへのアクセスを待っています",
   "Açılan pencerede mikrofona izin ver, dinleme kendiliğinden başlar.": "表示された確認でマイクを許可すると、自動で聞き取りが始まります。",
-  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "アプリの設定で、ShadeTube にマイクの使用を許可してください。"
+  "ShadeTube'un mikrofonu kullanmasına uygulamanın ayarlarından izin ver.": "アプリの設定で、ShadeTube にマイクの使用を許可してください。",
+  "Ayarlar kaydedilemedi: {}": "設定を保存できませんでした: {}",
+  "Ayarlar okunamadı: {}": "設定を読み込めませんでした: {}",
+  "Başarısız olayları yeniden dene": "失敗したイベントを再試行",
+  "Bir eklenti, beğenilerindeki ve çalma listelerindeki değişiklikleri seçtiğin bir hizmete gönderir. Eklentinin ZIP dosyasını seç; yeni eklenti kapalı yüklenir, ayarlarına baktıktan sonra açarsın.": "プラグインは、いいねやプレイリストの変更を選んだサービスに送ります。プラグインの ZIP ファイルを選んでください。新しいプラグインはオフの状態でインストールされるので、設定を確認してからオンにできます。",
+  "Bu eklentinin ayarı yok.": "このプラグインには設定がありません。",
+  "Eklenti (ZIP, manifest.json)": "プラグイン (ZIP、manifest.json)",
+  "Eklenti dosyasını seç": "プラグインファイルを選択",
+  "Eklenti işlemleri": "プラグインの操作",
+  "Eklenti yükle": "プラグインをインストール",
+  "Eklenti yüklenemedi: {}": "プラグインをインストールできませんでした: {}",
+  "Eklentinin dosyaları, ayarları, oturumu ve henüz gönderilmemiş olayları silinir. Kitaplığın değişmez.": "プラグインのファイル、設定、サインイン、未送信のイベントが削除されます。ライブラリは変わりません。",
+  "Eksik ayarlar: {}": "未入力の設定: {}",
+  "Giriş penceresi açık…": "サインイン画面を表示中…",
+  "Giriş yapıldı": "サインイン済み",
+  "Giriş yapıldı: {}": "サインイン済み: {}",
+  "Giriş yapılmadı": "未サインイン",
+  "Gönderilecek olay yok": "送信待ちはありません",
+  "Göndermeden önce eksik ayarları doldur.": "送信する前に未入力の設定を入力してください。",
+  "Günlük": "ログ",
+  "Henüz kayıt yok.": "まだ記録はありません。",
+  "Kaldırılıyor…": "削除中…",
+  "Kayıtlı; değiştirmek için yaz": "保存済み。変更するには入力",
+  "Senkronizasyon eklentileri": "同期プラグイン",
+  "Senkronize ediliyor…": "同期中…",
+  "Seç": "選択",
+  "Son hata: {}": "最後のエラー: {}",
+  "Yeniden denenecek olay yok": "再試行するイベントはありません",
+  "Yönet": "管理",
+  "Yükle": "インストール",
+  "{} ayarları": "{} の設定",
+  "{} bir sayı olmalı.": "{} には数値を入力してください。",
+  "{} günlüğü": "{} のログ",
+  "{} kaldırılsın mı?": "{} を削除しますか?",
+  "{} yüklendi. Açmadan önce ayarlarına göz at.": "{} をインストールしました。オンにする前に設定を確認してください。",
+  "Çıkış yap": "サインアウト",
+  "Önce eklentiyi aç.": "先にプラグインをオンにしてください。",
+  "{} olay başarısız": {
+    "other": "{} 件のイベントが失敗"
+  },
+  "{} olay gönderilmeyi bekliyor": {
+    "other": "{} 件のイベントが送信待ち"
+  },
+  "{} olay yeniden denenecek": {
+    "other": "{} 件のイベントを再試行します"
+  }
 }
