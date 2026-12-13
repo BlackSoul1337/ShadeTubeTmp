@@ -82,6 +82,22 @@ struct Limits {
 inline constexpr int kMaxRedirects = 10;
 HttpResponse getLimited(const std::string& url, const Limits& limits, const CancellationToken& ct = {});
 
+// getLimited() for any request: the method, headers and body of `request`, under the same limits and redirect rules
+// (allowUrl before every hop, the first URL too; at most kMaxRedirects; never from https to plain http). For the sync
+// plugins' host.http.fetch (src/plugins), which may only reach the domains their manifest lists.
+//   - a non-2xx response comes back with its body (within maxBytes) and every header of the last response;
+//   - a 303, and a 301 / 302 to a POST, is followed with a GET without a body (as browsers do); 307 / 308 resend the
+//     method and the body;
+//   - a redirect to another origin (scheme, host, port) drops the Authorization, Cookie and Proxy-Authorization
+//     headers (as fetch() does);
+//   - the transport owns Host, Content-Length, Transfer-Encoding, Connection, Expect and Accept-Encoding: those of
+//     `request` are ignored (bodies are decoded; maxBytes counts decoded bytes); a User-Agent of `request` replaces
+//     the app's;
+//   - `accept` is checked for a 2xx response only.
+// `finalUrl` (optional) gets the URL that answered. Only reads (GET, HEAD) stop at cancelAll(). Worker threads only.
+HttpResponse sendLimited(HttpRequest request, const Limits& limits, const CancellationToken& ct = {},
+                         std::string* finalUrl = nullptr);
+
 // The network changed (an address, an interface, internet access coming back). Linux: the os layer calls it from
 // GNetworkMonitor's "network-changed"; connections pooled and names resolved on the old network are dropped, so the
 // next requests start fresh instead of waiting for dead sockets. Windows: nothing to do (WinHTTP notices by itself).

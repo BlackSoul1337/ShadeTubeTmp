@@ -69,6 +69,7 @@ set(_linux_tests
     sponsorblock
     spotifyexport
     stats
+    plugins
     syncoutbox
     streamquality
     tags

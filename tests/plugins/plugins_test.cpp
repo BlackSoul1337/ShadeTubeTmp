@@ -1,0 +1,832 @@
+// plugins_test: checks for the sync plugins (src/plugins, core/Crypto, http::sendLimited; docs/DEVELOPMENT.md 3.99).
+//
+//   crypto    : SHA-256 / HMAC-SHA256 test vectors, base64 both ways (padding, URL-safe, garbage), UUID v4 form
+//   manifest  : a valid manifest, each field's checks, settings_schema in both forms, allowed_domains matching
+//   store     : install from a folder and a .zip (a zipped folder too), unsafe paths and links refused, a missing entry,
+//               an update keeps settings and storage, secrets sealed on disk, storage limits, remove
+//   runtime   : default and named exports, promises, a throw and a rejection, a missing method, deadlines and cancel
+//               (the module is reloaded afterwards), the memory cap, no imports / std / os, host and console frozen
+//   host      : host.log into the buffer, host.storage across runtimes, getSettings, host.crypto
+//   fetch     : a local server: GET / POST, json bodies, headers, a 404 with its body, the size cap, redirects (same
+//               host followed, another host refused before any request, 303 turns into GET, 307 keeps the body,
+//               Authorization dropped across origins), https required and local addresses refused without allowLocal
+// Offline: a temp folder (SHADETUBE_DATA_DIR) and a server on 127.0.0.1.
+#include "core/Crypto.h"
+#include "core/Http.h"
+#include "plugins/Host.h"
+#include "plugins/Manifest.h"
+#include "plugins/Runtime.h"
+#include "plugins/Store.h"
+#include "plugins/Zip.h"
+
+#include "../TestSocket.h"
+#include "../common/TestPlatform.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace st;
+using namespace st::plugins;
+using nlohmann::json;
+namespace fs = std::filesystem;
+
+static int g_failures = 0;
+#define CHECK(cond)                                                                                                \
+    do {                                                                                                           \
+        if (!(cond)) {                                                                                             \
+            std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                          \
+            ++g_failures;                                                                                          \
+        }                                                                                                          \
+    } while (0)
+
+static fs::path g_dir;
+
+static void writeFile(const fs::path& file, const std::string& data) {
+    fs::create_directories(file.parent_path());
+    std::ofstream f(file, std::ios::binary | std::ios::trunc);
+    f.write(data.data(), static_cast<std::streamsize>(data.size()));
+}
+
+static std::string readFile(const fs::path& file) {
+    std::ifstream f(file, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+// A stored (uncompressed) ZIP of `files` (path -> bytes), as any zip tool can write.
+static void writeZip(const fs::path& file, const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string out, cd;
+    auto u16 = [](std::string& s, uint32_t v) {
+        s += static_cast<char>(v & 0xFF);
+        s += static_cast<char>((v >> 8) & 0xFF);
+    };
+    auto u32 = [&](std::string& s, uint32_t v) {
+        u16(s, v & 0xFFFF);
+        u16(s, v >> 16);
+    };
+    for (const auto& [name, data] : files) {
+        const uint32_t crc = zip::crc32(data.data(), data.size());
+        const uint32_t local = static_cast<uint32_t>(out.size());
+        u32(out, 0x04034b50);
+        u16(out, 20);
+        u16(out, 0);
+        u16(out, 0);
+        u16(out, 0);
+        u16(out, 0);
+        u32(out, crc);
+        u32(out, static_cast<uint32_t>(data.size()));
+        u32(out, static_cast<uint32_t>(data.size()));
+        u16(out, static_cast<uint32_t>(name.size()));
+        u16(out, 0);
+        out += name;
+        out += data;
+        u32(cd, 0x02014b50);
+        u16(cd, 20);
+        u16(cd, 20);
+        u16(cd, 0);
+        u16(cd, 0);
+        u16(cd, 0);
+        u16(cd, 0);
+        u32(cd, crc);
+        u32(cd, static_cast<uint32_t>(data.size()));
+        u32(cd, static_cast<uint32_t>(data.size()));
+        u16(cd, static_cast<uint32_t>(name.size()));
+        u16(cd, 0);
+        u16(cd, 0);
+        u16(cd, 0);
+        u16(cd, 0);
+        u32(cd, 0);
+        u32(cd, local);
+        cd += name;
+    }
+    const uint32_t cdOffset = static_cast<uint32_t>(out.size());
+    out += cd;
+    u32(out, 0x06054b50);
+    u16(out, 0);
+    u16(out, 0);
+    u16(out, static_cast<uint32_t>(files.size()));
+    u16(out, static_cast<uint32_t>(files.size()));
+    u32(out, static_cast<uint32_t>(cd.size()));
+    u32(out, cdOffset);
+    u16(out, 0);
+    writeFile(file, out);
+}
+
+static std::string manifestJson(const std::string& id, json extra = json::object()) {
+    json m = {{"id", id},
+              {"name", "Test " + id},
+              {"version", "1.0.0"},
+              {"api_version", 1},
+              {"entry", "main.js"},
+              {"capabilities", {"library.sync"}},
+              {"permissions", {{"allowed_domains", {"localhost", "api.example.com"}}, {"webview", false}}},
+              {"settings_schema",
+               {{{"key", "endpoint"}, {"type", "string"}, {"label", "Endpoint"}, {"required", true}},
+                {{"key", "token"}, {"type", "secret"}, {"label", "Token"}},
+                {{"key", "mode"}, {"type", "select"}, {"options", {"fast", "safe"}}, {"default", "safe"}},
+                {{"key", "verbose"}, {"type", "boolean"}, {"default", false}}}}};
+    for (const auto& [k, v] : extra.items()) m[k] = v;
+    return m.dump();
+}
+
+// ---- crypto ------------------------------------------------------------------------------------------------------
+
+static void testCrypto() {
+    std::printf("crypto\n");
+    CHECK(crypto::sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(crypto::sha256Hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    // RFC 4231 test case 2
+    CHECK(crypto::hex(crypto::hmacSha256("Jefe", "what do ya want for nothing?")) ==
+          "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    CHECK(crypto::hex(crypto::hmacSha256("", "")) == "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad");
+    CHECK(crypto::base64Encode("") == "");
+    CHECK(crypto::base64Encode("f") == "Zg==");
+    CHECK(crypto::base64Encode("fo") == "Zm8=");
+    CHECK(crypto::base64Encode("foobar") == "Zm9vYmFy");
+    CHECK(crypto::base64Decode("Zm9vYmFy") == std::optional<std::string>("foobar"));
+    CHECK(crypto::base64Decode("Zg==") == std::optional<std::string>("f"));
+    CHECK(crypto::base64Decode("Zg") == std::optional<std::string>("f"));
+    CHECK(crypto::base64Decode("Zm8\n=") == std::optional<std::string>("fo"));
+    CHECK(crypto::base64Decode("-_8") == std::optional<std::string>(std::string("\xfb\xff")));
+    CHECK(!crypto::base64Decode("Z"));
+    CHECK(!crypto::base64Decode("Zm9v!"));
+    CHECK(!crypto::base64Decode("Zg==Zg"));
+    const std::string bin = crypto::randomBytes(257);
+    CHECK(bin.size() == 257);
+    CHECK(crypto::base64Decode(crypto::base64Encode(bin)) == std::optional<std::string>(bin));
+    const std::string a = crypto::uuidV4(), b = crypto::uuidV4();
+    CHECK(a != b);
+    CHECK(a.size() == 36 && a[8] == '-' && a[13] == '-' && a[14] == '4' && a[18] == '-' && a[23] == '-');
+    CHECK(a[19] == '8' || a[19] == '9' || a[19] == 'a' || a[19] == 'b');
+}
+
+// ---- manifest ----------------------------------------------------------------------------------------------------
+
+static bool refused(const std::string& text, const std::string& word) {
+    try {
+        parseManifest(text);
+        return false;
+    } catch (const ManifestError& e) {
+        if (std::string(e.what()).find(word) == std::string::npos) {
+            std::printf("    (the error was: %s)\n", e.what());
+            return false;
+        }
+        return true;
+    }
+}
+
+static void testManifest() {
+    std::printf("manifest\n");
+    const Manifest m = parseManifest(manifestJson("webhook-sync"));
+    CHECK(m.id == "webhook-sync" && m.apiVersion == 1 && m.entry == "main.js");
+    CHECK(m.allowedDomains.size() == 2 && !m.webview);
+    CHECK(m.settings.size() == 4);
+    CHECK(m.setting("token") && m.setting("token")->type == "secret");
+    CHECK(m.setting("mode") && m.setting("mode")->options.size() == 2 && m.setting("mode")->defaultValue == "safe");
+    CHECK(m.setting("endpoint") && m.setting("endpoint")->required);
+    CHECK(parseManifest(m.toJson().dump()).settings.size() == 4);   // round trip
+
+    CHECK(refused(manifestJson("Bad Id"), "id"));
+    CHECK(refused(manifestJson("x"), "id"));
+    CHECK(refused(manifestJson("ok-id", {{"api_version", 2}}), "api_version"));
+    CHECK(refused(manifestJson("ok-id", {{"entry", "../main.js"}}), "entry"));
+    CHECK(refused(manifestJson("ok-id", {{"entry", "/abs/main.js"}}), "entry"));
+    CHECK(refused(manifestJson("ok-id", {{"entry", "main.py"}}), "entry"));
+    CHECK(refused(manifestJson("ok-id", {{"permissions", {{"allowed_domains", {"http://x.com"}}}}}), "allowed_domains"));
+    CHECK(refused(manifestJson("ok-id", {{"permissions", {{"allowed_domains", {"com"}}}}}), "allowed_domains"));
+    CHECK(refused(manifestJson("ok-id", {{"permissions", {{"webview", "yes"}}}}), "webview"));
+    CHECK(refused(manifestJson("ok-id", {{"settings_schema", {{{"key", "a"}, {"type", "color"}}}}}), "type"));
+    CHECK(refused(manifestJson("ok-id", {{"settings_schema", {{{"key", "a"}}, {{"key", "a"}}}}}), "twice"));
+    CHECK(refused(manifestJson("ok-id", {{"settings_schema", {{{"key", "a"}, {"type", "select"}}}}}), "options"));
+    CHECK(refused("{not json", "JSON"));
+    CHECK(refused("[]", "object"));
+    {
+        json schema = {{"type", "object"},
+                       {"required", {"user"}},
+                       {"properties",
+                        {{"user", {{"type", "string"}, {"title", "User"}}},
+                         {"password", {{"type", "string"}, {"format", "password"}}},
+                         {"region", {{"type", "string"}, {"enum", {"eu", "us"}}}}}}};
+        const Manifest s = parseManifest(manifestJson("schema-form", {{"settings_schema", schema}}));
+        CHECK(s.settings.size() == 3);
+        CHECK(s.setting("user") && s.setting("user")->required && s.setting("user")->label == "User");
+        CHECK(s.setting("password") && s.setting("password")->type == "secret");
+        CHECK(s.setting("region") && s.setting("region")->type == "select");
+    }
+    const std::vector<std::string> domains = {"api.example.com", "*.example.org"};
+    CHECK(hostAllowed(domains, "api.example.com"));
+    CHECK(hostAllowed(domains, "API.Example.com."));
+    CHECK(!hostAllowed(domains, "example.com"));
+    CHECK(!hostAllowed(domains, "evilapi.example.com"));
+    CHECK(!hostAllowed(domains, "api.example.com.evil.net"));
+    CHECK(hostAllowed(domains, "a.b.example.org"));
+    CHECK(!hostAllowed(domains, "example.org"));
+    CHECK(!hostAllowed(domains, "badexample.org"));
+    CHECK(urlHost("https://user:pw@API.example.com:8443/x?y#z") == "api.example.com");
+    CHECK(urlHost("http://[::1]:80/") == "::1");
+    CHECK(urlHost("ftp://x.com/") == "");
+    CHECK(safeRelativePath("lib/util.js") && !safeRelativePath("a/../b") && !safeRelativePath("a//b") &&
+          !safeRelativePath("C:/x") && !safeRelativePath("a\\b") && !safeRelativePath("./a"));
+}
+
+// ---- store -------------------------------------------------------------------------------------------------------
+
+static const char kEchoPlugin[] = R"JS(
+export default {
+  async init() { return { ok: true }; },
+  getStatus() { return { authenticated: false, version: host.plugin.version }; },
+};
+)JS";
+
+static bool installRefused(Store& store, const fs::path& source, const std::string& word) {
+    try {
+        store.install(source);
+        return false;
+    } catch (const InstallError& e) {
+        if (std::string(e.what()).find(word) == std::string::npos) {
+            std::printf("    (the error was: %s)\n", e.what());
+            return false;
+        }
+        return true;
+    }
+}
+
+static void testStore() {
+    std::printf("store\n");
+    const fs::path root = g_dir / "store";
+    Store store(root);
+    // From a folder.
+    const fs::path src = g_dir / "src-folder";
+    writeFile(src / "manifest.json", manifestJson("folder-plugin"));
+    writeFile(src / "main.js", kEchoPlugin);
+    writeFile(src / "lib" / "extra.txt", "x");
+    const Manifest m = store.install(src);
+    CHECK(m.id == "folder-plugin");
+    CHECK(fs::exists(root / "folder-plugin" / "package" / "lib" / "extra.txt"));
+    auto got = store.get("folder-plugin");
+    CHECK(got && !got->enabled);
+    store.setEnabled("folder-plugin", true);
+    CHECK(store.get("folder-plugin")->enabled);
+    CHECK(store.entrySource("folder-plugin") == kEchoPlugin);
+
+    // Settings: defaults, required, a secret sealed on disk.
+    json s = store.settings("folder-plugin", true);
+    CHECK(s["mode"] == "safe" && s["verbose"] == false && s["endpoint"].is_null() && s["token"].is_null());
+    CHECK(store.missingSettings("folder-plugin") == std::vector<std::string>{"endpoint"});
+    store.setSettings("folder-plugin", {{"endpoint", "https://api.example.com/hook"}, {"token", "s3cr3t-value"}, {"mode", "fast"}});
+    CHECK(store.missingSettings("folder-plugin").empty());
+    s = store.settings("folder-plugin", true);
+    CHECK(s["token"] == "s3cr3t-value" && s["mode"] == "fast");
+    CHECK(store.settings("folder-plugin", false)["token"] == "");
+    CHECK(readFile(root / "folder-plugin" / "state.json").find("s3cr3t-value") == std::string::npos);
+    store.setSettings("folder-plugin", {{"token", ""}});   // "" keeps a secret
+    CHECK(store.settings("folder-plugin", true)["token"] == "s3cr3t-value");
+    bool threw = false;
+    try {
+        store.setSettings("folder-plugin", {{"mode", "turbo"}});
+    } catch (const StorageError&) {
+        threw = true;
+    }
+    CHECK(threw);
+    threw = false;
+    try {
+        store.setSettings("folder-plugin", {{"nope", 1}});
+    } catch (const StorageError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    // Storage and its limits.
+    store.storageSet("folder-plugin", "cursor", json{{"page", 3}});
+    CHECK(store.storageGet("folder-plugin", "cursor")["page"] == 3);
+    CHECK(store.storageGet("folder-plugin", "missing").is_null());
+    threw = false;
+    try {
+        store.storageSet("folder-plugin", std::string(300, 'k'), 1);
+    } catch (const StorageError&) {
+        threw = true;
+    }
+    CHECK(threw);
+    threw = false;
+    try {
+        store.storageSet("folder-plugin", "big", std::string(Store::kMaxValueBytes + 10, 'x'));
+    } catch (const StorageError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    // An update from a zipped folder keeps the settings and the storage.
+    writeZip(g_dir / "update.zip", {{"folder-plugin/manifest.json", manifestJson("folder-plugin", {{"version", "1.1.0"}})},
+                                    {"folder-plugin/main.js", kEchoPlugin},
+                                    {"__MACOSX/folder-plugin/._main.js", "junk"}});
+    CHECK(store.install(g_dir / "update.zip").version == "1.1.0");
+    CHECK(store.get("folder-plugin")->manifest.version == "1.1.0");
+    CHECK(store.get("folder-plugin")->enabled);
+    CHECK(store.settings("folder-plugin", true)["token"] == "s3cr3t-value");
+    CHECK(store.storageGet("folder-plugin", "cursor")["page"] == 3);
+    CHECK(!fs::exists(root / "folder-plugin" / "package" / "lib"));   // the old version's files are gone
+
+    // A fresh Store over the same folder sees it.
+    {
+        Store again(root);
+        const auto list = again.list();
+        CHECK(list.size() == 1 && list[0].manifest.id == "folder-plugin" && list[0].enabled);
+        CHECK(again.storageGet("folder-plugin", "cursor")["page"] == 3);
+    }
+
+    // Unsafe packages.
+    writeZip(g_dir / "slip.zip", {{"manifest.json", manifestJson("slip")}, {"main.js", "export default {}"}, {"../evil.js", "x"}});
+    CHECK(installRefused(store, g_dir / "slip.zip", "may not hold"));
+    writeZip(g_dir / "abs.zip", {{"manifest.json", manifestJson("abs")}, {"main.js", "x"}, {"/etc/evil", "x"}});
+    CHECK(installRefused(store, g_dir / "abs.zip", "may not hold"));
+    writeZip(g_dir / "noentry.zip", {{"manifest.json", manifestJson("noentry")}});
+    CHECK(installRefused(store, g_dir / "noentry.zip", "entry"));
+    writeZip(g_dir / "nomanifest.zip", {{"main.js", "x"}});
+    CHECK(installRefused(store, g_dir / "nomanifest.zip", "manifest.json"));
+    writeZip(g_dir / "badid.zip", {{"manifest.json", manifestJson("Bad Id")}, {"main.js", "x"}});
+    CHECK(installRefused(store, g_dir / "badid.zip", "id"));
+    writeFile(g_dir / "notzip.zip", "hello, not a zip");
+    CHECK(installRefused(store, g_dir / "notzip.zip", "ZIP"));
+    CHECK(installRefused(store, g_dir / "missing-folder", "no such"));
+#ifndef _WIN32
+    {
+        const fs::path linked = g_dir / "src-link";
+        writeFile(linked / "manifest.json", manifestJson("linked"));
+        writeFile(linked / "main.js", "x");
+        fs::create_symlink("/etc/passwd", linked / "passwd");
+        CHECK(installRefused(store, linked, "link"));
+    }
+#endif
+    CHECK(!fs::exists(root / "slip") && !fs::exists(root / "abs") && !fs::exists(root / "linked"));
+    bool staging = false;
+    for (const auto& e : fs::directory_iterator(root)) staging |= e.path().filename().string().starts_with(".staging");
+    CHECK(!staging);
+
+    CHECK(store.remove("folder-plugin"));
+    CHECK(!fs::exists(root / "folder-plugin"));
+    CHECK(!store.get("folder-plugin"));
+    CHECK(!store.remove("folder-plugin"));
+}
+
+// ---- runtime -----------------------------------------------------------------------------------------------------
+
+struct Loaded {
+    std::unique_ptr<Store> store;
+    std::shared_ptr<Host> host;
+    std::unique_ptr<Runtime> runtime;
+};
+
+static Loaded load(const std::string& id, const std::string& source, HostOptions options = {}, const fs::path& rootIn = {}) {
+    const fs::path root = rootIn.empty() ? g_dir / "rt" : rootIn;
+    const fs::path src = g_dir / ("src-" + id);
+    writeFile(src / "manifest.json", manifestJson(id));
+    writeFile(src / "main.js", source);
+    Loaded l;
+    l.store = std::make_unique<Store>(root);
+    const Manifest m = l.store->install(src);
+    l.host = std::make_shared<Host>(*l.store, m, nullptr, options);
+    l.runtime = std::make_unique<Runtime>(l.host, l.store->entrySource(id));
+    return l;
+}
+
+static PluginError::Kind failure(Runtime& rt, const std::string& method, json args = json::array(),
+                                 std::chrono::milliseconds limit = std::chrono::seconds(10), std::string* what = nullptr) {
+    try {
+        rt.call(method, args, limit);
+    } catch (const PluginError& e) {
+        if (what) *what = e.what();
+        return e.kind;
+    }
+    return static_cast<PluginError::Kind>(-1);
+}
+
+static void testRuntime() {
+    std::printf("runtime\n");
+    {
+        Loaded l = load("basic", R"JS(
+let calls = 0;
+export default {
+  init() { calls++; return { ok: true, calls }; },
+  async getStatus() { await null; return { authenticated: false, calls }; },
+  add(a, b) { return a + b; },
+  echo(x) { return x; },
+  nothing() {},
+  boom() { throw new Error("broken on purpose"); },
+  async reject() { throw new TypeError("rejected on purpose"); },
+  forever() { return new Promise(() => {}); },
+  spin() { for (;;) {} },
+  async spinLater() { await null; for (;;) {} },
+  hog() { const a = []; for (;;) a.push(new Array(100000).fill(1)); },
+  bigint() { return 10n; },
+  globals() { return { std: typeof std, os: typeof os, require: typeof require, n: typeof n, fetch: typeof fetch }; },
+  tamper() { try { host.log = null; } catch (e) {} try { globalThis.host = 1; } catch (e) {} return typeof host.log; },
+  calls() { return calls; },
+};
+)JS");
+        Runtime& rt = *l.runtime;
+        CHECK(rt.call("init") == json({{"ok", true}, {"calls", 1}}));
+        CHECK(rt.call("getStatus") == json({{"authenticated", false}, {"calls", 1}}));
+        CHECK(rt.call("add", json::array({2, 3})) == 5);
+        const json deep = {{"a", {1, 2, {{"b", nullptr}}}}, {"s", "ünïcödé"}};
+        CHECK(rt.call("echo", json::array({deep})) == deep);
+        CHECK(rt.call("nothing").is_null());
+        CHECK(rt.has("init") && !rt.has("logout"));
+        std::string what;
+        CHECK(failure(rt, "boom", json::array(), std::chrono::seconds(10), &what) == PluginError::Kind::Script);
+        CHECK(what.find("broken on purpose") != std::string::npos);
+        CHECK(failure(rt, "reject", json::array(), std::chrono::seconds(10), &what) == PluginError::Kind::Script);
+        CHECK(what.find("rejected on purpose") != std::string::npos);
+        CHECK(failure(rt, "logout") == PluginError::Kind::Missing);
+        CHECK(failure(rt, "forever") == PluginError::Kind::Script);
+        CHECK(failure(rt, "bigint") == PluginError::Kind::Script);
+        CHECK(rt.call("globals") == json({{"std", "undefined"}, {"os", "undefined"}, {"require", "undefined"},
+                                          {"n", "undefined"}, {"fetch", "undefined"}}));
+        CHECK(rt.call("tamper") == "function");
+        CHECK(rt.call("calls") == 1);
+
+        // Deadlines: the script stops, and the module is loaded afresh (its globals start over).
+        auto t0 = std::chrono::steady_clock::now();
+        CHECK(failure(rt, "spin", json::array(), std::chrono::milliseconds(300)) == PluginError::Kind::Timeout);
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+        CHECK(!rt.loaded());
+        CHECK(rt.call("calls") == 0);
+        CHECK(failure(rt, "spinLater", json::array(), std::chrono::milliseconds(300)) == PluginError::Kind::Timeout);
+
+        // cancel() from another thread.
+        std::thread canceller([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            rt.cancel();
+        });
+        t0 = std::chrono::steady_clock::now();
+        CHECK(failure(rt, "spin", json::array(), std::chrono::seconds(30)) == PluginError::Kind::Cancelled);
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+        canceller.join();
+        rt.cancel();   // none running: nothing happens
+        CHECK(rt.call("add", json::array({1, 1})) == 2);
+
+        // The memory cap.
+        CHECK(failure(rt, "hog", json::array(), std::chrono::seconds(30), &what) == PluginError::Kind::Script);
+        CHECK(what.find("out of memory") != std::string::npos);
+        CHECK(!rt.loaded());
+        CHECK(rt.call("add", json::array({1, 2})) == 3);
+    }
+    {
+        Loaded l = load("named", "export function init() { return 'named'; }\nexport const version = 2;\n");
+        CHECK(l.runtime->call("init") == "named");
+    }
+    {
+        Loaded l = load("syntax", "export default { init() { return ; ");
+        std::string what;
+        CHECK(failure(*l.runtime, "init", json::array(), std::chrono::seconds(10), &what) == PluginError::Kind::Load);
+        CHECK(what.find("SyntaxError") != std::string::npos);
+    }
+    {
+        Loaded l = load("imports", "import fs from 'os';\nexport default { init() { return 1; } };\n");
+        std::string what;
+        CHECK(failure(*l.runtime, "init", json::array(), std::chrono::seconds(10), &what) == PluginError::Kind::Load);
+        CHECK(what.find("imports are not available") != std::string::npos);
+    }
+    {
+        Loaded l = load("toplevel", "throw new Error('at load');\nexport default {};\n");
+        CHECK(failure(*l.runtime, "init") == PluginError::Kind::Load);
+    }
+    {
+        Loaded l = load("tla", "const v = await Promise.resolve(41);\nexport default { init() { return v + 1; } };\n");
+        CHECK(l.runtime->call("init") == 42);
+    }
+}
+
+// ---- host --------------------------------------------------------------------------------------------------------
+
+static void testHost() {
+    std::printf("host\n");
+    const fs::path root = g_dir / "hostroot";
+    const std::string source = R"JS(
+export default {
+  init() {
+    host.log("info", "starting", 1);
+    host.log("warn", { code: 7 });
+    console.log("from console", [1, 2]);
+    console.error(new Error("shown with its stack"));
+    host.log("plain message");
+    return host.plugin;
+  },
+  save(v) { host.storage.set("state", v); host.storage.set("gone", 1); host.storage.remove("gone"); return host.storage.get("gone"); },
+  read() { return host.storage.get("state"); },
+  badSet() { host.storage.set("x", undefined); },
+  badKey() { host.storage.set(5, 1); },
+  settings() { return host.storage.getSettings(); },
+  crypto() {
+    const c = host.crypto;
+    return {
+      uuid: c.randomUUID(),
+      sha: c.sha256Hex("abc"),
+      hmac: c.hmacSha256Base64("Jefe", "what do ya want for nothing?"),
+      b64: c.base64Encode("foobar"),
+      back: c.base64Decode("Zm9vYmFy"),
+      unicode: c.base64Decode(c.base64Encode("ünï")),
+    };
+  },
+  badBase64() { return host.crypto.base64Decode("@@@"); },
+};
+)JS";
+    {
+        Loaded l = load("hosted", source, {}, root);
+        Runtime& rt = *l.runtime;
+        const json info = rt.call("init");
+        CHECK(info["id"] == "hosted" && info["version"] == "1.0.0" && info["api_version"] == 1);
+        const auto logs = l.host->logs().entries();
+        CHECK(logs.size() == 5);
+        if (logs.size() == 5) {
+            CHECK(logs[0].level == "info" && logs[0].text == "starting 1");
+            CHECK(logs[1].level == "warn" && logs[1].text == "{\"code\":7}");
+            CHECK(logs[2].level == "info" && logs[2].text == "from console [1,2]");
+            CHECK(logs[3].level == "error" && logs[3].text.find("shown with its stack") != std::string::npos);
+            CHECK(logs[4].level == "info" && logs[4].text == "plain message");
+        }
+        CHECK(rt.call("save", json::array({{{"cursor", "abc"}, {"n", 5}}})).is_null());
+        CHECK(rt.call("read") == json({{"cursor", "abc"}, {"n", 5}}));
+        CHECK(failure(rt, "badSet") == PluginError::Kind::Script);
+        CHECK(failure(rt, "badKey") == PluginError::Kind::Script);
+        l.store->setSettings("hosted", {{"endpoint", "https://api.example.com"}, {"token", "tok"}});
+        const json s = rt.call("settings");
+        CHECK(s["endpoint"] == "https://api.example.com" && s["token"] == "tok" && s["mode"] == "safe");
+        const json c = rt.call("crypto");
+        CHECK(c["uuid"].get<std::string>().size() == 36);
+        CHECK(c["sha"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        CHECK(c["hmac"] == crypto::base64Encode(crypto::hmacSha256("Jefe", "what do ya want for nothing?")));
+        CHECK(c["b64"] == "Zm9vYmFy" && c["back"] == "foobar" && c["unicode"] == "ünï");
+        CHECK(failure(rt, "badBase64") == PluginError::Kind::Script);
+    }
+    {
+        // A new store and runtime over the same folder: the storage stayed.
+        Store store(root);
+        auto host = std::make_shared<Host>(store, store.get("hosted")->manifest, nullptr);
+        Runtime rt(host, source);
+        CHECK(rt.call("read") == json({{"cursor", "abc"}, {"n", 5}}));
+    }
+}
+
+// ---- fetch against a local server --------------------------------------------------------------------------------
+
+struct Request {
+    std::string method, path, body;
+    std::map<std::string, std::string> headers;   // lowercase names
+};
+
+class Server {
+public:
+    Server() {
+        WSADATA w;
+        WSAStartup(MAKEWORD(2, 2), &w);
+        listen_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = 0;
+        bind(listen_, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        listen(listen_, 16);
+        socklen_type len = sizeof a;
+        getsockname(listen_, reinterpret_cast<sockaddr*>(&a), &len);
+        port = ntohs(a.sin_port);
+        thread_ = std::thread([this] { loop(); });
+    }
+    ~Server() {
+        stop_ = true;
+        closesocket(listen_);
+        thread_.join();
+    }
+    int port = 0;
+    std::atomic<int> requests{0};
+    std::string url(const std::string& path, const std::string& host = "localhost") const {
+        return "http://" + host + ":" + std::to_string(port) + path;
+    }
+
+private:
+    void loop() {
+        while (!stop_) {
+            SOCKET c = accept(listen_, nullptr, nullptr);
+            if (c == INVALID_SOCKET) break;
+            setRecvTimeout(c, 5000);
+            handle(c);
+            closesocket(c);
+        }
+    }
+    static std::string lower(std::string s) {
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    }
+    void handle(SOCKET c) {
+        std::string data;
+        char buf[8192];
+        size_t headEnd = std::string::npos;
+        while (headEnd == std::string::npos) {
+            const int n = recv(c, buf, sizeof buf, 0);
+            if (n <= 0) return;
+            data.append(buf, static_cast<size_t>(n));
+            headEnd = data.find("\r\n\r\n");
+        }
+        Request r;
+        const std::string head = data.substr(0, headEnd);
+        size_t lineEnd = head.find("\r\n");
+        const std::string first = head.substr(0, lineEnd);
+        r.method = first.substr(0, first.find(' '));
+        r.path = first.substr(first.find(' ') + 1);
+        r.path = r.path.substr(0, r.path.find(' '));
+        while (lineEnd != std::string::npos && lineEnd < head.size()) {
+            const size_t next = head.find("\r\n", lineEnd + 2);
+            const std::string line = head.substr(lineEnd + 2, (next == std::string::npos ? head.size() : next) - lineEnd - 2);
+            if (const size_t colon = line.find(':'); colon != std::string::npos) {
+                size_t v = colon + 1;
+                while (v < line.size() && line[v] == ' ') ++v;
+                r.headers[lower(line.substr(0, colon))] = line.substr(v);
+            }
+            lineEnd = next;
+        }
+        const size_t length = r.headers.count("content-length") ? std::stoul(r.headers["content-length"]) : 0;
+        r.body = data.substr(headEnd + 4);
+        while (r.body.size() < length) {
+            const int n = recv(c, buf, sizeof buf, 0);
+            if (n <= 0) break;
+            r.body.append(buf, static_cast<size_t>(n));
+        }
+        ++requests;
+        respond(c, r);
+    }
+    void send(SOCKET c, int status, const std::string& body, const std::vector<std::string>& extra = {}) {
+        std::string out = "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Length: " + std::to_string(body.size()) +
+                          "\r\nConnection: close\r\n";
+        for (const auto& h : extra) out += h + "\r\n";
+        out += "\r\n" + body;
+        ::send(c, out.data(), static_cast<int>(out.size()), 0);
+    }
+    void respond(SOCKET c, Request& r) {
+        const std::string self = "http://localhost:" + std::to_string(port);
+        if (r.path == "/ok") return send(c, 200, "{\"ok\":true}", {"Content-Type: application/json", "X-Test: 1", "X-Test: 2"});
+        if (r.path == "/echo") {
+            const json j = {{"method", r.method},
+                            {"body", r.body},
+                            {"type", r.headers.count("content-type") ? r.headers["content-type"] : ""},
+                            {"auth", r.headers.count("authorization") ? r.headers["authorization"] : ""},
+                            {"agent", r.headers.count("user-agent") ? r.headers["user-agent"] : ""},
+                            {"custom", r.headers.count("x-custom") ? r.headers["x-custom"] : ""}};
+            return send(c, 200, j.dump(), {"Content-Type: application/json"});
+        }
+        if (r.path == "/missing") return send(c, 404, "nope", {"Content-Type: text/plain"});
+        if (r.path == "/big") return send(c, 200, std::string(5000, 'b'));
+        if (r.path == "/redirect-same") return send(c, 302, "", {"Location: /ok"});
+        if (r.path == "/redirect-out") return send(c, 302, "", {"Location: http://127.0.0.2:" + std::to_string(port) + "/ok"});
+        if (r.path == "/redirect-303") return send(c, 303, "", {"Location: /echo"});
+        if (r.path == "/redirect-307") return send(c, 307, "", {"Location: /echo"});
+        if (r.path == "/redirect-cross") return send(c, 302, "", {"Location: http://127.0.0.1:" + std::to_string(port) + "/echo"});
+        if (r.path == "/redirect-loop") return send(c, 302, "", {"Location: /redirect-loop"});
+        send(c, 500, "unknown path " + r.path);
+    }
+    SOCKET listen_ = INVALID_SOCKET;
+    std::thread thread_;
+    std::atomic<bool> stop_{false};
+};
+
+static void testFetch() {
+    std::printf("fetch\n");
+    Server server;
+    const fs::path root = g_dir / "fetchroot";
+    const fs::path src = g_dir / "src-fetcher";
+    writeFile(src / "manifest.json",
+              manifestJson("fetcher", {{"permissions", {{"allowed_domains", {"localhost", "127.0.0.1"}}}}}));
+    writeFile(src / "main.js", R"JS(
+export default {
+  async get(url, opts) { const r = await host.http.fetch(Object.assign({ url }, opts || {})); return { status: r.status, ok: r.ok, url: r.url, headers: r.headers, body: r.text() }; },
+  async json(url) { const r = await host.http.fetch(url); return r.json(); },
+  async post(url, body, headers) { const r = await host.http.fetch({ url, method: "POST", body, headers }); return r.json(); },
+  async postJson(url, json, headers) { const r = await host.http.fetch({ url, method: "POST", json, headers }); return r.json(); },
+  async put64(url, b64) { const r = await host.http.fetch({ url, method: "PUT", body_base64: b64 }); return r.json(); },
+  async raw(url) { const r = await host.http.fetch({ url, response_encoding: "base64" }); return r.body_base64; },
+  async caught(url) { try { await host.http.fetch(url); return "no error"; } catch (e) { return String(e.message); } },
+};
+)JS");
+    Store store(root);
+    const Manifest m = store.install(src);
+    HostOptions options;
+    options.allowLocal = true;
+    options.maxResponseBytes = 1000;
+    auto host = std::make_shared<Host>(store, m, nullptr, options);
+    Runtime rt(host, store.entrySource("fetcher"));
+
+    json r = rt.call("get", json::array({server.url("/ok")}));
+    CHECK(r["status"] == 200 && r["ok"] == true && r["body"] == "{\"ok\":true}");
+    CHECK(r["headers"]["x-test"] == "1, 2" && r["headers"]["content-type"] == "application/json");
+    CHECK(r["url"] == server.url("/ok"));
+    CHECK(rt.call("json", json::array({server.url("/ok")})) == json({{"ok", true}}));
+
+    r = rt.call("get", json::array({server.url("/missing")}));
+    CHECK(r["status"] == 404 && r["ok"] == false && r["body"] == "nope");
+
+    r = rt.call("post", json::array({server.url("/echo"), "hello", {{"Authorization", "Bearer abc"}, {"X-Custom", "v"}, {"User-Agent", "PluginUA/1"}}}));
+    CHECK(r["method"] == "POST" && r["body"] == "hello" && r["auth"] == "Bearer abc" && r["custom"] == "v");
+    CHECK(r["type"] == "text/plain;charset=UTF-8" && r["agent"] == "PluginUA/1");
+    r = rt.call("postJson", json::array({server.url("/echo"), {{"a", 1}}, json::object()}));
+    CHECK(r["body"] == "{\"a\":1}" && r["type"] == "application/json");
+    r = rt.call("put64", json::array({server.url("/echo"), crypto::base64Encode("bytes")}));
+    CHECK(r["method"] == "PUT" && r["body"] == "bytes");
+    CHECK(rt.call("raw", json::array({server.url("/ok")})) == crypto::base64Encode("{\"ok\":true}"));
+
+    // Redirects.
+    r = rt.call("get", json::array({server.url("/redirect-same")}));
+    CHECK(r["status"] == 200 && r["body"] == "{\"ok\":true}" && r["url"] == server.url("/ok"));
+    int before = server.requests;
+    const std::string out = rt.call("caught", json::array({server.url("/redirect-out")}));
+    CHECK(out.find("refused") != std::string::npos && out.find("127.0.0.2") != std::string::npos);
+    CHECK(server.requests == before + 1);   // the refused hop never reached any server
+    r = rt.call("post", json::array({server.url("/redirect-303"), "data", json::object()}));
+    CHECK(r["method"] == "GET" && r["body"] == "");
+    r = rt.call("post", json::array({server.url("/redirect-307"), "data", json::object()}));
+    CHECK(r["method"] == "POST" && r["body"] == "data");
+    r = rt.call("post", json::array({server.url("/redirect-cross"), "x", {{"Authorization", "Bearer abc"}}}));
+    CHECK(r["auth"] == "" && r["method"] == "GET");   // another origin: no Authorization (302 to a POST: GET)
+    CHECK(rt.call("caught", json::array({server.url("/redirect-loop")})).get<std::string>().find("too many redirects") != std::string::npos);
+
+    // Limits and refusals.
+    CHECK(rt.call("caught", json::array({server.url("/big")})).get<std::string>().find("too large") != std::string::npos);
+    before = server.requests;
+    CHECK(rt.call("caught", json::array({"http://api.example.com/"})).get<std::string>().find("allowed_domains") != std::string::npos);
+    {
+        const std::string fileUrl = rt.call("caught", json::array({"file:///etc/passwd"}));
+        if (fileUrl.find("not an http(s) URL") == std::string::npos) std::printf("    (file: %s)\n", fileUrl.c_str());
+        CHECK(fileUrl.find("not an http(s) URL") != std::string::npos);
+    }
+    CHECK(rt.call("caught", json::array({server.url("/ok", "127.0.0.3")})).get<std::string>().find("allowed_domains") != std::string::npos);
+    CHECK(server.requests == before);
+    {
+        // Without allowLocal: https only, and never this machine.
+        HostOptions strict;
+        auto strictHost = std::make_shared<Host>(store, m, nullptr, strict);
+        Runtime strictRt(strictHost, store.entrySource("fetcher"));
+        before = server.requests;
+        CHECK(strictRt.call("caught", json::array({server.url("/ok")})).get<std::string>().find("only https") != std::string::npos);
+        CHECK(strictRt.call("caught", json::array({"https://localhost:" + std::to_string(server.port) + "/ok"})).get<std::string>().find(
+                  "local network") != std::string::npos);
+        CHECK(server.requests == before);
+    }
+
+    // A fetch never outlives the call's deadline.
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::string what;
+        // Nothing listens on port 1: the fetch fails fast and the call still returns.
+        try {
+            rt.call("get", json::array({"http://localhost:1/never"}), std::chrono::milliseconds(1500));
+        } catch (const PluginError& e) {
+            what = e.what();
+        }
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
+    }
+
+    // http::sendLimited directly: the 2xx-only accept check, a non-2xx body kept.
+    {
+        http::Limits limits;
+        limits.maxBytes = 10000;
+        limits.timeout = std::chrono::seconds(10);
+        limits.accept = [](std::string_view type) { return type.starts_with("application/json"); };
+        http::HttpRequest req;
+        req.url = server.url("/missing");
+        const auto resp = http::sendLimited(req, limits);
+        CHECK(resp.statusCode == 404 && resp.body == "nope");
+        req.url = server.url("/big");
+        bool threw = false;
+        try {
+            http::sendLimited(req, limits);
+        } catch (const std::runtime_error& e) {
+            threw = std::string(e.what()).find("content type") != std::string::npos;
+        }
+        CHECK(threw);
+    }
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    g_dir = fs::temp_directory_path() / ("st-plugins-test-" + std::to_string(GetCurrentProcessId()));
+    std::error_code ec;
+    fs::remove_all(g_dir, ec);
+    fs::create_directories(g_dir);
+    SetEnvironmentVariableW(L"SHADETUBE_DATA_DIR", g_dir.c_str());   // before anything asks paths::appData()
+    testCrypto();
+    testManifest();
+    testStore();
+    testRuntime();
+    testHost();
+    testFetch();
+    fs::remove_all(g_dir, ec);
+    if (g_failures) {
+        std::printf("plugins_test: %d failure(s)\n", g_failures);
+        return 1;
+    }
+    std::printf("plugins_test: all passed\n");
+    return 0;
+}

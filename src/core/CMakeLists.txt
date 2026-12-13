@@ -3,6 +3,7 @@ add_library(st_core STATIC
     Async.h
     Backoff.h
     CrashHandler.h
+    Crypto.cpp Crypto.h
     Dispatcher.h
     Env.cpp Env.h
     FileName.cpp FileName.h
@@ -24,6 +25,7 @@ add_library(st_core STATIC
 if(WIN32)
     target_sources(st_core PRIVATE
         CrashHandler_win.cpp
+        Crypto_win.cpp
         Dispatcher_win.cpp
         Http_win.cpp
         MemoryStats_win.cpp
@@ -33,12 +35,14 @@ if(WIN32)
         Secret_win.cpp
         Utf_win.cpp
     )
-    # dbghelp: MiniDumpWriteDump (crash reports); ws2_32 / iphlpapi / winhttp: Http and the proxy bridge; crypt32: DPAPI.
+    # dbghelp: MiniDumpWriteDump (crash reports); ws2_32 / iphlpapi / winhttp: Http and the proxy bridge; crypt32: DPAPI;
+    # bcrypt: Crypto.
     target_link_libraries(st_core PUBLIC st_options YoutubeExplode::YoutubeExplode
-                          PRIVATE dbghelp psapi ws2_32 iphlpapi winhttp crypt32)
+                          PRIVATE dbghelp psapi ws2_32 iphlpapi winhttp crypt32 bcrypt)
 else()
     target_sources(st_core PRIVATE
         CrashHandler_linux.cpp
+        Crypto_linux.cpp
         Dispatcher_linux.cpp
         Http_linux.cpp
         MemoryStats_linux.cpp

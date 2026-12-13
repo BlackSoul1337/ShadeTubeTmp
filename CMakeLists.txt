@@ -132,6 +132,8 @@ set(ST_LINUX_musicbrainz ON)
 
 set(ST_LINUX_youtube ON)
 
+set(ST_LINUX_plugins ON)   # the sync plugins' runtime (QuickJS-ng; core only)
+
 set(ST_LINUX_ytmusic ON)
 
 set(ST_LINUX_audio ON)
@@ -160,6 +162,7 @@ st_add_module(core)
 st_add_module(catalog)
 st_add_module(musicbrainz)
 st_add_module(youtube)
+st_add_module(plugins)
 st_add_module(ytmusic)
 st_add_module(audio)
 st_add_module(recognize)

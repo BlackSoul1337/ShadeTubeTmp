@@ -15,6 +15,7 @@
 #include <YoutubeExplode/Exceptions.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <format>
 #include <mutex>
@@ -231,6 +232,122 @@ HttpResponse getLimited(const std::string& firstUrl, const Limits& limits, const
             if (response.body.size() + got > limits.maxBytes) throw std::runtime_error("response too large");
             response.body.append(buf, got);
         }
+        return response;
+    }
+}
+
+HttpResponse sendLimited(HttpRequest request, const Limits& limits, const CancellationToken& ct, std::string* finalUrl) {
+    using Clock = std::chrono::steady_clock;
+    ct.throwIfCancellationRequested();
+    const auto deadline = Clock::now() + limits.timeout;
+    auto left = [&](const char* stage) -> DWORD {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        if (ms <= 0) throw std::runtime_error(std::format("{} timed out", stage));
+        return static_cast<DWORD>(std::min<long long>(ms, 120000));
+    };
+    auto failed = [](const char* stage) {
+        const DWORD e = GetLastError();
+        return std::runtime_error(e == ERROR_WINHTTP_TIMEOUT ? std::format("{} timed out", stage)
+                                                             : std::format("{} failed (WinHTTP {})", stage, e));
+    };
+    if (!limitedSession()) throw std::runtime_error("WinHTTP unavailable");
+    if (request.method.empty()) request.method = "GET";
+    for (char& c : request.method) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    std::erase_if(request.headers, [](const auto& h) { return detail::transportHeader(h.first); });
+
+    for (int hop = 0;; ++hop) {
+        const bool reads = detail::readOnly(request.method);
+        if (reads && quitting()) throw OperationCanceledException();
+        const std::wstring wide = toWide(request.url);
+        URL_COMPONENTS parts{};
+        parts.dwStructSize = sizeof parts;
+        parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = parts.dwSchemeLength = static_cast<DWORD>(-1);
+        if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts) || !parts.lpszHostName || !parts.dwHostNameLength ||
+            (parts.nScheme != INTERNET_SCHEME_HTTP && parts.nScheme != INTERNET_SCHEME_HTTPS))
+            throw std::runtime_error(hop == 0 ? "invalid URL" : "invalid redirect");
+        const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+        if (limits.allowUrl && !limits.allowUrl(request.url)) {
+            if (quitting()) throw OperationCanceledException();
+            throw RefusedUrl(std::format("{}{} refused", hop == 0 ? "" : "redirect to ", toUtf8(host)));
+        }
+        std::wstring path(parts.lpszUrlPath ? std::wstring(parts.lpszUrlPath, parts.dwUrlPathLength) : std::wstring{});
+        if (parts.lpszExtraInfo) path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
+        if (path.empty()) path = L"/";
+        const bool secure = parts.nScheme == INTERNET_SCHEME_HTTPS;
+
+        Handle con(WinHttpConnect(limitedSession(), host.c_str(), parts.nPort, 0));
+        if (!con) throw failed("connect");
+        Handle req(WinHttpOpenRequest(con, toWide(request.method).c_str(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                      WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
+        if (!req) throw failed("open");
+        DWORD t = left("connect");
+        WinHttpSetTimeouts(req, static_cast<int>(t), static_cast<int>(t), static_cast<int>(t), static_cast<int>(t));
+        DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
+        WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof features);
+        DWORD decompress = WINHTTP_DECOMPRESSION_FLAG_ALL;
+        WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &decompress, sizeof decompress);
+        std::wstring headers;
+        for (const auto& [name, value] : request.headers) headers += toWide(name) + L": " + toWide(value) + L"\r\n";
+        if (!headers.empty() &&
+            !WinHttpAddRequestHeaders(req, headers.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE))
+            throw std::runtime_error("invalid request header");
+        if (request.body.size() > 0xFFFFFFFFull) throw std::runtime_error("request body too large");
+        if (reads && quitting()) throw OperationCanceledException();
+        ct.throwIfCancellationRequested();
+        void* body = request.body.empty() ? WINHTTP_NO_REQUEST_DATA : request.body.data();
+        const DWORD bodySize = static_cast<DWORD>(request.body.size());
+        if (!WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, body, bodySize, bodySize, 0)) throw failed("send");
+        if (!WinHttpReceiveResponse(req, nullptr)) throw failed("receive");
+
+        HttpResponse response;
+        DWORD status = 0, statusSize = sizeof status;
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status,
+                            &statusSize, WINHTTP_NO_HEADER_INDEX);
+        response.statusCode = static_cast<int>(status);
+        // Every header of this response: the raw head, one per line after the status line.
+        const std::string raw = toUtf8(queryHeader(req, WINHTTP_QUERY_RAW_HEADERS_CRLF));
+        for (size_t at = raw.find("\r\n"); at != std::string::npos && at + 2 < raw.size();) {
+            const size_t end = raw.find("\r\n", at + 2);
+            const std::string line = raw.substr(at + 2, (end == std::string::npos ? raw.size() : end) - at - 2);
+            if (const size_t colon = line.find(':'); colon != std::string::npos && colon > 0) {
+                size_t v = colon + 1;
+                while (v < line.size() && (line[v] == ' ' || line[v] == '\t')) ++v;
+                response.headers.emplace_back(line.substr(0, colon), line.substr(v));
+            }
+            at = end;
+        }
+        const std::string location = toUtf8(queryHeader(req, WINHTTP_QUERY_LOCATION));
+        if (detail::redirectStatus(response.statusCode) && !location.empty()) {
+            if (detail::redirectRequest(request, response.statusCode, location)) {
+                if (hop >= kMaxRedirects) throw std::runtime_error("too many redirects");
+                continue;
+            }
+            if (finalUrl) *finalUrl = request.url;
+            return response;   // not followed (https to http): as it is, without its body
+        }
+        const std::string type = toUtf8(queryHeader(req, WINHTTP_QUERY_CONTENT_TYPE));
+        if (response.isSuccessStatusCode() && limits.accept && !limits.accept(type))
+            throw std::runtime_error(std::format("unexpected content type \"{}\"", type));
+        if (const std::wstring len = queryHeader(req, WINHTTP_QUERY_CONTENT_LENGTH);
+            !len.empty() && _wtoi64(len.c_str()) > static_cast<int64_t>(limits.maxBytes))
+            throw std::runtime_error("response too large");
+
+        char buf[16384];
+        for (;;) {
+            ct.throwIfCancellationRequested();
+            if (reads && quitting()) throw OperationCanceledException();
+            t = left("read");
+            WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_TIMEOUT, &t, sizeof t);
+            DWORD available = 0;
+            if (!WinHttpQueryDataAvailable(req, &available)) throw failed("read");
+            if (available == 0) break;
+            DWORD got = 0;
+            if (!WinHttpReadData(req, buf, std::min(available, static_cast<DWORD>(sizeof buf)), &got)) throw failed("read");
+            if (got == 0) break;
+            if (response.body.size() + got > limits.maxBytes) throw std::runtime_error("response too large");
+            response.body.append(buf, got);
+        }
+        if (finalUrl) *finalUrl = request.url;
         return response;
     }
 }

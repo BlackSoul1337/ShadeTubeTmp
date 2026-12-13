@@ -20,6 +20,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -288,5 +289,55 @@ std::string resolveUrl(const std::string& base, std::string_view ref) {
     if (segments.empty() || trailing) out += '/';
     return out + (q == std::string::npos ? std::string() : path.substr(q));
 }
+
+namespace detail {
+
+bool transportHeader(std::string_view name) {
+    for (std::string_view owned : {"host", "content-length", "transfer-encoding", "connection", "expect", "accept-encoding",
+                                   "keep-alive", "te", "upgrade", "proxy-connection"})
+        if (name.size() == owned.size() && startsWithNoCase(name, owned)) return true;
+    return false;
+}
+
+std::string origin(std::string_view url) {
+    const size_t colon = url.find("://");
+    if (colon == std::string_view::npos) return {};
+    std::string scheme(url.substr(0, colon));
+    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (scheme != "http" && scheme != "https") return {};
+    std::string_view rest = url.substr(colon + 3);
+    rest = rest.substr(0, rest.find_first_of("/?#"));
+    if (const size_t at = rest.rfind('@'); at != std::string_view::npos) rest.remove_prefix(at + 1);
+    std::string authority(rest);
+    for (char& c : authority) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const size_t close = authority.rfind(']');
+    const size_t portColon = authority.rfind(':');
+    if (portColon == std::string::npos || (close != std::string::npos && portColon < close))
+        authority += scheme == "https" ? ":443" : ":80";
+    return scheme + "://" + authority;
+}
+
+bool redirectRequest(HttpRequest& request, int status, std::string_view location) {
+    std::string next = resolveUrl(request.url, location);
+    if (next.empty() || (startsWithNoCase(request.url, "https://") && startsWithNoCase(next, "http://"))) return false;
+    const bool toGet = status == 303 ? request.method != "HEAD" : (status == 301 || status == 302) && request.method == "POST";
+    if (toGet) {
+        request.method = "GET";
+        request.body.clear();
+        std::erase_if(request.headers, [](const auto& h) {
+            return startsWithNoCase(h.first, "content-type") && h.first.size() == 12;
+        });
+    }
+    if (origin(next) != origin(request.url))
+        std::erase_if(request.headers, [](const auto& h) {
+            const std::string_view n = h.first;
+            return (n.size() == 13 && startsWithNoCase(n, "authorization")) || (n.size() == 6 && startsWithNoCase(n, "cookie")) ||
+                   (n.size() == 19 && startsWithNoCase(n, "proxy-authorization"));
+        });
+    request.url = std::move(next);
+    return true;
+}
+
+} // namespace detail
 
 } // namespace st::http

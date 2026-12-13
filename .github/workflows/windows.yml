@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 env:
   # Offline test programs without a window, an audio device or the network (tests/<folder>, docs/DEVELOPMENT.md 5.2).
-  WIN_TESTS: syncoutbox
+  WIN_TESTS: syncoutbox plugins
 
 jobs:
   build:

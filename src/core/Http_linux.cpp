@@ -559,4 +559,174 @@ HttpResponse getLimited(const std::string& firstUrl, const Limits& limits, const
     }
 }
 
+// ---- sendLimited ------------------------------------------------------------------------------------------------
+
+namespace {
+
+struct Sent {
+    const Limits* limits;
+    const CancellationToken* ct;
+    bool readOnly;
+    HttpResponse response;
+    std::string location, contentType;
+    long long contentLength = -1;
+    bool headDone = false;
+    enum class Stop { None, Redirect, Type, TooLarge } stop = Stop::None;
+
+    bool stopped() const { return ct->isCancellationRequested() || (readOnly && quitting()); }
+};
+
+size_t sentHeader(char* data, size_t size, size_t count, void* user) {
+    auto* l = static_cast<Sent*>(user);
+    const size_t n = size * count;
+    std::string_view line(data, n);
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.remove_suffix(1);
+    if (line.starts_with("HTTP/")) {
+        const size_t sp = line.find(' ');
+        l->response.statusCode = sp == std::string_view::npos ? 0 : std::atoi(std::string(line.substr(sp + 1, 3)).c_str());
+        l->response.headers.clear();
+        l->location.clear();
+        l->contentType.clear();
+        l->contentLength = -1;
+        return n;
+    }
+    if (line.empty()) {
+        if (l->response.statusCode == 100) return n;
+        l->headDone = true;
+        const int s = l->response.statusCode;
+        if (detail::redirectStatus(s) && !l->location.empty()) l->stop = Sent::Stop::Redirect;
+        else if (s >= 200 && s < 300 && l->limits->accept && !l->limits->accept(l->contentType)) l->stop = Sent::Stop::Type;
+        else if (l->contentLength > static_cast<long long>(l->limits->maxBytes)) l->stop = Sent::Stop::TooLarge;
+        return l->stop == Sent::Stop::None ? n : 0;
+    }
+    const size_t colon = line.find(':');
+    if (colon == std::string_view::npos) return n;
+    std::string name(line.substr(0, colon));
+    std::string_view value = line.substr(colon + 1);
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.remove_suffix(1);
+    std::string lower = name;
+    for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (lower == "location") l->location = value;
+    else if (lower == "content-type") l->contentType = value;
+    else if (lower == "content-length") l->contentLength = std::atoll(std::string(value).c_str());
+    l->response.headers.emplace_back(std::move(name), std::string(value));
+    return n;
+}
+
+size_t sentBody(char* data, size_t size, size_t count, void* user) {
+    auto* l = static_cast<Sent*>(user);
+    const size_t n = size * count;
+    if (l->stopped()) return 0;
+    if (l->response.body.size() + n > l->limits->maxBytes) {
+        l->stop = Sent::Stop::TooLarge;
+        return 0;
+    }
+    l->response.body.append(data, n);
+    return n;
+}
+
+int sentProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return static_cast<Sent*>(user)->stopped() ? 1 : 0;
+}
+
+} // namespace
+
+HttpResponse sendLimited(HttpRequest request, const Limits& limits, const CancellationToken& ct, std::string* finalUrl) {
+    ct.throwIfCancellationRequested();
+    const auto deadline = Clock::now() + limits.timeout;
+    auto left = [&](const char* stage) -> long {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        if (ms <= 0) throw std::runtime_error(std::format("{} timed out", stage));
+        return static_cast<long>(std::min<long long>(ms, 120000));
+    };
+    if (request.method.empty()) request.method = "GET";
+    for (char& c : request.method) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    std::erase_if(request.headers, [](const auto& h) { return detail::transportHeader(h.first); });
+
+    for (int hop = 0;; ++hop) {
+        const bool reads = detail::readOnly(request.method);
+        if (reads && quitting()) throw OperationCanceledException();
+        std::string host;
+        bool secure = false;
+        if (!crack(request.url, host, secure)) throw std::runtime_error(hop == 0 ? "invalid URL" : "invalid redirect");
+        if (limits.allowUrl && !limits.allowUrl(request.url)) {
+            if (quitting()) throw OperationCanceledException();
+            throw RefusedUrl(std::format("{}{} refused", hop == 0 ? "" : "redirect to ", host));
+        }
+
+        Easy e;
+        if (!e.h) throw std::runtime_error("libcurl unavailable");
+        CURL* h = e.h;
+        Sent l{&limits, &ct, reads, {}, {}, {}, -1, false, Sent::Stop::None};
+        common(h, request.url);
+        const long t = left("connect");
+        curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, t);
+        curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, t);
+        curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
+        if (request.method == "GET") {
+            curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
+        } else if (request.method == "HEAD") {
+            curl_easy_setopt(h, CURLOPT_NOBODY, 1L);
+        } else {
+            if (request.method == "POST") curl_easy_setopt(h, CURLOPT_POST, 1L);
+            else curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, request.method.c_str());
+            if (!request.body.empty() || request.method == "POST" || request.method == "PUT" || request.method == "PATCH") {
+                curl_easy_setopt(h, CURLOPT_POSTFIELDS, request.body.data());
+                curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(request.body.size()));
+            }
+        }
+        bool agent = false;
+        for (const auto& [name, value] : request.headers) {
+            if (name.size() == 10 && startsWithNoCase(name, "user-agent")) {
+                agent = true;
+                curl_easy_setopt(h, CURLOPT_USERAGENT, value.c_str());
+                continue;
+            }
+            e.headers = curl_slist_append(e.headers, (name + (value.empty() ? ";" : ": " + value)).c_str());
+        }
+        if (!agent) curl_easy_setopt(h, CURLOPT_USERAGENT, kUserAgent);
+        e.headers = curl_slist_append(e.headers, "Accept-Encoding: gzip, deflate");   // the cap counts decoded bytes
+        e.headers = curl_slist_append(e.headers, "Expect:");   // no "100-continue" round trip before a body
+        if (!request.body.empty() && !request.hasHeader("Content-Type"))
+            e.headers = curl_slist_append(e.headers, "Content-Type:");   // not libcurl's form type for a body
+        curl_easy_setopt(h, CURLOPT_HTTPHEADER, e.headers);
+        curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, &sentHeader);
+        curl_easy_setopt(h, CURLOPT_HEADERDATA, &l);
+        curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, &sentBody);
+        curl_easy_setopt(h, CURLOPT_WRITEDATA, &l);
+        curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, &sentProgress);
+        curl_easy_setopt(h, CURLOPT_XFERINFODATA, &l);
+
+        const CURLcode code = curl_easy_perform(h);
+        proxy::reportCurl(h, code);
+        ct.throwIfCancellationRequested();
+        if (code != CURLE_OK && l.stop == Sent::Stop::None && reads && quitting()) throw OperationCanceledException();
+        HttpResponse& response = l.response;
+        switch (l.stop) {
+        case Sent::Stop::Redirect: {
+            const int status = response.statusCode;
+            if (detail::redirectRequest(request, status, l.location)) {
+                if (hop >= kMaxRedirects) throw std::runtime_error("too many redirects");
+                continue;
+            }
+            response.body.clear();   // the answer not followed comes back as it is (its body was not read)
+            if (finalUrl) *finalUrl = request.url;
+            return response;
+        }
+        case Sent::Stop::Type: throw std::runtime_error(std::format("unexpected content type \"{}\"", l.contentType));
+        case Sent::Stop::TooLarge: throw std::runtime_error("response too large");
+        case Sent::Stop::None: break;
+        }
+        if (code != CURLE_OK) {
+            const char* stage = l.headDone ? "read" : "connect";
+            if (code == CURLE_OPERATION_TIMEDOUT) throw std::runtime_error(std::format("{} timed out", stage));
+            throw std::runtime_error(std::format("{} failed ({})", stage, curl_easy_strerror(code)));
+        }
+        if (finalUrl) *finalUrl = request.url;
+        return response;
+    }
+}
+
 } // namespace st::http
