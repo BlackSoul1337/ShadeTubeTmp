@@ -45,9 +45,15 @@ bool headerValue(std::string_view s) {
     return s.size() <= 16384 && std::none_of(s.begin(), s.end(), [](char c) { return c == '\r' || c == '\n' || c == '\0'; });
 }
 
+// SHADETUBE_PLUGIN_ALLOW_LOCAL=1: a Debug build only (a plugin author's local test server). A release build ignores it,
+// so nothing in the environment can open the user's network to an installed plugin.
 bool envAllowLocal() {
+#ifdef NDEBUG
+    return false;
+#else
     const char* v = std::getenv("SHADETUBE_PLUGIN_ALLOW_LOCAL");
     return v && v[0] == '1';
+#endif
 }
 
 } // namespace
@@ -182,14 +188,16 @@ json Host::fetch(const json& r, const YoutubeExplode::CancellationToken& ct, std
     limits.maxBytes = options_.maxResponseBytes;
     limits.timeout = timeout;
     limits.allowUrl = [this, &refused](const std::string& url) { return urlAllowed(url, &refused); };
+    // The name was judged by a lookup; the address each connection reaches is judged again (DNS rebinding).
+    if (!allowLocal()) limits.allowAddress = [](const std::string& address) { return http::publicAddress(address); };
     // The first URL is checked here too, so a plugin reads why (sendLimited checks it again, with every hop).
     if (std::string why; !urlAllowed(request.url, &why)) throw HostError("http.fetch: refused: " + why);
     std::string finalUrl;
     http::HttpResponse response;
     try {
         response = http::sendLimited(std::move(request), limits, ct, &finalUrl);
-    } catch (const http::RefusedUrl&) {
-        throw HostError("http.fetch: refused: " + refused);
+    } catch (const http::RefusedUrl& e) {
+        throw HostError("http.fetch: refused: " + (refused.empty() ? std::string(e.what()) : refused));
     } catch (const YoutubeExplode::Exceptions::OperationCanceledException&) {
         throw HostError("http.fetch: cancelled");
     } catch (const std::exception& e) {

@@ -251,6 +251,13 @@ bool httpUrl(std::string_view url) { return startsWithNoCase(url, "http://") || 
 
 bool publicUrl(std::string_view url) { return httpUrl(url) && !isLocalUrl(url, true); }
 
+bool publicAddress(std::string_view address) {
+    std::string a(address);
+    if (a.size() >= 2 && a.front() == '[' && a.back() == ']') a = a.substr(1, a.size() - 2);
+    if (a.empty() || a.find('%') != std::string::npos) return false;   // a zone: link-local
+    return lookupLocal(a, true) == 0;   // 0: a literal that is not local; 1: local; -1: not a literal
+}
+
 std::string resolveUrl(const std::string& base, std::string_view ref) {
     while (!ref.empty() && (ref.front() == ' ' || ref.front() == '\t')) ref.remove_prefix(1);
     while (!ref.empty() && (ref.back() == ' ' || ref.back() == '\t' || ref.back() == '\r' || ref.back() == '\n')) ref.remove_suffix(1);

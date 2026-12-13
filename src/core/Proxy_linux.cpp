@@ -11,9 +11,13 @@
 #include <gio/gio.h>
 #include <unistd.h>
 
+#include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <format>
 #include <mutex>
+#include <string>
+#include <string_view>
 
 namespace st::proxy {
 
@@ -86,6 +90,44 @@ bool envProxySet() {
     for (const char* v : {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"})
         if (const char* s = std::getenv(v); s && *s) return true;
     return false;
+}
+
+// Whether libcurl takes one of the environment's proxies for `url`, as it decides: http_proxy (lowercase only) for http,
+// https_proxy / HTTPS_PROXY for https, else all_proxy / ALL_PROXY; none when no_proxy / NO_PROXY is "*" or names the
+// host or a domain above it. A no_proxy entry this does not read (an address range) leaves it counted as proxied.
+bool envProxyFor(std::string_view url) {
+    auto env = [](const char* name) -> std::string_view {
+        const char* v = std::getenv(name);
+        return v ? std::string_view(v) : std::string_view{};
+    };
+    const bool https = url.size() >= 8 && (url.substr(0, 8) == "https://" || url.substr(0, 8) == "HTTPS://");
+    std::string_view proxy = https ? (env("https_proxy").empty() ? env("HTTPS_PROXY") : env("https_proxy")) : env("http_proxy");
+    if (proxy.empty()) proxy = env("all_proxy").empty() ? env("ALL_PROXY") : env("all_proxy");
+    if (proxy.empty()) return false;
+    std::string host;
+    if (const size_t at = url.find("://"); at != std::string_view::npos) {
+        std::string_view h = url.substr(at + 3);
+        h = h.substr(0, h.find_first_of("/?#"));
+        if (const size_t user = h.rfind('@'); user != std::string_view::npos) h = h.substr(user + 1);
+        if (h.starts_with("[")) h = h.substr(1, h.find(']') == std::string_view::npos ? h.size() - 1 : h.find(']') - 1);
+        else h = h.substr(0, h.find(':'));
+        host = h;
+        for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        while (!host.empty() && host.back() == '.') host.pop_back();
+    }
+    std::string_view list = env("no_proxy").empty() ? env("NO_PROXY") : env("no_proxy");
+    while (!list.empty()) {
+        const size_t end = list.find_first_of(", ");
+        std::string entry(list.substr(0, end));
+        list = end == std::string_view::npos ? std::string_view{} : list.substr(end + 1);
+        if (entry.empty()) continue;
+        if (entry == "*") return false;
+        for (char& c : entry) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (entry.front() == '.') entry.erase(0, 1);
+        if (host == entry || (host.size() > entry.size() && host.ends_with(entry) && host[host.size() - entry.size() - 1] == '.'))
+            return false;
+    }
+    return true;
 }
 
 // A finished transfer through the named proxy `c`: why the proxy failed it (None: the proxy did its part, or the
@@ -191,9 +233,9 @@ bool applyToCurl(void* handle, std::string_view url) {
     const Config c = current();
     switch (c.mode) {
     case Mode::System:
-        // libcurl reads the environment's proxy variables itself; GNOME's setting when there are none. (With the
-        // environment's, no_proxy may still send this target direct: counted as proxied all the same.)
-        if (envProxySet()) return true;
+        // libcurl reads the environment's proxy variables itself; GNOME's setting when there are none. Proxied when
+        // one of them applies to this URL (its scheme's, not excluded by no_proxy).
+        if (envProxySet()) return envProxyFor(url);
         if (const std::string g = gnomeProxy(); !g.empty()) {
             curl_easy_setopt(h, CURLOPT_PROXY, g.c_str());
             return true;

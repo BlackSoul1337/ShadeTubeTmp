@@ -11,6 +11,9 @@
 #include <YoutubeExplode/Exceptions.hpp>
 
 #include <curl/curl.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 #include <algorithm>
 #include <atomic>
@@ -190,7 +193,8 @@ long resolveFor(const std::string& url) {
     return curlResolve(gYoutubeFamily.load(std::memory_order_relaxed));
 }
 
-void prepare(CURL* h, const std::string& url) {
+// Returns whether the transfer goes through a proxy.
+bool prepare(CURL* h, const std::string& url) {
     Share::attach(h);
     curl_easy_setopt(h, CURLOPT_URL, url.c_str());
 #ifdef __ANDROID__
@@ -208,21 +212,27 @@ void prepare(CURL* h, const std::string& url) {
     // an IPv6 exit hands out ip=<IPv6> stream URLs).
     const bool proxied = proxy::applyToCurl(h, url);
     curl_easy_setopt(h, CURLOPT_IPRESOLVE, proxied ? CURL_IPRESOLVE_WHATEVER : resolveFor(url));
+    return proxied;
 }
 
 using detail::quitting;
 using YoutubeExplode::Exceptions::OperationCanceledException;
 
 // The shared transport's requests: decoding on, the dead proxy for SHADETUBE_OFFLINE.
-void common(CURL* h, const std::string& url) {
-    prepare(h, url);
+// Returns whether the transfer goes through a proxy (the dead one of SHADETUBE_OFFLINE too).
+bool common(CURL* h, const std::string& url) {
+    bool proxied = prepare(h, url);
     curl_easy_setopt(h, CURLOPT_ACCEPT_ENCODING, "");   // decode whatever comes; our Accept-Encoding header says what
-    if (simulatedOffline()) curl_easy_setopt(h, CURLOPT_PROXY, kDeadProxy);
+    if (simulatedOffline()) {
+        curl_easy_setopt(h, CURLOPT_PROXY, kDeadProxy);
+        proxied = true;
+    }
 #if LIBCURL_VERSION_NUM >= 0x075700
     // A transfer stopped while its name is still being looked up (cancelled, cancelAll) does not wait for the lookup:
     // libcurl leaves its resolver thread to end by itself.
     curl_easy_setopt(h, CURLOPT_QUICK_EXIT, 1L);
 #endif
+    return proxied;
 }
 
 // ---- the shared transport ---------------------------------------------------------------------------------------
@@ -573,9 +583,27 @@ struct Sent {
     bool headDone = false;
     enum class Stop { None, Redirect, Type, TooLarge } stop = Stop::None;
     bool head = false;   // a HEAD request: no body whatever Content-Length says
+    std::string refusedAddress;   // Limits::allowAddress said no to the address a connection reached
 
     bool stopped() const { return ct->isCancellationRequested() || (readOnly && quitting()); }
 };
+
+// Limits::allowAddress: every socket libcurl opens for the transfer, checked against the address it is about to connect
+// to (the one the name resolved to now, not when allowUrl looked it up). Refused: no socket, the transfer fails.
+curl_socket_t sentOpenSocket(void* user, curlsocktype purpose, curl_sockaddr* a) {
+    auto* l = static_cast<Sent*>(user);
+    if (purpose == CURLSOCKTYPE_IPCXN && l->limits->allowAddress) {
+        char text[INET6_ADDRSTRLEN] = {};
+        const void* raw = nullptr;
+        if (a->family == AF_INET) raw = &reinterpret_cast<const sockaddr_in*>(&a->addr)->sin_addr;
+        else if (a->family == AF_INET6) raw = &reinterpret_cast<const sockaddr_in6*>(&a->addr)->sin6_addr;
+        if (!raw || !inet_ntop(a->family, raw, text, sizeof text) || !l->limits->allowAddress(text)) {
+            l->refusedAddress = raw && text[0] ? text : "an address of an unknown family";
+            return CURL_SOCKET_BAD;
+        }
+    }
+    return socket(a->family, a->socktype, a->protocol);
+}
 
 size_t sentHeader(char* data, size_t size, size_t count, void* user) {
     auto* l = static_cast<Sent*>(user);
@@ -664,7 +692,13 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
         CURL* h = e.h;
         Sent l{&limits, &ct, reads, {}, {}, {}, -1, false, Sent::Stop::None};
         l.head = request.method == "HEAD";
-        common(h, request.url);
+        const bool proxied = common(h, request.url);
+        if (limits.allowAddress && !proxied) {
+            curl_easy_setopt(h, CURLOPT_OPENSOCKETFUNCTION, &sentOpenSocket);
+            curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, &l);
+            curl_easy_setopt(h, CURLOPT_FRESH_CONNECT, 1L);   // a pooled connection was not checked for this request
+            curl_easy_setopt(h, CURLOPT_FORBID_REUSE, 1L);
+        }
         const long t = left("connect");
         curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, t);
         curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, t);
@@ -708,6 +742,8 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
         proxy::reportCurl(h, code);
         ct.throwIfCancellationRequested();
         if (code != CURLE_OK && l.stop == Sent::Stop::None && reads && quitting()) throw OperationCanceledException();
+        if (code != CURLE_OK && !l.refusedAddress.empty())
+            throw RefusedUrl(std::format("{} connected to {}, a local address", host, l.refusedAddress));
         HttpResponse& response = l.response;
         switch (l.stop) {
         case Sent::Stop::Redirect: {

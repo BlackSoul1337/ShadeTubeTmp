@@ -12,8 +12,10 @@
 //                                          on the manifest's allowed_domains, and not this machine or its network
 //   host.crypto.*                       -> core/Crypto
 //   host.webview.open / clearSession    -> plugins/WebView (manifest "webview": true; one view open at a time)
-// HostOptions::allowLocal (tests; also SHADETUBE_PLUGIN_ALLOW_LOCAL=1) lets plain http and local addresses through;
-// allowed_domains still applies.
+// HostOptions::allowLocal (tests; also SHADETUBE_PLUGIN_ALLOW_LOCAL=1 in a Debug build, ignored in a release build) lets
+// plain http and local addresses through; allowed_domains still applies. Without it the address every connection
+// actually reaches is checked too (http::Limits::allowAddress), not only the name's lookup: DNS rebinding.
+// A plugin call's cancel() (Runtime) stops a host.http.fetch under way at any stage (http::sendLimited's `ct`).
 #include "plugins/Manifest.h"
 
 #include <YoutubeExplode/Common/Cancellation.hpp>

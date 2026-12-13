@@ -24,6 +24,8 @@
 #include "plugins/Zip.h"
 
 #include "../TestSocket.h"
+
+#include <YoutubeExplode/Exceptions.hpp>
 #include "../common/TestPlatform.h"
 
 #include <atomic>
@@ -762,6 +764,10 @@ private:
         if (r.path == "/redirect-307") return send(c, 307, "", {"Location: /echo"});
         if (r.path == "/redirect-cross") return send(c, 302, "", {"Location: http://127.0.0.1:" + std::to_string(port) + "/echo"});
         if (r.path == "/redirect-loop") return send(c, 302, "", {"Location: /redirect-loop"});
+        if (r.path == "/hang") {   // a server that takes its time (the client gives up first)
+            for (int i = 0; i < 40 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            return send(c, 200, "late");
+        }
         send(c, 500, "unknown path " + r.path);
     }
     SOCKET listen_ = INVALID_SOCKET;
@@ -890,6 +896,65 @@ export default {
             threw = std::string(e.what()).find("content type") != std::string::npos;
         }
         CHECK(threw);
+    }
+
+    // The address a connection actually reached (DNS rebinding): the name passed allowUrl, the address does not.
+    {
+        http::Limits limits;
+        limits.maxBytes = 10000;
+        limits.timeout = std::chrono::seconds(10);
+        limits.allowUrl = [](const std::string&) { return true; };
+        limits.allowAddress = [](const std::string& address) { return http::publicAddress(address); };
+        http::HttpRequest req;
+        req.method = "POST";
+        req.url = server.url("/echo", "127.0.0.1");
+        req.body = "secret";
+        before = server.requests;
+        std::string why;
+        try {
+            http::sendLimited(req, limits);
+        } catch (const http::RefusedUrl& e) {
+            why = e.what();
+        } catch (const std::exception& e) {
+            why = std::string("other: ") + e.what();
+        }
+        CHECK(why.find("127.0.0.1") != std::string::npos && why.find("local address") != std::string::npos);
+        CHECK(server.requests == before);   // nothing was written to the connection
+        limits.allowAddress = [](const std::string& address) { return address == "127.0.0.1"; };
+        CHECK(http::sendLimited(req, limits).statusCode == 200);   // the same request with the address allowed
+        CHECK(http::publicAddress("93.184.216.34") && http::publicAddress("2606:2800:220:1::1"));
+        CHECK(!http::publicAddress("127.0.0.1") && !http::publicAddress("10.1.2.3") && !http::publicAddress("192.168.0.1"));
+        CHECK(!http::publicAddress("::1") && !http::publicAddress("fe80::1") && !http::publicAddress("[fd00::1]"));
+        CHECK(!http::publicAddress("example.com") && !http::publicAddress(""));
+    }
+
+    // A request whose server does not answer stops when its token fires (a POST too: no quitting rule for it).
+    {
+        http::Limits limits;
+        limits.maxBytes = 10000;
+        limits.timeout = std::chrono::seconds(30);
+        http::HttpRequest req;
+        req.method = "POST";
+        req.url = server.url("/hang");
+        req.body = "x";
+        YoutubeExplode::CancellationTokenSource cts;
+        std::thread canceller([&cts] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            cts.cancel();
+        });
+        const auto t0 = std::chrono::steady_clock::now();
+        bool cancelled = false;
+        try {
+            http::sendLimited(req, limits, cts.token());
+        } catch (const YoutubeExplode::Exceptions::OperationCanceledException&) {
+            cancelled = true;
+        } catch (...) {
+        }
+        const auto took = std::chrono::steady_clock::now() - t0;
+        canceller.join();
+        CHECK(cancelled);
+        CHECK(took < std::chrono::milliseconds(1800));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1800));   // the server finishes its slow answer
     }
 }
 

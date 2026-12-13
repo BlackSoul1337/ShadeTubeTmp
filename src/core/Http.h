@@ -56,6 +56,9 @@ bool isLocalUrl(std::string_view url, bool resolve = true);   // an http(s) URL 
 // An http(s) URL that may be fetched for an untrusted source: its host is not isLocalHost() (names resolved: worker
 // threads only). The usual Limits::allowUrl.
 bool publicUrl(std::string_view url);
+// An IP literal (as a connection reports its peer: "93.184.216.34", "2606:2800::1") that is not this machine or its
+// network (isLocalHost() without a lookup). False for anything that is not an address.
+bool publicAddress(std::string_view address);
 
 // A Location header against the URL that answered it: absolute, scheme-relative ("//host/x"), absolute-path or
 // relative (dot segments removed). "" for an empty reference.
@@ -78,6 +81,12 @@ struct Limits {
     std::chrono::milliseconds timeout{0};
     std::function<bool(std::string_view contentType)> accept;
     std::function<bool(const std::string& url)> allowUrl;
+    // sendLimited() only: the address each direct connection reached (an IP literal), checked before the request goes
+    // out on it; false = RefusedUrl. allowUrl judged the name by looking it up; this judges the address the transport
+    // actually connected to, so a name that answers a public address to the check and a local one to the transport
+    // (DNS rebinding) still never gets a request. With it set no pooled connection is reused (each was opened, and
+    // checked, for this request). Through a proxy the proxy connects (and resolves) instead: not checked then.
+    std::function<bool(const std::string& address)> allowAddress;
 };
 inline constexpr int kMaxRedirects = 10;
 HttpResponse getLimited(const std::string& url, const Limits& limits, const CancellationToken& ct = {});
@@ -96,7 +105,9 @@ HttpResponse getLimited(const std::string& url, const Limits& limits, const Canc
 //   - `accept` is checked for a 2xx response only.
 //   - a GET or HEAD with a body throws std::invalid_argument (one rule on every platform); a HEAD answer, 204 and 304
 //     are not refused for a Content-Length over maxBytes (they have no body).
-// `finalUrl` (optional) gets the URL that answered. Only reads (GET, HEAD) stop at cancelAll(). Worker threads only.
+// `finalUrl` (optional) gets the URL that answered. Only reads (GET, HEAD) stop at cancelAll(). `ct` stops any request,
+// whatever its stage (a connection or a server that hangs included: Windows closes the request's handle from a
+// watching thread, Linux stops at libcurl's next progress call). Worker threads only.
 HttpResponse sendLimited(HttpRequest request, const Limits& limits, const CancellationToken& ct = {},
                          std::string* finalUrl = nullptr);
 
