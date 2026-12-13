@@ -6357,13 +6357,14 @@ music service here (3.5): the outbox only records what changed in the library, a
 where it goes.
 
 - **Records** (`app/SyncPayload`, standalone): `track.like`, `track.unlike`, `playlist.create`, `playlist.rename`,
-  `playlist.update` (the description), `playlist.delete`, `playlist.add_items`, `playlist.remove_items` (with
-  positions: after the add, before the removal), `playlist.reorder` (the whole new order). A song is
+  `playlist.update` (the description), `playlist.delete`, `playlist.add_items`, `playlist.remove_items` (with positions:
+  after the add, before the removal; when a removal is cut into several events, each event's positions are in the list
+  as the events before it left it), `playlist.reorder` (the whole new order, one event however long). A song is
   `{local_id, title, artists[], album, duration_ms, isrc, external_ids{ytm, musicbrainz, spotify_uri}}`, a list
   `{local_id, name, description, external_ids{}}`; what the library doesn't know is null (`isrc` always: no model has
-  it). `external_ids` come from the song's own id only (a `yt:` id or the cached video, an MBID, the
-  `spotify:track:` URI kept from an import). A local file's id is the hash of its path: the path never leaves the
-  app. More than 100 songs make several events (an Exportify import of 5000 songs: 50). The payload's JSON is built
+  it). `external_ids` come from the song's own id only (a `yt:` id or the cached video, an MBID, the `spotify:track:`
+  URI kept from an import). A local file's id is the hash of its path: the path never leaves the app. More than 100
+  songs added, removed or liked make several events (an Exportify import of 5000 songs: 50). The payload's JSON is built
   lazily from copies, once, on the thread that first needs it: the UI thread pays only the copy (5000 songs: ~2 ms).
 - **Hooks** (`app::Library`): `syncWanted` / `syncRecord`, set by `app/LibrarySync`. `setLiked`, `likeAll`,
   `createPlaylist`, `renamePlaylist` / `setPlaylistDescription` (only a real change), `deletePlaylist` (the list as it
@@ -6399,38 +6400,49 @@ where it goes.
 ### 3.99 Senkron eklentileri (sync plugins: engine and host API)
 
 The engine that runs the user-installed sync plugins the outbox (3.98) feeds. A plugin is the user's own JavaScript:
-ShadeTube ships none that talks to a music service and asks nothing of one (3.5). The webview API, the runner that
-hands batches out and the Settings card come in later steps.
+ShadeTube ships none that talks to a music service and asks nothing of one (3.5). The webview API, the runner that hands
+batches out and the Settings card come in later steps.
 
 - **Package**: a folder or a `.zip` with `manifest.json` at the top (or inside one top folder) and the entry script.
   Manifest (`plugins/Manifest`, `api_version` 1): `id` (`[a-z0-9][a-z0-9._-]{1,63}`), `name`, `version`, `entry`
   (default `main.js`, a safe relative `.js` / `.mjs` path), `capabilities[]`, `permissions.allowed_domains[]` (host
-  names, `*.example.com` = its subdomains only, at most 64), `permissions.webview`, `settings_schema` (a list of
-  `{key, type: string|secret|boolean|number|select, label, description, default, options, required}`, or a JSON
-  Schema object: `format: password` is a secret, `enum` a select). An error names its field.
-- **Store** (`plugins/Store`): `<appData>/plugins/<id>/package/` (the files), `state.json` (`enabled`, settings,
-  secrets sealed with `core/Secret`: never plain text on disk), `storage.json` (`host.storage`). Install copies into a
-  staging folder and swaps it in; links, absolute paths, `..`, more than 500 files, 8 MB a file or 16 MB in all are
-  refused; `__MACOSX` and the like are skipped (`plugins/Zip`: a stored / deflate ZIP reader over `core/Inflate`). A
-  new plugin starts disabled; an update keeps its state and storage. Storage: keys up to 256 bytes, values up to
-  256 KB, 2000 keys, 4 MB.
+  names, `*.example.com` = its subdomains only, at most 64), `permissions.webview`, `settings_schema` (a list of `{key,
+  type: string|secret|boolean|number|select, label, description, default, options, required}`, or a JSON Schema object:
+  `format: password` is a secret, `enum` a select). An error names its field.
+- **Store** (`plugins/Store`): `<appData>/plugins/<id>/package/` (the files), `state.json` (`enabled`, settings, secrets
+  sealed with `core/Secret`: never plain text on disk), `storage.json` (`host.storage`). Install copies into a staging
+  folder and swaps it in; links, absolute paths, `..`, more than 500 files, 8 MB a file or 16 MB in all are refused, so
+  are a file named twice (compared without case: Windows and macOS would make them one file), a name ending in a dot and
+  Windows device names (`CON`, `NUL`, `COM1`...); `__MACOSX` and the like are skipped (`plugins/Zip`: a stored / deflate
+  ZIP reader over `core/Inflate`). A new plugin starts disabled; an update keeps its state and storage; `install`
+  returns the manifest read back from the installed package. Storage: keys up to 256 bytes, values up to 256 KB, 2000
+  keys, 4 MB.
 - **Runtime** (`plugins/Runtime`, QuickJS-NG without its libc: no `std`, `os`, `require` or imports): one context per
   plugin, 64 MB of memory, each call on its own 8 MB-stack thread, never the UI thread. A call runs the method of the
-  default export (or a named export) with JSON arguments, settles its promise and returns JSON. Deadlines: `syncBatch`
-  2 min, `login` 10 min, `init` / `getStatus` / `logout` 15 s, others 30 s; `cancel()` stops a call from any thread.
-  After a deadline, a cancel or running out of memory the context is dropped and the module loads afresh at the next
-  call. Errors: `PluginError` (load, missing method, script, timeout, cancelled).
+  default export (or a named export) with JSON arguments, settles its promise and returns JSON. Deadlines: `syncBatch` 2
+  min, `login` 10 min, `init` / `getStatus` / `logout` 15 s, others 30 s; `cancel()` stops a call from any thread. After
+  a deadline, a cancel or running out of memory the context is dropped and the module loads afresh at the next call.
+  Errors: `PluginError` (load, missing method, script, timeout, cancelled).
 - **Host API** (`plugins/Host`, frozen `host` and `console` globals): `host.log(level, ...)` and `console.*` (into a
-  500-line buffer for Settings; warn / error also into the app log), `host.storage.get / set / remove /
-  getSettings()`, `host.http.fetch(url | {url, method, headers, body | json | body_base64, timeout_ms,
-  response_encoding})` -> `{status, ok, url, headers, body | body_base64, text(), json()}`, `host.crypto.randomUUID /
-  sha256Hex / hmacSha256Base64 / base64Encode / base64Decode` (`core/Crypto`: OpenSSL, CNG on Windows).
-- **fetch** (`http::sendLimited`): https only, the host must be in `allowed_domains` and not this computer or its
-  network (`http::publicUrl`), checked again on every redirect hop before it is requested. A non-2xx answer comes back
-  with its body. 303 (and 301 / 302 after a POST) become a GET; 307 / 308 keep the method and body; https -> http is
-  refused; Authorization, Cookie and Proxy-Authorization are dropped when the origin changes. 8 MB per answer, 30 s
-  (at most 2 min). `SHADETUBE_PLUGIN_ALLOW_LOCAL=1` lets plain http and local addresses through (for testing a plugin
+  500-line buffer for Settings; warn / error also into the app log), `host.storage.get / set / remove / getSettings()`,
+  `host.http.fetch(url | {url, method, headers, body | json | body_base64, timeout_ms, response_encoding})` -> `{status,
+  ok, url, headers, body | body_base64, text(), json()}`, `host.crypto.randomUUID / sha256Hex / hmacSha256Base64 /
+  base64Encode / base64Decode / base64DecodeBytes` (`core/Crypto`: OpenSSL, CNG on Windows). A string argument is its
+  UTF-8 bytes, an ArrayBuffer or typed array its raw bytes (a binary HMAC key:
+  `hmacSha256Base64(base64DecodeBytes(secret), message)`); `base64Decode` gives UTF-8 text and refuses other bytes,
+  `base64DecodeBytes` a Uint8Array. A storage key or value that is not valid text is refused and changes nothing.
+- **fetch** (`http::sendLimited`): a URL with user info, a backslash, a space or control character or an escape in the
+  host is refused (two URL parsers could read its host differently); https only, the host must be in `allowed_domains`
+  and not this computer or its network (`http::publicUrl`), checked again on every redirect hop before it is requested.
+  A non-2xx answer comes back with its body. 303 (and 301 / 302 after a POST) become a GET; 307 / 308 keep the method
+  and body; https -> http is refused; Authorization, Cookie and Proxy-Authorization are dropped when the origin changes.
+  A GET or HEAD with a body is refused on every platform; a HEAD answer is never "too large". 8 MB per answer, 30 s (at
+  most 2 min). `SHADETUBE_PLUGIN_ALLOW_LOCAL=1` lets plain http and local addresses through (for testing a plugin
   against a local server).
+- **Not yet**: the transport resolves a name again after the local-network check (a domain of the plugin's own list that
+  turns to a local address between the two lookups could reach this network); `host.storage` is plain text on disk
+  (secrets belong in a `secret` setting); a running `Host` keeps the manifest it was made with until the runner (a later
+  step) makes a new one after an update.
 - **Test**: `plugins_test` (crypto vectors, manifests, install from a folder and a zip with unsafe packages refused,
   sealed secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap, the host API, fetch against
   a local server with its redirects).

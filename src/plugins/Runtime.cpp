@@ -103,12 +103,16 @@ constexpr char kPrelude[] = R"JS((function (n) {
     }),
     crypto: freeze({
       randomUUID: () => n.uuid(),
-      sha256Hex: (s) => n.sha256Hex(String(s)),
-      hmacSha256Base64: (k, m) => n.hmac(String(k), String(m)),
-      base64Encode: (s) => n.b64enc(String(s)),
+      sha256Hex: (s) => n.sha256Hex(bytes(s)),
+      hmacSha256Base64: (k, m) => n.hmac(bytes(k), bytes(m)),
+      base64Encode: (s) => n.b64enc(bytes(s)),
       base64Decode: (s) => n.b64dec(String(s)),
+      base64DecodeBytes: (s) => n.b64decBytes(String(s)),
     }),
   });
+  // Strings are their UTF-8 bytes; an ArrayBuffer or a typed array / DataView is its raw bytes.
+  const bytes = (v) => v instanceof ArrayBuffer ? new Uint8Array(v)
+    : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : String(v);
   const say = (level) => (...args) => n.log(level, args.map(text).join(" "));
   const console = freeze({ log: say("info"), info: say("info"), debug: say("debug"), warn: say("warn"), error: say("error") });
   const fixed = { enumerable: false, writable: false, configurable: false };
@@ -295,6 +299,7 @@ struct Runtime::Impl {
         add("hmac", &Impl::nHmac, 2);
         add("b64enc", &Impl::nB64Enc, 1);
         add("b64dec", &Impl::nB64Dec, 1);
+        add("b64decBytes", &Impl::nB64DecBytes, 1);
         JSValue f = JS_Eval(ctx, kPrelude, sizeof kPrelude - 1, "<host>", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(f)) {
             JS_FreeValue(ctx, n);
@@ -309,6 +314,17 @@ struct Runtime::Impl {
 
     // ---- the native functions (`n` in kPrelude) ----
 
+    // A string's UTF-8 bytes, or a Uint8Array's bytes (the prelude turns every other byte holder into one).
+    static bool bytesArg(JSContext* ctx, int argc, JSValueConst* argv, int i, std::string& out) {
+        if (i < argc && JS_IsObject(argv[i])) {
+            size_t len = 0;
+            const uint8_t* p = JS_GetUint8Array(ctx, &len, argv[i]);
+            if (!p) return false;
+            out.assign(reinterpret_cast<const char*>(p), len);
+            return true;
+        }
+        return arg(ctx, argc, argv, i, out);
+    }
     static bool arg(JSContext* ctx, int argc, JSValueConst* argv, int i, std::string& out) {
         if (i >= argc) {
             out.clear();
@@ -392,17 +408,17 @@ struct Runtime::Impl {
     }
     static JSValue nSha256Hex(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
         std::string s;
-        if (!arg(ctx, argc, argv, 0, s)) return JS_EXCEPTION;
+        if (!bytesArg(ctx, argc, argv, 0, s)) return JS_EXCEPTION;
         return guarded(ctx, [&] { return newString(ctx, crypto::sha256Hex(s)); });
     }
     static JSValue nHmac(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
         std::string key, message;
-        if (!arg(ctx, argc, argv, 0, key) || !arg(ctx, argc, argv, 1, message)) return JS_EXCEPTION;
+        if (!bytesArg(ctx, argc, argv, 0, key) || !bytesArg(ctx, argc, argv, 1, message)) return JS_EXCEPTION;
         return guarded(ctx, [&] { return newString(ctx, crypto::base64Encode(crypto::hmacSha256(key, message))); });
     }
     static JSValue nB64Enc(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
         std::string s;
-        if (!arg(ctx, argc, argv, 0, s)) return JS_EXCEPTION;
+        if (!bytesArg(ctx, argc, argv, 0, s)) return JS_EXCEPTION;
         return guarded(ctx, [&] { return newString(ctx, crypto::base64Encode(s)); });
     }
     static JSValue nB64Dec(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -411,7 +427,18 @@ struct Runtime::Impl {
         return guarded(ctx, [&] {
             const auto bytes = crypto::base64Decode(s);
             if (!bytes) throw HostError("crypto.base64Decode: not base64");
+            if (!validUtf8(*bytes))
+                throw HostError("crypto.base64Decode: the bytes are not UTF-8 text (base64DecodeBytes gives them)");
             return newString(ctx, *bytes);
+        });
+    }
+    static JSValue nB64DecBytes(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        std::string s;
+        if (!arg(ctx, argc, argv, 0, s)) return JS_EXCEPTION;
+        return guarded(ctx, [&] {
+            const auto bytes = crypto::base64Decode(s);
+            if (!bytes) throw HostError("crypto.base64DecodeBytes: not base64");
+            return JS_NewUint8ArrayCopy(ctx, reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size());
         });
     }
 

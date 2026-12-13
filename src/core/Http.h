@@ -94,6 +94,8 @@ HttpResponse getLimited(const std::string& url, const Limits& limits, const Canc
 //     `request` are ignored (bodies are decoded; maxBytes counts decoded bytes); a User-Agent of `request` replaces
 //     the app's;
 //   - `accept` is checked for a 2xx response only.
+//   - a GET or HEAD with a body throws std::invalid_argument (one rule on every platform); a HEAD answer, 204 and 304
+//     are not refused for a Content-Length over maxBytes (they have no body).
 // `finalUrl` (optional) gets the URL that answered. Only reads (GET, HEAD) stop at cancelAll(). Worker threads only.
 HttpResponse sendLimited(HttpRequest request, const Limits& limits, const CancellationToken& ct = {},
                          std::string* finalUrl = nullptr);

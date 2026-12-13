@@ -102,7 +102,7 @@ bool Host::urlAllowed(const std::string& url, std::string* why) const {
         if (why) *why = std::move(reason);
         return false;
     };
-    if (host.empty()) return no("not an http(s) URL");
+    if (host.empty()) return no("not an http(s) URL (no user info, spaces, backslashes or escapes in the host)");
     if (!hostAllowed(manifest_.allowedDomains, host)) return no(host + " is not in the manifest's allowed_domains");
     if (allowLocal()) return true;
     if (!urlIsHttps(url)) return no("only https URLs may be fetched (" + host + ")");

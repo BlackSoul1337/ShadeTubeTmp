@@ -1,7 +1,7 @@
 #pragma once
 // The library sync outbox in the app (docs/DEVELOPMENT.md 3.98): owns the one app::libsync::Outbox, loads and saves
 // sync-outbox.json in the data folder and wires app::Library's records into it. The plugins that take the events
-// (app/plugins) and the runner that hands them out come on top of this.
+// (src/plugins) and the runner that hands them out come on top of this.
 //
 // UI thread only.
 #include "app/SyncOutbox.h"

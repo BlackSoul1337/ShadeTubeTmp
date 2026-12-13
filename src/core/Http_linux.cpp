@@ -572,6 +572,7 @@ struct Sent {
     long long contentLength = -1;
     bool headDone = false;
     enum class Stop { None, Redirect, Type, TooLarge } stop = Stop::None;
+    bool head = false;   // a HEAD request: no body whatever Content-Length says
 
     bool stopped() const { return ct->isCancellationRequested() || (readOnly && quitting()); }
 };
@@ -596,7 +597,8 @@ size_t sentHeader(char* data, size_t size, size_t count, void* user) {
         const int s = l->response.statusCode;
         if (detail::redirectStatus(s) && !l->location.empty()) l->stop = Sent::Stop::Redirect;
         else if (s >= 200 && s < 300 && l->limits->accept && !l->limits->accept(l->contentType)) l->stop = Sent::Stop::Type;
-        else if (l->contentLength > static_cast<long long>(l->limits->maxBytes)) l->stop = Sent::Stop::TooLarge;
+        else if (!l->head && s != 204 && s != 304 && l->contentLength > static_cast<long long>(l->limits->maxBytes))
+            l->stop = Sent::Stop::TooLarge;
         return l->stop == Sent::Stop::None ? n : 0;
     }
     const size_t colon = line.find(':');
@@ -642,6 +644,8 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
     };
     if (request.method.empty()) request.method = "GET";
     for (char& c : request.method) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if ((request.method == "GET" || request.method == "HEAD") && !request.body.empty())
+        throw std::invalid_argument("a GET or HEAD request has no body");
     std::erase_if(request.headers, [](const auto& h) { return detail::transportHeader(h.first); });
 
     for (int hop = 0;; ++hop) {
@@ -659,6 +663,7 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
         if (!e.h) throw std::runtime_error("libcurl unavailable");
         CURL* h = e.h;
         Sent l{&limits, &ct, reads, {}, {}, {}, -1, false, Sent::Stop::None};
+        l.head = request.method == "HEAD";
         common(h, request.url);
         const long t = left("connect");
         curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, t);

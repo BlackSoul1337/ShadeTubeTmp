@@ -228,11 +228,21 @@ static void testManifest() {
     CHECK(hostAllowed(domains, "a.b.example.org"));
     CHECK(!hostAllowed(domains, "example.org"));
     CHECK(!hostAllowed(domains, "badexample.org"));
-    CHECK(urlHost("https://user:pw@API.example.com:8443/x?y#z") == "api.example.com");
+    CHECK(urlHost("https://API.example.com.:8443/x?y#z") == "api.example.com");
+    // What two parsers may read differently is refused outright.
+    CHECK(urlHost("https://user:pw@api.example.com/") == "");
+    CHECK(urlHost("https://evil.com\\@api.example.com/") == "");
+    CHECK(urlHost("https://api.example.com%2eevil.net/") == "");
+    CHECK(urlHost("https://api.example.com /x") == "");
+    CHECK(urlHost("https://api.example.com/x#@evil.net") == "api.example.com");
     CHECK(urlHost("http://[::1]:80/") == "::1");
     CHECK(urlHost("ftp://x.com/") == "");
     CHECK(safeRelativePath("lib/util.js") && !safeRelativePath("a/../b") && !safeRelativePath("a//b") &&
           !safeRelativePath("C:/x") && !safeRelativePath("a\\b") && !safeRelativePath("./a"));
+    CHECK(!safeRelativePath("CON") && !safeRelativePath("lib/com1.js") && !safeRelativePath("aux.txt") &&
+          !safeRelativePath("main.js.") && safeRelativePath("console.js") && safeRelativePath("com10.js"));
+    CHECK(validUtf8("ascii") && validUtf8("ünï €") && validUtf8("\xF0\x9F\x8E\xB5"));
+    CHECK(!validUtf8("\xFF") && !validUtf8("\xC0\xAF") && !validUtf8("\xED\xA0\x80") && !validUtf8("\xE2\x82"));
 }
 
 // ---- store -------------------------------------------------------------------------------------------------------
@@ -351,6 +361,17 @@ static void testStore() {
     CHECK(installRefused(store, g_dir / "nomanifest.zip", "manifest.json"));
     writeZip(g_dir / "badid.zip", {{"manifest.json", manifestJson("Bad Id")}, {"main.js", "x"}});
     CHECK(installRefused(store, g_dir / "badid.zip", "id"));
+    // The same file twice (checked one, installed the other), by name or as Windows / macOS see it.
+    writeZip(g_dir / "twice.zip", {{"manifest.json", manifestJson("twice")},
+                                   {"main.js", "x"},
+                                   {"manifest.json", manifestJson("twice", {{"name", "Other"}})}});
+    CHECK(installRefused(store, g_dir / "twice.zip", "twice"));
+    writeZip(g_dir / "case.zip", {{"manifest.json", manifestJson("case")}, {"main.js", "x"}, {"Main.js", "y"}});
+    CHECK(installRefused(store, g_dir / "case.zip", "twice"));
+    writeZip(g_dir / "dot.zip", {{"manifest.json", manifestJson("dot")}, {"main.js", "x"}, {"manifest.json.", "y"}});
+    CHECK(installRefused(store, g_dir / "dot.zip", "may not hold"));
+    writeZip(g_dir / "dev.zip", {{"manifest.json", manifestJson("dev")}, {"main.js", "x"}, {"lib/nul.txt", "y"}});
+    CHECK(installRefused(store, g_dir / "dev.zip", "may not hold"));
     writeFile(g_dir / "notzip.zip", "hello, not a zip");
     CHECK(installRefused(store, g_dir / "notzip.zip", "ZIP"));
     CHECK(installRefused(store, g_dir / "missing-folder", "no such"));
@@ -534,6 +555,22 @@ export default {
     };
   },
   badBase64() { return host.crypto.base64Decode("@@@"); },
+  bytes() {
+    const c = host.crypto;
+    const raw = c.base64DecodeBytes("/w==");
+    const key = c.base64DecodeBytes(c.base64Encode(new Uint8Array([0x0b, 0xff, 0x00])));
+    return {
+      isBytes: raw instanceof Uint8Array, first: raw[0],
+      roundTrip: c.base64Encode(raw),
+      buffer: c.base64Encode(new Uint8Array([1, 2, 3]).buffer),
+      keyLength: key.length,
+      hmac: c.hmacSha256Base64(key, "msg"),
+      sha: c.sha256Hex(new Uint8Array([0x61, 0x62, 0x63])),
+    };
+  },
+  notText() { return host.crypto.base64Decode("/w=="); },
+  badKey() { host.storage.set("\uD800", 1); },
+  afterBadKey() { host.storage.set("ok", 2); return host.storage.get("ok"); },
 };
 )JS";
     {
@@ -563,6 +600,16 @@ export default {
         CHECK(c["hmac"] == crypto::base64Encode(crypto::hmacSha256("Jefe", "what do ya want for nothing?")));
         CHECK(c["b64"] == "Zm9vYmFy" && c["back"] == "foobar" && c["unicode"] == "ünï");
         CHECK(failure(rt, "badBase64") == PluginError::Kind::Script);
+        const json b = rt.call("bytes");
+        CHECK(b["isBytes"] == true && b["first"] == 255 && b["roundTrip"] == "/w==" && b["buffer"] == "AQID");
+        CHECK(b["keyLength"] == 3);
+        CHECK(b["hmac"] == crypto::base64Encode(crypto::hmacSha256(std::string("\x0b\xff\x00", 3), "msg")));
+        CHECK(b["sha"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        std::string what;
+        CHECK(failure(rt, "notText", json::array(), std::chrono::seconds(10), &what) == PluginError::Kind::Script);
+        CHECK(what.find("base64DecodeBytes") != std::string::npos);
+        CHECK(failure(rt, "badKey") == PluginError::Kind::Script);
+        CHECK(rt.call("afterBadKey") == 2);   // one bad key breaks nothing after it
     }
     {
         // A new store and runtime over the same folder: the storage stayed.
@@ -708,6 +755,7 @@ export default {
   async postJson(url, json, headers) { const r = await host.http.fetch({ url, method: "POST", json, headers }); return r.json(); },
   async put64(url, b64) { const r = await host.http.fetch({ url, method: "PUT", body_base64: b64 }); return r.json(); },
   async raw(url) { const r = await host.http.fetch({ url, response_encoding: "base64" }); return r.body_base64; },
+  async getBody(url) { try { await host.http.fetch({ url, body: "x" }); return "no error"; } catch (e) { return String(e.message); } },
   async caught(url) { try { await host.http.fetch(url); return "no error"; } catch (e) { return String(e.message); } },
 };
 )JS");
@@ -752,13 +800,20 @@ export default {
     CHECK(r["auth"] == "" && r["method"] == "GET");   // another origin: no Authorization (302 to a POST: GET)
     CHECK(rt.call("caught", json::array({server.url("/redirect-loop")})).get<std::string>().find("too many redirects") != std::string::npos);
 
+    CHECK(rt.call("caught", json::array({server.url("/echo")})).get<std::string>() == "no error");
+    {
+        const std::string getBody = rt.call("getBody", json::array({server.url("/echo")}));
+        CHECK(getBody.find("no body") != std::string::npos);
+        const json head = rt.call("get", json::array({server.url("/big"), {{"method", "HEAD"}}}));
+        CHECK(head["status"] == 200 && head["body"] == "");   // over maxBytes, but a HEAD has no body
+    }
+
     // Limits and refusals.
     CHECK(rt.call("caught", json::array({server.url("/big")})).get<std::string>().find("too large") != std::string::npos);
     before = server.requests;
     CHECK(rt.call("caught", json::array({"http://api.example.com/"})).get<std::string>().find("allowed_domains") != std::string::npos);
     {
         const std::string fileUrl = rt.call("caught", json::array({"file:///etc/passwd"}));
-        if (fileUrl.find("not an http(s) URL") == std::string::npos) std::printf("    (file: %s)\n", fileUrl.c_str());
         CHECK(fileUrl.find("not an http(s) URL") != std::string::npos);
     }
     CHECK(rt.call("caught", json::array({server.url("/ok", "127.0.0.3")})).get<std::string>().find("allowed_domains") != std::string::npos);

@@ -137,6 +137,15 @@ static void testPayload() {
     CHECK(added[2].payload->value()["tracks"].size() == 50);
     CHECK(added[1].payload->value()["tracks"][0]["position"] == 110);
     CHECK(added[2].payload->value()["playlist"]["name"] == "Road");
+    // Removing 250 songs: each event's positions are in the list as left by the events before it.
+    std::vector<std::pair<int, const catalog::Track*>> every;
+    for (int i = 0; i < 250; ++i) every.emplace_back(2 * i, &many[i]);   // songs 0, 2, 4, ... of a 500-song list
+    auto removed = itemsRemoved(p, every);
+    CHECK(removed.size() == 3);
+    CHECK(removed[0].payload->value()["tracks"][0]["position"] == 0);
+    CHECK(removed[0].payload->value()["tracks"][99]["position"] == 198);
+    CHECK(removed[1].payload->value()["tracks"][0]["position"] == 100);   // was 200, 100 songs before it are gone
+    CHECK(removed[2].payload->value()["tracks"][0]["position"] == 200);   // was 400
     // Copies: changing the source afterwards changes nothing.
     auto lazy = itemsRemoved(p, {{3, &many[0]}});
     many[0].name = "Changed";
@@ -415,6 +424,24 @@ static void testCompaction() {
     box.applyResult("p", r, 6000);
     box.compact(6100);
     CHECK(box.size() == 10);
+
+    // The cap never drops a batch in flight: still one batch at a time, and its answer acks it.
+    {
+        Options c = fast();
+        c.maxEvents = 3;
+        Outbox cap(c);
+        cap.addPlugin("p");
+        for (int i = 0; i < 3; ++i) cap.append(libsync::likes(true, {&t}), 0);
+        Batch first = cap.takeBatch("p", 0, 2);
+        CHECK(first.events.size() == 2);
+        for (int i = 0; i < 3; ++i) cap.append(libsync::likes(true, {&t}), 1);
+        cap.compact(2);
+        CHECK(cap.size() == 3);
+        CHECK(cap.counts("p").inFlight == 2);
+        CHECK(cap.takeBatch("p", 2).empty());   // the first batch is still out
+        cap.applyResult("p", ackAll(first), 3);
+        CHECK(cap.counts("p").acked == 2 && cap.counts("p").retryScheduled == 0);
+    }
 }
 
 static void testFile() {

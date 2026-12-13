@@ -9,8 +9,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <fstream>
 #include <functional>
+#include <optional>
+#include <set>
 #include <system_error>
 
 namespace st::plugins {
@@ -198,6 +201,14 @@ Manifest Store::install(const fs::path& source) {
     std::vector<std::pair<std::string, std::string>> contents;   // path inside the package -> bytes
     contents.reserve(files.size());
     for (const SourceFile& f : files) contents.emplace_back(f.path.substr(prefix.size()), f.read());
+    // Two entries that land on one file (a zip may name a file twice; Windows and macOS ignore case) would let one
+    // file be checked and the other installed.
+    std::set<std::string> seen;
+    for (const auto& c : contents) {
+        std::string folded = c.first;
+        for (char& ch : folded) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (!seen.insert(folded).second) throw InstallError("the package holds " + c.first + " twice");
+    }
     const auto manifestFile = std::find_if(contents.begin(), contents.end(), [](const auto& c) { return c.first == "manifest.json"; });
     Manifest manifest;
     try {
@@ -246,7 +257,7 @@ Manifest Store::install(const fs::path& source) {
     p->info.installedMs = nowMs();
     saveState(*p);
     ST_LOG_INFO("plugins", "{} {} {}", update ? "updated" : "installed", manifest.id, manifest.version);
-    return manifest;
+    return p->info.manifest;   // as read back from the installed package
 }
 
 bool Store::remove(const std::string& id) {
@@ -391,7 +402,13 @@ json Store::storageGet(const std::string& id, const std::string& key) {
 
 void Store::storageSet(const std::string& id, const std::string& key, const json& value) {
     if (key.empty() || key.size() > kMaxKeyBytes) throw StorageError("storage: the key is empty or longer than 256 bytes");
-    const size_t size = value.dump().size();
+    if (!validUtf8(key)) throw StorageError("storage: the key is not valid text");
+    size_t size = 0;
+    try {
+        size = value.dump().size();
+    } catch (const std::exception&) {
+        throw StorageError("storage: the value holds text that is not valid (a lone surrogate?)");
+    }
     if (size > kMaxValueBytes) throw StorageError("storage: a value is limited to 256 KB");
     std::lock_guard lock(mutex_);
     Plugin& p = need(id);
@@ -401,9 +418,18 @@ void Store::storageSet(const std::string& id, const std::string& key, const json
     else if (s.size() >= kMaxKeys) throw StorageError("storage: too many keys");
     bytes += key.size() + size;
     if (bytes > kMaxStorageBytes) throw StorageError("storage: a plugin may keep at most 4 MB");
+    // Changed in memory only once the file has it: a failed save leaves both as they were.
+    std::optional<json> before;
+    if (const auto it = s.find(key); it != s.end()) before = *it;
     s[key] = value;
+    try {
+        saveStorage(p);
+    } catch (...) {
+        if (before) s[key] = std::move(*before);
+        else s.erase(key);
+        throw;
+    }
     p.storageBytes = bytes;
-    saveStorage(p);
 }
 
 void Store::storageRemove(const std::string& id, const std::string& key) {
@@ -412,9 +438,16 @@ void Store::storageRemove(const std::string& id, const std::string& key) {
     json& s = storage(p);
     const auto it = s.find(key);
     if (it == s.end()) return;
-    p.storageBytes -= key.size() + it->dump().size();
+    const size_t bytes = key.size() + it->dump().size();
+    json before = std::move(*it);
     s.erase(it);
-    saveStorage(p);
+    try {
+        saveStorage(p);
+    } catch (...) {
+        s[key] = std::move(before);
+        throw;
+    }
+    p.storageBytes -= bytes;
 }
 
 void Store::storageClear(const std::string& id) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <format>
 
 namespace st::plugins {
@@ -130,6 +131,51 @@ bool validId(std::string_view id) {
     });
 }
 
+namespace {
+bool reservedName(std::string_view part) {
+    std::string base(part.substr(0, part.find('.')));
+    for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || base == "CONIN$" || base == "CONOUT$") return true;
+    return base.size() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base[3] >= '0' && base[3] <= '9';
+}
+} // namespace
+
+bool validUtf8(std::string_view s) {
+    size_t i = 0;
+    while (i < s.size()) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        size_t n = 0;
+        uint32_t cp = 0;
+        if (c < 0x80) {
+            ++i;
+            continue;
+        }
+        if ((c & 0xE0) == 0xC0) {
+            n = 1;
+            cp = c & 0x1F;
+        } else if ((c & 0xF0) == 0xE0) {
+            n = 2;
+            cp = c & 0x0F;
+        } else if ((c & 0xF8) == 0xF0) {
+            n = 3;
+            cp = c & 0x07;
+        } else {
+            return false;
+        }
+        if (i + n >= s.size()) return false;
+        for (size_t k = 1; k <= n; ++k) {
+            const auto d = static_cast<unsigned char>(s[i + k]);
+            if ((d & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (d & 0x3F);
+        }
+        if ((n == 1 && cp < 0x80) || (n == 2 && cp < 0x800) || (n == 3 && (cp < 0x10000 || cp > 0x10FFFF)) ||
+            (cp >= 0xD800 && cp <= 0xDFFF))
+            return false;
+        i += n + 1;
+    }
+    return true;
+}
+
 bool safeRelativePath(std::string_view path) {
     if (path.empty() || path.size() > 200 || path.front() == '/') return false;
     size_t start = 0;
@@ -137,6 +183,8 @@ bool safeRelativePath(std::string_view path) {
         const size_t slash = path.find('/', start);
         const std::string_view part = path.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
         if (part.empty() || part == "." || part == "..") return false;
+        // Windows drops a trailing dot and treats device names (with any extension) as devices.
+        if (part.back() == '.' || reservedName(part)) return false;
         if (slash == std::string_view::npos) break;
         start = slash + 1;
     }
@@ -224,9 +272,17 @@ std::string urlHost(std::string_view url) {
     if (colon == std::string_view::npos) return {};
     const std::string scheme = lower(url.substr(0, colon));
     if (scheme != "http" && scheme != "https") return {};
+    // Anything two URL parsers may read differently is refused, not interpreted: a backslash, a space or control
+    // character, and user info ("user@host") or an escape in the host. The allow-list must see the host that is
+    // connected to, whichever parser the platform's transport uses.
+    if (std::any_of(url.begin(), url.end(), [](char c) {
+            const auto u = static_cast<unsigned char>(c);
+            return u <= 0x20 || u == 0x7F || c == '\\';
+        }))
+        return {};
     std::string_view rest = url.substr(colon + 3);
     rest = rest.substr(0, rest.find_first_of("/?#"));
-    if (const size_t at = rest.rfind('@'); at != std::string_view::npos) rest.remove_prefix(at + 1);
+    if (rest.find_first_of("@%") != std::string_view::npos) return {};
     if (rest.starts_with('[')) {
         const size_t close = rest.find(']');
         if (close == std::string_view::npos) return {};

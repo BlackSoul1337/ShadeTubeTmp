@@ -253,6 +253,8 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
     if (!limitedSession()) throw std::runtime_error("WinHTTP unavailable");
     if (request.method.empty()) request.method = "GET";
     for (char& c : request.method) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if ((request.method == "GET" || request.method == "HEAD") && !request.body.empty())
+        throw std::invalid_argument("a GET or HEAD request has no body");
     std::erase_if(request.headers, [](const auto& h) { return detail::transportHeader(h.first); });
 
     for (int hop = 0;; ++hop) {
@@ -328,12 +330,14 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
         const std::string type = toUtf8(queryHeader(req, WINHTTP_QUERY_CONTENT_TYPE));
         if (response.isSuccessStatusCode() && limits.accept && !limits.accept(type))
             throw std::runtime_error(std::format("unexpected content type \"{}\"", type));
+        // A HEAD answer, 204 and 304 have no body whatever Content-Length says.
+        const bool body = request.method != "HEAD" && response.statusCode != 204 && response.statusCode != 304;
         if (const std::wstring len = queryHeader(req, WINHTTP_QUERY_CONTENT_LENGTH);
-            !len.empty() && _wtoi64(len.c_str()) > static_cast<int64_t>(limits.maxBytes))
+            body && !len.empty() && _wtoi64(len.c_str()) > static_cast<int64_t>(limits.maxBytes))
             throw std::runtime_error("response too large");
 
         char buf[16384];
-        for (;;) {
+        for (; body;) {
             ct.throwIfCancellationRequested();
             if (reads && quitting()) throw OperationCanceledException();
             t = left("read");

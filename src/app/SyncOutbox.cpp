@@ -414,15 +414,21 @@ void Outbox::dropEvent(const Event& ev) {
 
 void Outbox::compact(int64_t nowMs) {
     const int64_t oldest = nowMs - options_.maxAge.count();
-    auto removable = [&](const Event& ev) {
-        if (ev.timestampMs < oldest) return true;
+    // An event of a batch in flight always stays until its answer: dropping it would end "one batch in flight" (the
+    // plugin's flag is worked out from its entries) and the answer would then be applied to the next batch.
+    auto inFlight = [&](const Event& ev) {
         for (const auto& [id, p] : plugins_) {
-            if (p.inFlight) {
-                const Entry* e = entry(p, ev.seq);
-                if (e && e->state == State::InFlight) return false;
-            }
-            if (!done(p, ev.seq)) return false;   // enabled or not: a disabled plugin keeps it until maxAge
+            if (!p.inFlight) continue;
+            const Entry* e = entry(p, ev.seq);
+            if (e && e->state == State::InFlight) return true;
         }
+        return false;
+    };
+    auto removable = [&](const Event& ev) {
+        if (inFlight(ev)) return false;
+        if (ev.timestampMs < oldest) return true;
+        for (const auto& [id, p] : plugins_)
+            if (!done(p, ev.seq)) return false;   // enabled or not: a disabled plugin keeps it until maxAge
         return true;
     };
     std::deque<Event> kept;
@@ -432,10 +438,19 @@ void Outbox::compact(int64_t nowMs) {
         else
             kept.push_back(std::move(ev));
     }
-    // Over the cap: the oldest go (an in-flight event too: its answer is then ignored).
-    while (kept.size() > options_.maxEvents) {
-        dropEvent(kept.front());
-        kept.pop_front();
+    // Over the cap: the oldest go, except those in flight (at most 25 a plugin; they go once answered).
+    size_t excess = kept.size() > options_.maxEvents ? kept.size() - options_.maxEvents : 0;
+    if (excess) {
+        std::deque<Event> capped;
+        for (auto& ev : kept) {
+            if (excess && !inFlight(ev)) {
+                dropEvent(ev);
+                --excess;
+            } else {
+                capped.push_back(std::move(ev));
+            }
+        }
+        kept = std::move(capped);
     }
     events_ = std::move(kept);
     for (auto& [id, p] : plugins_) {

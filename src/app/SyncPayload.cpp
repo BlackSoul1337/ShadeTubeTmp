@@ -134,7 +134,13 @@ std::vector<Record> itemsAdded(const Playlist& p, const std::vector<std::pair<in
 }
 
 std::vector<Record> itemsRemoved(const Playlist& p, const std::vector<std::pair<int, const Track*>>& tracks) {
-    return chunked("playlist.remove_items", &p, tracks, true);
+    // Each event's positions are in the list as it stands before that event: the songs of the events before it are
+    // already gone (a plugin applies the events one after another).
+    std::vector<std::pair<int, const Track*>> ordered(tracks);
+    std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < ordered.size(); ++i)
+        ordered[i].first -= static_cast<int>(i / kMaxTracksPerEvent * kMaxTracksPerEvent);
+    return chunked("playlist.remove_items", &p, ordered, true);
 }
 
 Record reordered(const Playlist& p, const std::vector<Track>& tracks) {

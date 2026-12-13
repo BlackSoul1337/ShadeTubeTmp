@@ -2,7 +2,7 @@
 // The library sync outbox (docs/DEVELOPMENT.md 3.98): every change of the local library (a like, a new list, songs
 // added to a list ...) becomes an event with a monotonic seq, a random UUIDv4 event_id and a timestamp, kept on disk
 // (sync-outbox.json) until each installed sync plugin has taken it. ShadeTube itself never talks to any music service
-// here: a plugin (app/plugins, a user-installed QuickJS script) gets the events in batches and says per event what
+// here: a plugin (src/plugins, a user-installed QuickJS script) gets the events in batches and says per event what
 // became of it.
 //
 // Per plugin every event is pending -> in_flight -> acked | retry_scheduled | dead_letter:

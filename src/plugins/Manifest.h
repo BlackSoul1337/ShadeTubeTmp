@@ -58,6 +58,8 @@ Manifest parseManifest(std::string_view text);
 bool validId(std::string_view id);
 // A path inside a package: relative, '/' separated, no empty / "." / ".." part, no drive or backslash, printable ASCII.
 bool safeRelativePath(std::string_view path);
+// UTF-8 without overlong forms or surrogates (what JSON may hold).
+bool validUtf8(std::string_view s);
 
 // The lowercase host of an http(s) URL (no brackets for IPv6, no trailing dot); "" when it is not one.
 std::string urlHost(std::string_view url);
