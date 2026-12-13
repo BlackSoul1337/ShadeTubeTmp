@@ -170,6 +170,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     // The display's fastest mode at its current resolution (120 Hz on the phones that have it): a phone that picks the
     // rate per app otherwise leaves one that draws itself at 60, and scrolling looks half as smooth as elsewhere.
+    // Asked for only while the app animates (watchVsync) and dropped a moment after it stops: held all the time, the
+    // vote keeps an adaptive (LTPO) panel at its top rate over a still page or Now Playing left open for an hour.
+    private float fastestRate;
+    private boolean fastVoted;
+    private final Runnable dropFastRate = () -> setFastRefresh(false);
+
+    private void setFastRefresh(boolean on) {
+        if (on == fastVoted || fastestRate <= 0) return;
+        fastVoted = on;
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.preferredRefreshRate = on ? fastestRate : 0;   // 0: no preference, the system picks
+        getWindow().setAttributes(lp);
+    }
+
     private void preferFastestMode() {
         Display d = getWindowManager().getDefaultDisplay();
         Display.Mode cur = d.getMode(), best = cur;
@@ -178,10 +192,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 m.getRefreshRate() > best.getRefreshRate())
                 best = m;
         }
-        // The rate alone (not the mode id, which would also hold the display at today's resolution).
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.preferredRefreshRate = best.getRefreshRate();
-        getWindow().setAttributes(lp);
+        // The rate alone (not the mode id, which would also hold the display at today's resolution), voted for while
+        // something moves (setFastRefresh).
+        fastestRate = best.getRefreshRate() > cur.getRefreshRate() ? best.getRefreshRate() : 0;
     }
 
     private void reportRefreshRate() {
@@ -454,10 +467,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         });
     }
 
-    // Full screen (the visualizer, karaoke): the system bars hide until swiped in.
-    @SuppressWarnings("deprecation")
     // Display refreshes for the app's frame times, while it animates: the app asks (watchVsync, from its own thread),
-    // Choreographer reports each refresh until the app has had nothing to animate for a moment. Idle: no callbacks.
+    // Choreographer reports each refresh until the app has had nothing to animate for a moment. Idle: no callbacks,
+    // and a second later no vote for the fastest refresh rate either.
     private boolean vsyncPosted;
     private final Choreographer.FrameCallback vsyncCallback = new Choreographer.FrameCallback() {
         @Override
@@ -466,6 +478,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (nativeVsync(frameTimeNanos)) {
                 vsyncPosted = true;
                 Choreographer.getInstance().postFrameCallback(this);
+            } else {
+                ui.postDelayed(dropFastRate, 1000);
             }
         }
     };
@@ -473,12 +487,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     public void watchVsync(boolean on) {
         if (!on) return;
         runOnUiThread(() -> {
+            ui.removeCallbacks(dropFastRate);
+            setFastRefresh(true);
             if (vsyncPosted) return;
             vsyncPosted = true;
             Choreographer.getInstance().postFrameCallback(vsyncCallback);
         });
     }
 
+    // Full screen (the visualizer, karaoke): the system bars hide until swiped in.
+    @SuppressWarnings("deprecation")
     public void setImmersive(boolean on) {
         ui.post(() -> {
             if (Build.VERSION.SDK_INT >= 30) {
