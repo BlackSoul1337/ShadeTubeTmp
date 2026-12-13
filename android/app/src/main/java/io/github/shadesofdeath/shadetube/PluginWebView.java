@@ -4,7 +4,9 @@ package io.github.shadesofdeath.shadetube;
 // opens for a sign-in (visible: a full-screen panel with its name and a close button, the page filling the rest whatever
 // viewport says) or a silent session refresh (hidden: never seen, at the viewport's size). MainActivity holds the open one and forwards Back, onPause and onDestroy to it.
 //
-// - Settings: JavaScript, DOM storage, cookies and third-party cookies on (on the profile's CookieManager), no
+// - Permissions (WebChromeClient, both modes): protected media (DRM) granted to the https origins of
+//   allowed_domains, every other request denied.
+// - Settings (both modes): JavaScript, DOM storage, cookies and third-party cookies on (on the profile's CookieManager), no
 //   X-Requested-With header (REQUESTED_WITH_HEADER_ALLOW_LIST, empty), and without the plugin's user_agent WebView's
 //   own with its "; wv" marker taken out.
 // - Profile: a WebView profile of the plugin's own ("shadetube-plugin:<id>", androidx.webkit MULTI_PROFILE): its
@@ -34,7 +36,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -196,6 +200,23 @@ final class PluginWebView {
                 dead = true;
                 if (!closed) nativeFailure(handle, "failed", "webview: the page's process stopped");
                 return true;   // the app goes on; this WebView is destroyed by close()
+            }
+        });
+
+        // Page permissions, in both modes: protected media (EME / DRM: a web player) for the https origins of
+        // allowed_domains, and nothing else (no camera, microphone, MIDI) for anyone.
+        final String[] origins = rules.toArray(new String[0]);
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest r) {
+                Uri origin = r.getOrigin();
+                boolean allowed = !closed && origin != null && "https".equals(origin.getScheme())
+                        && matches(origins, origin.toString());
+                if (allowed && Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)) {
+                    r.grant(new String[]{PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID});
+                } else {
+                    r.deny();
+                }
             }
         });
 
