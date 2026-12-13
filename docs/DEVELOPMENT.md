@@ -631,7 +631,9 @@ it sends, its unpacked folder or the `.json` files themselves (a zip is read wit
 `spotify_export::read()` takes `YourLibrary.json` (`tracks` = Liked Songs, `albums`, `artists`; shows, episodes and
 bans are not read) and every `PlaylistN.json` (name, description, items: `track` with its `trackUri`, or `localTrack`
 whose URL-encoded `spotify:local:<artist>:<album>:<title>:<seconds>` URI gives the song, `localSong()`; episodes and
-audiobooks are counted as skipped); the export's other files are skipped (the listening history has its own import in
+audiobooks are counted as skipped). Exportify CSVs are the quick way (no wait for Spotify's export): one `.csv` per
+playlist or their "Export All" zip, parsed by `app/PlaylistIO`; `Liked_Songs.csv` goes to Beğenilen Şarkılar,
+`Saved_Albums.csv` gives albums, any other file is a playlist named after the file. The export's other files are skipped (the listening history has its own import in
 İstatistikler, 3.8). After the summary, every distinct song (`distinctSongs()`: one per Spotify URI, a local file per
 title + artist) is matched in the active catalog behind a progress dialog (`app/CatalogMatch`, as in 3.60); albums and
 artists are looked up too (at most 1000 per import on YouTube Music, 150 on MusicBrainz, which allows one request a
@@ -639,7 +641,7 @@ second). Then the local library gets them: liked songs in Beğenilen Şarkılar,
 its description (a playlist of the same name gets only the songs it lacks, so importing the same export twice adds
 nothing twice), and the albums and artists the catalog has. A song no result fits is kept by its name: MatchService
 finds its video when it plays (3.4). One import runs at a time. `tests/spotifyexport` covers the reader (documents,
-local-file URIs, the zip / folder / file picks, the distinct songs). On Android the files come from the
+local-file URIs, the zip / folder / file picks, Exportify CSVs, the distinct songs). On Android the files come from the
 system's document picker (`ui/Platform_android.cpp`: `ACTION_OPEN_DOCUMENT`, the picked documents copied into the
 cache).
 

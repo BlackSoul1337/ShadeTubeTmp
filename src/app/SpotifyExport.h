@@ -9,6 +9,9 @@
 //                        URL-encoded) and "addedDate"; episodes and audiobooks are counted as skipped.
 // The user picks that zip, the unpacked folder or the .json files themselves. Other files of the export (listening
 // history, user data...) are skipped here (the listening history has its own import in İstatistikler).
+// Exportify (exportify.net) CSVs are read too, as a quicker way that needs no wait for Spotify's export: one file per
+// playlist ("<name>.csv"; "Liked_Songs.csv" goes to liked songs, "Saved_Albums.csv" gives albums) or the
+// "Export All" zip of them (app/PlaylistIO parses the CSV).
 //
 // read() turns them into a Library (this file; standalone: core + nlohmann::json + app/HistoryImport's ZIP reader, so
 // tests/spotifyexport compiles it). openImport() (app/SpotifyExportUi.cpp) asks for the files, shows what was found,

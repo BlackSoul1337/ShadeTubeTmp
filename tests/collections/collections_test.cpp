@@ -183,6 +183,19 @@ static void testCsv() {
         // A Spotify local file has no usable id: kept by its name.
         CHECK(p.entries[1].track.id == importId("Local Thing", "Me") && p.entries[1].line == 3);
     }
+    // Exportify since its semicolon change: credits joined with ";", a comma kept inside a name.
+    p = parse("Track URI,ISRC,Track Name,Album Name,Artist Name(s),Release Date,Duration (ms),Popularity,Explicit,Added By,"
+              "Added At\n"
+              "spotify:track:6rqhFgbbKwnb9MLmUQDhG6,,Song,Album,\"Tyler, The Creator\",2019-05-17,180000,70,true,me,"
+              "2024-01-01T00:00:00Z\n"
+              "spotify:track:4uLU6hMCjMI75M1A2tKUQC,,Duet,Album,\"A;B\",2019-05-17,200000,70,false,me,2024-01-01T00:00:00Z\n",
+              Format::CSV, {});
+    CHECK(p.dialect == "exportify" && p.entries.size() == 2);
+    if (p.entries.size() == 2) {
+        CHECK(p.entries[0].track.artists.size() == 1 && p.entries[0].track.artists[0].name == "Tyler, The Creator");
+        CHECK(p.entries[1].track.artists.size() == 2 && p.entries[1].track.artists[1].name == "B");
+        CHECK(p.entries[0].track.durationMs == 180000);
+    }
     // TuneMyMusic (bare Spotify ids).
     p = parse("Track name,Artist name,Album,Playlist name,Type,ISRC,Spotify - id\n"
               "Yalnızlık Senfonisi,Sezen Aksu,Deli Kızın Türküsü,Mix,Playlist,TRA,3Fcfwhm8oRrBvBZ8KGhtea\n",

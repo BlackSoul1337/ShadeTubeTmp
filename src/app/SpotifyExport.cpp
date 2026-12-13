@@ -3,6 +3,7 @@
 #include "app/SpotifyExport.h"
 
 #include "app/HistoryImport.h"   // history::zipEntries / zipRead
+#include "app/PlaylistIO.h"      // Exportify's CSV files
 #include "core/Log.h"
 
 #include <nlohmann/json.hpp>
@@ -149,11 +150,70 @@ std::string readFile(const fs::path& p) {
 
 bool isLibraryDoc(const std::string& base) { return base == "yourlibrary.json" || isPlaylistDoc(base); }
 
+bool isCsv(const std::string& base) { return base.size() > 4 && base.substr(base.size() - 4) == ".csv"; }
+
+// "Saved_Albums.csv" -> "Saved Albums": Exportify names a file after its playlist, spaces turned to "_", with "_"
+// added at the end when two playlists share a name.
+std::string csvListName(std::string_view path) {
+    const size_t slash = path.find_last_of("/\\");
+    std::string name(slash == std::string_view::npos ? path : path.substr(slash + 1));
+    if (name.size() > 4) name.resize(name.size() - 4);   // ".csv"
+    while (!name.empty() && name.back() == '_') name.pop_back();
+    for (auto& c : name)
+        if (c == '_') c = ' ';
+    return name;
+}
+
+// A playlist CSV (Exportify's, also TuneMyMusic's or Soundiiz' columns: app/PlaylistIO reads them) as a playlist of
+// the library; "Liked Songs" as the liked songs, "Saved Albums" (Exportify: the saved albums' songs) as their albums.
+bool parseCsvDoc(std::string_view fileName, std::string_view bytes, Library& into) {
+    const playlistio::Parsed parsed = playlistio::parse(playlistio::decodeText(bytes), playlistio::Format::CSV, {});
+    if (parsed.dialect == "lines" || parsed.entries.empty()) return false;
+    std::vector<svc::Song> songs;
+    songs.reserve(parsed.entries.size());
+    for (const auto& e : parsed.entries) {
+        const catalog::Track& t = e.track;
+        if (t.name.empty()) continue;
+        svc::Song s;
+        s.title = t.name;
+        for (const auto& a : t.artists) s.artists.push_back(a.name);
+        s.album = t.album.name;
+        s.durationMs = t.durationMs;
+        s.addedAt = t.addedAt;
+        if (t.id.rfind("spotify:track:", 0) == 0) s.serviceId = t.id;
+        songs.push_back(std::move(s));
+    }
+    const std::string name = csvListName(fileName), key = lower(name);
+    if (key == "liked songs") {
+        into.liked.insert(into.liked.end(), std::make_move_iterator(songs.begin()), std::make_move_iterator(songs.end()));
+    } else if (key == "saved albums") {
+        for (const auto& s : songs) {
+            if (s.album.empty()) continue;
+            const std::string artist = s.artists.empty() ? std::string{} : s.artists[0];
+            const bool known = std::any_of(into.albums.begin(), into.albums.end(),
+                                           [&](const Album& a) { return a.title == s.album && a.artist == artist; });
+            if (!known) into.albums.push_back({s.album, artist, {}});
+        }
+    } else {
+        Playlist p;
+        p.name = parsed.name.empty() ? name : parsed.name;
+        p.songs = std::move(songs);
+        p.skipped = static_cast<int>(parsed.unresolved.size());
+        into.playlists.push_back(std::move(p));
+    }
+    ++into.documents;
+    return true;
+}
+
 void readOne(const fs::path& file, Library& lib) {
     const std::string ext = lower(file.extension().string());
     if (ext == ".zip") {
         for (const auto& e : history::zipEntries(file)) {
             const std::string base = baseName(e.name);
+            if (isCsv(base)) {   // Exportify's "Export All": one CSV per playlist
+                if (!parseCsvDoc(e.name, history::zipRead(file, e), lib)) ++lib.otherFiles;
+                continue;
+            }
             if (base.size() < 5 || base.substr(base.size() - 5) != ".json") continue;
             if (!isLibraryDoc(base)) {
                 ++lib.otherFiles;
@@ -161,6 +221,10 @@ void readOne(const fs::path& file, Library& lib) {
             }
             if (!parse(e.name, history::zipRead(file, e), lib)) ++lib.otherFiles;
         }
+        return;
+    }
+    if (ext == ".csv") {
+        if (!parseCsvDoc(file.filename().string(), readFile(file), lib)) ++lib.otherFiles;
         return;
     }
     if (ext == ".json") {
@@ -215,7 +279,7 @@ Library read(const std::vector<fs::path>& files) {
             for (auto it = fs::recursive_directory_iterator(f, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (!it->is_regular_file(ec)) continue;
                 const std::string ext = lower(it->path().extension().string());
-                if (ext == ".json" || ext == ".zip") readOne(it->path(), lib);
+                if (ext == ".json" || ext == ".zip" || ext == ".csv") readOne(it->path(), lib);
             }
             continue;
         }
@@ -224,7 +288,7 @@ Library read(const std::vector<fs::path>& files) {
     ST_LOG_INFO(kTag, "{} document(s): {} liked, {} playlist(s) with {} song(s), {} album(s), {} artist(s); {} other file(s)",
                 lib.documents, lib.liked.size(), lib.playlists.size(), lib.playlistSongs(), lib.albums.size(), lib.artists.size(),
                 lib.otherFiles);
-    if (lib.documents == 0) throw std::runtime_error("no library document (YourLibrary.json / PlaylistN.json)");
+    if (lib.documents == 0) throw std::runtime_error("no library document (YourLibrary.json / PlaylistN.json / a playlist CSV)");
     return lib;
 }
 

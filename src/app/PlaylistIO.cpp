@@ -342,7 +342,11 @@ Parsed parseCsv(std::string_view text, const fs::path& baseDir) {
     else if (cSpotify >= 0 && cYouTube >= 0 && header[static_cast<size_t>(cSpotify)] == "spotify uri") p.dialect = "shadetube";
     else if (header[static_cast<size_t>(std::max(cArtist, 0))] == "artist name(s)" || findColumn(header, {"track uri"}) >= 0) {
         p.dialect = "exportify";
-        artistSep = ',';   // Exportify joins the credits with commas
+        // Exportify joined the credits with commas until it moved to semicolons (dropping any ";" in a name) and to
+        // the "Release Date" / "Duration (ms)" columns: those columns, or a ";" in any credit, mean the newer files.
+        bool semicolons = findColumn(header, {"release date"}) >= 0 || findColumn(header, {"duration (ms)"}) >= 0;
+        for (size_t r = 1; !semicolons && r < rows.size(); ++r) semicolons = cellText(rows[r], cArtist).find(';') != std::string::npos;
+        artistSep = semicolons ? ';' : ',';
     } else if (findColumn(header, {"spotify - id", "playlist name"}) >= 0 || (cTitle >= 0 && header[static_cast<size_t>(cTitle)] == "track name"))
         p.dialect = "tunemymusic";
     else if (cTitle >= 0 && header[static_cast<size_t>(cTitle)] == "title" && cArtist >= 0 && header[static_cast<size_t>(cArtist)] == "artist")

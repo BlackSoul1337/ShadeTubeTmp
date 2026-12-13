@@ -6,6 +6,8 @@
 //               JSON refused
 //   localSong : spotify:local: URIs (URL-encoded parts, the length, no title = none)
 //   read      : my_spotify_data.zip (fixtures/), the unpacked folder, a single .json, nothing usable = an error
+//   csv       : Exportify's files: Liked_Songs.csv as the liked songs, Saved_Albums.csv as albums, any other as a
+//               playlist named after the file; semicolon-joined credits, a CSV of something else refused
 //   distinct  : a song liked and in a playlist is matched once; the rows point at it
 //   legacy    : accounts.json + accounts\<id>\: the active account's files back to the root (never over the root's own),
 //               every spotify.dat and WebView2 profile deleted, accounts.json set aside so it runs once; a profile
@@ -255,6 +257,54 @@ static void testLegacy(const fs::path& tmp) {
     check(!c.found && c.filesMoved == 0 && readFile(clean / "listening.json") == "plays", "no Spotify: nothing changes");
 }
 
+static void testCsv(const fs::path& tmp) {
+    std::printf("csv\n");
+    const std::string header =
+        "Track URI,ISRC,Track Name,Album Name,Artist Name(s),Release Date,Duration (ms),Popularity,Explicit,Added By,"
+        "Added At,Genres,Record Label\n";
+    const fs::path dir = tmp / "exportify";
+    writeFile(dir / "Liked_Songs.csv",
+              "\xEF\xBB\xBF" + header +
+                  "spotify:track:6rqhFgbbKwnb9MLmUQDhG6,GBN9Y1100088,Speak to Me,The Dark Side of the Moon,\"Pink Floyd;"
+                  "Someone, Else\",1973-03-01,65000,60,false,me,2023-05-01T10:20:30Z,rock,Harvest\n"
+                  "spotify:track:4uLU6hMCjMI75M1A2tKUQC,,Never Gonna Give You Up,Whenever You Need Somebody,Rick Astley,"
+                  "1987-11-12,213573,80,false,me,2023-05-02T00:00:00Z,,\n");
+    writeFile(dir / "Road_Trip_.csv", header + "spotify:track:0VjIjW4GlUZAMYd2vXMi3b,,Blinding Lights,After Hours,The Weeknd,"
+                                               "2020-03-20,200040,90,false,me,2024-01-01T00:00:00Z,,\n");
+    writeFile(dir / "Saved_Albums.csv", header + "spotify:track:0VjIjW4GlUZAMYd2vXMi3b,,Blinding Lights,After Hours,The Weeknd,"
+                                                 "2020-03-20,200040,90,false,me,2024-01-01T00:00:00Z,,\n"
+                                                 "spotify:track:7szuecWAPwGoV1e5vGu8tl,,In Your Eyes,After Hours,The Weeknd,"
+                                                 "2020-03-20,237520,85,false,me,2024-01-01T00:00:00Z,,\n");
+    try {
+        const auto lib = se::read({dir});
+        check(lib.documents == 3, "three CSV files read");
+        check(lib.liked.size() == 2, "Liked_Songs.csv: the liked songs");
+        if (lib.liked.size() == 2) {
+            const auto& s = lib.liked[0];
+            check(s.title == "Speak to Me" && s.album == "The Dark Side of the Moon" && s.durationMs == 65000,
+                  "a liked song's title, album, length");
+            check(s.artists.size() == 2 && s.artists[0] == "Pink Floyd" && s.artists[1] == "Someone, Else",
+                  "credits split on semicolons (a comma stays in a name)");
+            check(s.serviceId == "spotify:track:6rqhFgbbKwnb9MLmUQDhG6", "the Spotify URI kept");
+        }
+        check(lib.playlists.size() == 1 && lib.playlists[0].name == "Road Trip" && lib.playlists[0].songs.size() == 1,
+              "another CSV: a playlist named after the file");
+        check(lib.albums.size() == 1 && lib.albums[0].title == "After Hours" && lib.albums[0].artist == "The Weeknd",
+              "Saved_Albums.csv: each album once");
+    } catch (const std::exception& e) {
+        std::printf("    %s\n", e.what());
+        check(false, "the CSV folder read");
+    }
+    writeFile(tmp / "notes.csv", "just a line\nanother line\n");
+    bool threw = false;
+    try {
+        (void)se::read({tmp / "notes.csv"});
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    check(threw, "a CSV that lists no songs: an error");
+}
+
 int main() {
     st::testenv::utf8Console();
     const fs::path tmp = st::testenv::tempDir() / ("shadetube-spotifyexport-" + std::to_string(st::testenv::pid()));
@@ -266,6 +316,7 @@ int main() {
     testParse();
     testLocalSong();
     testRead(tmp);
+    testCsv(tmp);
     testDistinct();
     testLegacy(tmp);
 
