@@ -1,7 +1,7 @@
 #pragma once
 // host.webview (docs/DEVELOPMENT.md 3.99): a browser view a sync plugin opens for a sign-in (visible: a window / a
 // full-screen panel the user signs in on) or a silent session refresh (hidden: never seen, gone as soon as it ends).
-// This file is the part every platform shares; a WebViewBackend (plugins/PlatformWebView.h: WebKitGTK, WebView2, the
+// This file is the part every platform shares; a WebViewBackend (app/PluginWebView.h: WebKitGTK, WebView2, the
 // Android activity's WebView) shows the view and reports what happens in it through a WebViewSession.
 //
 //   host.webview.open({url, visible, user_agent, viewport: {width, height}, preload_js, done_url_prefix, timeout_ms})

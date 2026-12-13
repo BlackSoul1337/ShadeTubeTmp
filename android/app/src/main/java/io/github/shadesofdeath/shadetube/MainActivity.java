@@ -3,7 +3,8 @@ package io.github.shadesofdeath.shadetube;
 // The Android shell around libshadetube.so (src/app/main_android.cpp): one activity whose SurfaceView shows the app's
 // frames, inside the system bars and above the soft keyboard. It forwards the surface, touches, keys, typed text, the
 // back gesture and opened links to the native code, and does what only Java can for it: the soft keyboard, the
-// clipboard, links, haptics, the bar colors and the sign-in window (a WebView whose cookies are handed back).
+// clipboard, links, haptics, the bar colors, the sign-in window (a WebView whose cookies are handed back) and a sync
+// plugin's browser view (PluginWebView.java).
 // The native side calls the public methods below from its own thread; anything touching views hops to the UI thread.
 
 import android.app.Activity;
@@ -93,6 +94,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private FrameLayout root;
     private AppView view;
     private View login;   // the login overlay while it is open
+    private PluginWebView pluginView;   // a sync plugin's host.webview while one is open (PluginWebView.java)
     private int barColor = Color.BLACK;
 
     @Override
@@ -269,13 +271,25 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onPause() {
         visible = false;
+        // A plugin's hidden view never outlives the app's place on screen (the plugin gets webview_interrupted).
+        if (pluginView != null && !pluginView.visible) closePluginView();
         nativeForeground(false);
         super.onPause();
     }
 
     @Override
+    protected void onDestroy() {
+        if (pluginView != null) closePluginView();
+        super.onDestroy();
+    }
+
+    @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (pluginView != null && pluginView.visible) {   // a hidden one never takes Back
+            pluginView.back();
+            return;
+        }
         if (login != null) {
             WebView web = login.findViewWithTag("web");
             if (web != null && web.canGoBack()) web.goBack();
@@ -763,6 +777,35 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         WebView web = panel.findViewWithTag("web");
         if (web != null) web.destroy();
         nativeLoginResult(header);
+    }
+
+    // ---- a sync plugin's host.webview (PluginWebView_android.cpp, PluginWebView.java); one at a time
+
+    public void pluginWebViewOpen(long handle, String title, String url, boolean show, String userAgent, int width,
+                                  int height, String script, String[] rules, String profile, String doneUrlPrefix) {
+        ui.post(() -> {
+            if (pluginView != null) closePluginView();
+            pluginView = PluginWebView.open(this, root, barColor, visible, handle, title, url, show, userAgent, width,
+                    height, script, rules, profile, doneUrlPrefix);
+        });
+    }
+
+    public void pluginWebViewClose(long handle) {
+        ui.post(() -> {
+            if (pluginView != null && pluginView.handle == handle) closePluginView();
+            else PluginWebView.nativeClosed(handle);   // gone already: the native side ignores a second report
+        });
+    }
+
+    public void pluginWebViewClear(String profile, String[] rules, long token) {
+        ui.post(() -> PluginWebView.clear(profile, rules, pluginView != null && pluginView.profile.equals(profile),
+                token));
+    }
+
+    private void closePluginView() {
+        PluginWebView v = pluginView;
+        pluginView = null;
+        v.close();
     }
 
     private static boolean isLight(int argb) {

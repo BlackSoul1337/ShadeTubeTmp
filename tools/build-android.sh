@@ -25,6 +25,28 @@ DEPS="$OUT/vcpkg/arm64-android"
 LIBDIR="$OUT/lib-${CONFIG,,}"
 
 die() { echo "build-android: $*" >&2; exit 1; }
+
+# androidx.webkit (PluginWebView.java: a WebView profile per sync plugin, document-start scripts, the message bridge):
+# Google's Maven aar, checked against this SHA-256, its classes.jar kept in build/android/androidx.
+WEBKIT_VERSION=1.14.0
+WEBKIT_SHA256=265604786ea1c9679e3f860f7f13072375c141f46db9092ed8ef5ecd599a516d
+webkit_jar() {
+    local dir="$OUT/androidx" jar="$OUT/androidx/webkit-$WEBKIT_VERSION.jar"
+    if [ ! -f "$jar" ]; then
+        local aar="$dir/webkit-$WEBKIT_VERSION.aar"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$aar.part" \
+            "https://dl.google.com/android/maven2/androidx/webkit/webkit/$WEBKIT_VERSION/webkit-$WEBKIT_VERSION.aar" ||
+            die "could not download androidx.webkit $WEBKIT_VERSION"
+        if ! echo "$WEBKIT_SHA256  $aar.part" | sha256sum -c --quiet - >/dev/null 2>&1; then
+            rm -f "$aar.part"
+            die "androidx.webkit $WEBKIT_VERSION: the download's SHA-256 is not the expected one"
+        fi
+        mv "$aar.part" "$aar"
+        unzip -p "$aar" classes.jar > "$jar.part" && mv "$jar.part" "$jar" || die "no classes.jar in $aar"
+    fi
+    echo "$jar"
+}
 [ -d "$NDK" ] || die "no NDK (set ANDROID_NDK_HOME or install one with sdkmanager)"
 export ANDROID_NDK_HOME="$NDK"
 
@@ -62,10 +84,12 @@ apk() {
     rm -rf "$stage"
     mkdir -p "$stage/classes" "$stage/res/mipmap-xxxhdpi" "$stage/res/mipmap-xxhdpi" "$stage/root/lib/arm64-v8a"
 
-    # The activity.
-    javac --release 17 -encoding UTF-8 -nowarn -classpath "$jar" -d "$stage/classes" \
+    # The activity, with androidx.webkit's classes in the same dex.
+    local webkit
+    webkit="$(webkit_jar)"
+    javac --release 17 -encoding UTF-8 -nowarn -classpath "$jar:$webkit" -d "$stage/classes" \
         $(find "$ROOT/android/app/src/main/java" -name '*.java')
-    "$bt/d8" --min-api $API --lib "$jar" --output "$stage/root" $(find "$stage/classes" -name '*.class')
+    "$bt/d8" --min-api $API --lib "$jar" --output "$stage/root" $(find "$stage/classes" -name '*.class') "$webkit"
 
     # Manifest and the launcher icon (the Linux package's renderings).
     cp "$ROOT/packaging/linux/icons/hicolor/256x256/apps/io.github.shadesofdeath.ShadeTube.png" \

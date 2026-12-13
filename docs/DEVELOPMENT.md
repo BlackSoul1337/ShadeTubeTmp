@@ -6468,6 +6468,16 @@ the Settings card come in a later step (the app registers the platform's view th
     tool window at alpha 0, click-through, never activated, raster scale 1 (the client area is the viewport), and that
     profile's browser runs without occlusion tracking and background throttling. `clearSession`:
     `ClearBrowsingDataAll`.
+  - Android (`app/PluginWebView_android.cpp`, `PluginWebView.java`, androidx.webkit 1.14.0 fetched and checked by
+    `tools/build-android.sh`): a WebView profile `shadetube-plugin:<id>` (`MULTI_PROFILE`; without it the shared
+    profile, which the app's sign-in window also clears); `addDocumentStartJavaScript` and an `addWebMessageListener`
+    object on the `allowed_domains` origins (a WebView without them: `document_start_unsupported`); the user agent by
+    `WebSettings`, the viewport in dp (a visible view larger than the screen is scaled down to fit). A done_url reached
+    by a form POST is answered with an empty page from `shouldInterceptRequest`. Visible: a full-screen panel, Back
+    goes back in the page, then closes it; it stays while the user is in another app. Hidden: alpha 0 at the
+    viewport's size in a holder that takes no touches, keys, focus or accessibility, never Back, and the app going to
+    the background (`onPause`) destroys it (`webview_interrupted`). `clearSession`: the profile is deleted (in use:
+    its cookies and site data are), without profiles the cookies and site data of `allowed_domains`.
   - macOS: none (`unsupported_platform`).
 - **Not yet**: the transport resolves a name again after the local-network check (a domain of the plugin's own list that
   turns to a local address between the two lookups could reach this network); `host.storage.get / set` is plain text
