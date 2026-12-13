@@ -53,3 +53,81 @@ jobs:
             if ($LASTEXITCODE -ne 0) { Write-Host "::error::$($exe.Name) failed ($LASTEXITCODE)"; $failed++ }
           }
           exit $failed
+
+  # A portable build to download and run (no Visual Studio needed): Release, the same single self-contained exe that
+  # tools/package.ps1 zips (static CRT, static WebView2 loader, every file of assets/ embedded as a resource), with
+  # its licenses. The import table is checked with dumpbin: a DLL that is neither in the folder nor part of Windows
+  # fails the job. Then the exe is started once (offline, its own data folder) and must still run after 20 s.
+  portable:
+    name: Portable (MSVC x64, Release)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: build.bat Release ShadeTube build\Release
+      - name: Stage
+        id: stage
+        shell: pwsh
+        run: |
+          $cm = Get-Content CMakeLists.txt -Raw
+          if ($cm -notmatch 'project\(ShadeTube VERSION ([0-9]+\.[0-9]+\.[0-9]+)') { throw 'version not found in CMakeLists.txt' }
+          $name = "ShadeTube-$($Matches[1])-win64-$($env:GITHUB_SHA.Substring(0, 7))"
+          $stage = Join-Path 'dist' $name
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item build/Release/bin/ShadeTube.exe $stage
+          Copy-Item LICENSE (Join-Path $stage 'LICENSE.txt')
+          Copy-Item THIRD_PARTY_NOTICES.md $stage
+          Copy-Item assets/fonts/OFL.txt $stage
+          "dir=$stage" >> $env:GITHUB_OUTPUT
+      - name: Check DLL dependencies (dumpbin)
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+          for %%f in ("${{ steps.stage.outputs.dir }}\*.exe" "${{ steps.stage.outputs.dir }}\*.dll") do (
+            if exist "%%~f" dumpbin /nologo /dependents "%%~f" > "%%~f.deps.txt" || exit /b 1
+          )
+      - name: Verify dependencies
+        shell: pwsh
+        run: |
+          $stage = '${{ steps.stage.outputs.dir }}'
+          # Not part of a clean Windows 10 / 11 even when the runner has them in System32 (Visual C++ redistributable,
+          # the universal CRT on old builds, the WebView2 loader DLL).
+          $notSystem = '^(vcruntime|msvcp|concrt|vccorlib|ucrtbase|webview2loader)'
+          $bad = 0
+          foreach ($deps in Get-ChildItem $stage -Filter '*.deps.txt') {
+            $bin = $deps.Name -replace '\.deps\.txt$', ''
+            Write-Host "== $bin"
+            foreach ($line in Get-Content $deps.FullName) {
+              $dll = $line.Trim()
+              if ($dll -notmatch '^[A-Za-z0-9_.-]+\.dll$') { continue }
+              $low = $dll.ToLowerInvariant()
+              if (Test-Path (Join-Path $stage $dll)) { $where = 'bundled' }
+              elseif ($low -like 'api-ms-win-*' -or $low -like 'ext-ms-*') { $where = 'Windows API set' }
+              elseif ($low -notmatch $notSystem -and (Test-Path (Join-Path $env:SystemRoot "System32\$dll"))) { $where = 'Windows' }
+              else { $where = 'MISSING'; $bad++ }
+              Write-Host ("  {0,-40} {1}" -f $dll, $where)
+            }
+            Remove-Item $deps.FullName
+          }
+          if ($bad) { Write-Host "::error::$bad DLL(s) neither bundled nor part of Windows"; exit 1 }
+      - name: Start once
+        shell: pwsh
+        run: |
+          $stage = '${{ steps.stage.outputs.dir }}'
+          $env:SHADETUBE_DATA_DIR = Join-Path $env:RUNNER_TEMP 'st-portable'
+          $env:SHADETUBE_OFFLINE = '1'
+          $p = Start-Process -FilePath (Join-Path $stage 'ShadeTube.exe') -PassThru
+          Start-Sleep -Seconds 20
+          $alive = -not $p.HasExited
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          $log = Join-Path $env:SHADETUBE_DATA_DIR 'logs/shadetube.log'
+          if (Test-Path $log) { Get-Content $log -TotalCount 40 }
+          if (-not $alive) { Write-Host "::error::ShadeTube.exe exited at start ($($p.ExitCode))"; exit 1 }
+          Remove-Item -Recurse -Force $env:SHADETUBE_DATA_DIR
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shadetube-windows
+          path: ${{ steps.stage.outputs.dir }}
+          if-no-files-found: error
