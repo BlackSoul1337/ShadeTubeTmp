@@ -129,7 +129,7 @@ bool isCurrent(const std::string& id) {
     return t && t->id == id;
 }
 
-bool isPlayingNow(const std::string& id) { return isCurrent(id) && ctx().player->isPlaying(); }
+bool isPlayingNow(const std::string& id) { return isCurrent(id) && ctx().player->playingOrLoading(); }
 
 // ===================================================================================================
 // Playback
@@ -578,7 +578,7 @@ private:
         const std::string id = e.id();
         const Rect r = rowRect(i);
         const bool current = isCurrent(id);
-        const bool playing = current && ctx().player->isPlaying();
+        const bool playing = current && ctx().player->playingOrLoading();
         const bool hot = i == hoverRow_;
         const auto* st = podcast::store().state(id);
         const bool played = st && st->played;
@@ -1353,7 +1353,7 @@ private:
         bool mine = false;
         if (const auto* cur = ctx().player ? ctx().player->current() : nullptr; cur && catalog::isPodcastId(cur->id))
             if (const Episode* e = podcast::store().find(cur->id)) mine = e->feedUrl == show_.feedUrl;
-        header_->play_->setPlaying(mine && ctx().player->isPlaying());
+        header_->play_->setPlaying(mine && ctx().player->playingOrLoading());
     }
 
 public:

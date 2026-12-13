@@ -369,7 +369,7 @@ public:
         const bool playing = p && p->isPlaying();
         play_->setPlaying(playing);
         play_->setLoading(p && p->status() == player::Status::Resolving);
-        play_->setTooltip(commands::keyTip(playing ? tr(L"Duraklat") : tr(L"Oynat"), "play-pause"));
+        play_->setTooltip(commands::keyTip(p && p->playingOrLoading() ? tr(L"Duraklat") : tr(L"Oynat"), "play-pause"));
         // The wave flows only while sound plays (the player bar's rule).
         seek_->setFlowing(p && p->status() == player::Status::Playing);
         seek_->setLive(live_);

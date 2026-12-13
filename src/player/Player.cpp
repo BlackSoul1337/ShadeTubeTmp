@@ -680,8 +680,9 @@ void Player::play() {
     if (!current() || filtered(Command::Play)) return;
     // Paused while it was still being looked up, or being looked up to open paused: the lookup goes on and now starts
     // it. A lookup that already means to play needs nothing (a new one would only start over).
+    // Only while that lookup is still alive: a cancelled one never calls back, and waiting on it would spin forever.
     if ((status_ == Status::Paused || status_ == Status::Resolving) && resolveTag_ != 0 && resolveTag_ == currentTag_ &&
-        outTag() != currentTag_) {
+        outTag() != currentTag_ && resolveCts_ && !resolveCts_->isCancellationRequested()) {
         if (!resolveAutoplay_) {
             resolveAutoplay_ = true;
             loadStartedAt_ = tickMs();

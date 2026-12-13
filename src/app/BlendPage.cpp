@@ -424,7 +424,7 @@ private:
     std::string contextUri() const { return "smart:blend:" + id_; }
     bool isPlayingThis() const {
         auto* p = ctx().player;
-        return p && p->isPlaying() && p->context().uri == contextUri();
+        return p && p->playingOrLoading() && p->context().uri == contextUri();
     }
 
     // A profile arrived / the connection changed: rebuild when the songs or the state changed, else repaint the header.

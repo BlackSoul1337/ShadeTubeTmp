@@ -65,7 +65,7 @@ bool isCurrent(const std::string& id) {
     return t && t->id == id;
 }
 
-bool isPlayingNow(const std::string& id) { return isCurrent(id) && ctx().player->isPlaying(); }
+bool isPlayingNow(const std::string& id) { return isCurrent(id) && ctx().player->playingOrLoading(); }
 
 // "18:52", "1:02:03"
 std::wstring clockText(int64_t ms) {
@@ -542,7 +542,7 @@ private:
         const std::string id = e.id();
         const Rect r = rowRect(i);
         const bool current = isCurrent(id);
-        const bool playing = current && ctx().player->isPlaying();
+        const bool playing = current && ctx().player->playingOrLoading();
         const bool hot = i == hoverRow_;
         const auto* st = podcast::store().state(id);
         const bool played = st && st->played && !current;
@@ -1212,7 +1212,7 @@ private:
         auto* c = resetContent(24.f);
         header_ = c->add<BookHeader>();
         header_->setBook(*book_);
-        header_->isPlaying = [id = book_->id] { return playingBook(id) && ctx().player->isPlaying(); };
+        header_->isPlaying = [id = book_->id] { return playingBook(id) && ctx().player->playingOrLoading(); };
         header_->play_->onClick = [this] {
             if (playingBook(book_->id)) return ctx().player->togglePause();
             if (const Known* kb = knownBook(book_->id, false)) playBook(*kb);
@@ -1364,7 +1364,7 @@ private:
 
     void syncHeaderPlay() {
         if (!header_ || !book_) return;
-        header_->play_->setPlaying(playingBook(book_->id) && ctx().player->isPlaying());
+        header_->play_->setPlaying(playingBook(book_->id) && ctx().player->playingOrLoading());
     }
 
     View view_ = View::Home;
@@ -1432,7 +1432,7 @@ void openAudiobook(const std::string& bookId) { ctx().router->navigate({RouteKin
 
 void resumeAudiobook(const std::string& bookId) {
     if (playingBook(bookId)) {
-        if (!ctx().player->isPlaying()) ctx().player->togglePause();
+        if (!ctx().player->playingOrLoading()) ctx().player->play();   // resume: a paused load or a paused book starts, a playing one stays
         return;
     }
     withBook(bookId, [](const Known& k) { playBook(k); });

@@ -1151,7 +1151,7 @@ void PlayerBar::sync() {
     shuffle_->setActive(shuffleMode != smartshuffle::Mode::Off);
     shuffle_->setIcon(shuffleMode == smartshuffle::Mode::Smart ? "shuffle-smart" : "shuffle");
     shuffle_->setTooltip(commands::keyTip(smartshuffle::modeLabel(shuffleMode), "shuffle"));
-    play_->setTooltip(commands::keyTip(p && p->isPlaying() && !previewHeld_ ? tr(L"Duraklat") : tr(L"Oynat"), "play-pause"));
+    play_->setTooltip(commands::keyTip(p && p->playingOrLoading() && !previewHeld_ ? tr(L"Duraklat") : tr(L"Oynat"), "play-pause"));
     const auto rep = p ? p->repeat() : RepeatMode::Off;
     repeat_->setActive(rep != RepeatMode::Off);
     repeat_->setIcon(rep == RepeatMode::One ? "repeat-one" : "repeat");

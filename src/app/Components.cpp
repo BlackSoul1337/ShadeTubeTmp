@@ -1315,7 +1315,7 @@ void TrackTable::paintRow(Canvas& c, int i, const Rect& r, const Layout& cl) {
     const bool selected = selected_.contains(ti);
     const auto* cur = ctx().player ? ctx().player->current() : nullptr;
     const bool isCurrent = cur && !t.id.empty() && (paintPlaying_ >= 0 ? ti == paintPlaying_ : cur->id == t.id);
-    const bool playing = isCurrent && ctx().player->isPlaying();
+    const bool playing = isCurrent && ctx().player->playingOrLoading();
     const bool hot = i == hover_;
     const float hv = hoverFade_.of(i);   // the hover look fades in / out (ui::HoverFade)
     // The row actions show on the hovered row and on the keyboard cursor's.

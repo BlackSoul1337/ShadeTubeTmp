@@ -55,7 +55,7 @@ void drawItemArt(Canvas& c, const Item& it, const Rect& r) {
 
 bool isPlayingContext(const std::string& context) {
     const auto* p = ctx().player;
-    return !context.empty() && p && p->current() && p->isPlaying() && p->context().uri == context;
+    return !context.empty() && p && p->current() && p->playingOrLoading() && p->context().uri == context;
 }
 
 // The headline's two parts: before / after the "\n" of greeting() (a translation without one is all bold).
@@ -212,10 +212,10 @@ void Hero::paint(Canvas& c) {
     const bool light = gfx::isLightTheme();
     auto* p = ctx().player;
     const Item& it = *item_;
-    play_->setPlaying(it.current && p && p->isPlaying());
+    play_->setPlaying(it.current && p && p->playingOrLoading());
     play_->setLoading(it.current && p && p->status() == player::Status::Resolving);
     if (it.current && p) {   // the player's item: "now playing" while it plays, "continue" while it is paused
-        std::wstring label = p->isPlaying() ? std::wstring(tr(L"ŞİMDİ ÇALIYOR")) : toUpperTr(tr(L"Kaldığın yerden devam et"));
+        std::wstring label = p->playingOrLoading() ? std::wstring(tr(L"ŞİMDİ ÇALIYOR")) : toUpperTr(tr(L"Kaldığın yerden devam et"));
         if (label != label_.text()) label_.setText(std::move(label));
     }
 

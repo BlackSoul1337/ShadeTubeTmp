@@ -1240,7 +1240,7 @@ void App::housekeeping() {
     // Sleep timer (2 s resolution is plenty).
     if (auto& c = ctx(); c.sleepDeadlineMs > 0 && steadyMs() >= c.sleepDeadlineMs) {
         c.sleepDeadlineMs = 0;
-        if (player_ && player_->isPlaying()) player_->pause();
+        if (player_ && player_->playingOrLoading()) player_->pause();   // a song still loading to play is stopped too
         toast(tr(L"Uyku zamanlayıcı: çalma durduruldu"), false, true);
         if (player_ && player_->onChanged) player_->onChanged();
     }

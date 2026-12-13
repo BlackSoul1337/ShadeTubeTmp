@@ -257,7 +257,7 @@ std::optional<Item> heroItem() {
             };
             it = std::move(s);
         }
-        it->label = p->isPlaying() ? std::wstring(tr(L"ŞİMDİ ÇALIYOR")) : toUpperTr(tr(L"Kaldığın yerden devam et"));
+        it->label = p->playingOrLoading() ? std::wstring(tr(L"ŞİMDİ ÇALIYOR")) : toUpperTr(tr(L"Kaldığın yerden devam et"));
         it->current = true;
         it->context = pc.uri;
         it->play = [] {

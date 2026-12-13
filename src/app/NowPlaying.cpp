@@ -589,7 +589,7 @@ void NowPlayingView::syncControls() {
     const bool live = t && radio::isStationId(t->id);
     play_->setPlaying(p && p->isPlaying());
     play_->setLoading(p && p->status() == player::Status::Resolving);
-    play_->setTooltip(commands::keyTip(p && p->isPlaying() ? tr(L"Duraklat") : tr(L"Oynat"), "play-pause"));
+    play_->setTooltip(commands::keyTip(p && p->playingOrLoading() ? tr(L"Duraklat") : tr(L"Oynat"), "play-pause"));
     seek_->setFlowing(p && p->status() == player::Status::Playing);
     seek_->setLive(live);
     const auto shuffleMode = smartshuffle::mode();
