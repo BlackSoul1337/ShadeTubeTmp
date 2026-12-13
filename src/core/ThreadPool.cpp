@@ -21,7 +21,7 @@ ThreadPool& ThreadPool::shared() {
 }
 void ThreadPool::setShared(ThreadPool* pool) { g_shared = pool; }
 
-ThreadPool::ThreadPool(unsigned workers) {
+ThreadPool::ThreadPool(unsigned workers, bool newestFirst) : newestFirst_(newestFirst) {
     threads_.reserve(workers);
     for (unsigned i = 0; i < workers; ++i) {
         threads_.emplace_back([this, i](std::stop_token stop) {
@@ -76,11 +76,15 @@ void ThreadPool::run(std::stop_token stop) {
             });
             if (!alive) return;
             for (auto& lane : lanes_) {
-                if (!lane.empty()) {
+                if (lane.empty()) continue;
+                if (newestFirst_) {
+                    task = std::move(lane.back());
+                    lane.pop_back();
+                } else {
                     task = std::move(lane.front());
                     lane.pop_front();
-                    break;
                 }
+                break;
             }
             ++running_;
         }

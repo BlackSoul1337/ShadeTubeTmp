@@ -58,6 +58,22 @@ std::string hashName(const std::string& url) {
 
 using Decoded = detail::Decoded;
 
+// A file's bytes in one read ("" when it can't be read): a cached cover is read on every scroll back to it, and a
+// character-by-character copy took noticeably longer on a phone.
+std::string readWhole(const fs::path& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) return {};
+    const std::streamoff size = f.tellg();
+    if (size <= 0 || size > static_cast<std::streamoff>(kMaxDownloadBytes)) return {};
+    std::string data(static_cast<size_t>(size), '\0');
+    f.seekg(0);
+    if (!f.read(data.data(), size)) return {};
+    return data;
+}
+
+ThreadPool* g_pool = nullptr;   // ImageCache::setPool
+ThreadPool& workers() { return g_pool ? *g_pool : ThreadPool::shared(); }
+
 // "file:///C:/Music/a%20b.jpg" -> L"C:\\Music\\a b.jpg" (percent-decoded UTF-8); "" for any other URL. Linux:
 // "file:///home/u/a%20b.jpg" -> L"/home/u/a b.jpg".
 std::wstring localFilePath(const std::string& url) {
@@ -120,22 +136,15 @@ std::string loadBytes(const std::string& url) {
     // Local artwork (covers of the user's own music files, app/LocalLibrary): read in place, never copied into the
     // disk cache.
     if (const std::wstring local = localFilePath(url); !local.empty()) {
-        std::ifstream f(fs::path(local), std::ios::binary);
-        std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        std::string data = readWhole(fs::path(local));
         if (data.empty()) throw LoadError("local image unreadable", false);   // a drive that comes back, a file being written
         return data;
     }
     const auto file = paths::imageCacheDir() / hashName(url);
-    {
-        std::ifstream f(file, std::ios::binary);
-        if (f) {
-            std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-            if (!data.empty()) {
-                std::error_code ec;
-                fs::last_write_time(file, fs::file_time_type::clock::now(), ec);   // LRU for pruning
-                return data;
-            }
-        }
+    if (std::string data = readWhole(file); !data.empty()) {
+        std::error_code ec;
+        fs::last_write_time(file, fs::file_time_type::clock::now(), ec);   // LRU for pruning
+        return data;
     }
     // Never into the user's own network: a logo URL like http://192.168.1.1/... (anyone can submit a radio station), a
     // name resolving there, or a public URL redirecting there. getLimited checks the URL and every redirect hop.
@@ -349,7 +358,7 @@ struct ImageCache::Impl {
     void load(const std::string& key, const std::string& url, int bucket, Priority prio) {
         auto stamp = entries[key].stamp;
         auto frameNow = frame;
-        ThreadPool::shared().post(
+        workers().post(
             [this, key, url, bucket, stamp, frameNow] {
                 if (static_cast<int64_t>(frameNow->load() - stamp->load()) > static_cast<int64_t>(kStaleFrames)) {
                     Dispatcher::post([this, key, url, bucket] {
@@ -426,6 +435,8 @@ struct ImageCache::Impl {
             prio);
     }
 };
+
+void ImageCache::setPool(ThreadPool* pool) { g_pool = pool; }
 
 ImageCache& ImageCache::get() {
     static ImageCache instance;

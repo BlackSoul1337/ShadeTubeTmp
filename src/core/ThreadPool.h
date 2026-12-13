@@ -18,7 +18,9 @@ enum class Priority { High = 0, Normal = 1, Low = 2 };
 
 class ThreadPool {
 public:
-    explicit ThreadPool(unsigned workers);
+    // newestFirst: each lane hands out its newest task first (artwork: what was asked for last is what is on screen
+    // now, the older requests scrolled away while they waited).
+    explicit ThreadPool(unsigned workers, bool newestFirst = false);
     ~ThreadPool();
     ThreadPool(const ThreadPool&) = delete;
     ThreadPool& operator=(const ThreadPool&) = delete;
@@ -42,6 +44,7 @@ private:
     std::condition_variable_any idle_;
     std::deque<std::function<void()>> lanes_[3];
     size_t running_ = 0;
+    bool newestFirst_ = false;
     std::vector<std::jthread> threads_;
 };
 

@@ -19,6 +19,7 @@
 #include "core/Paths.h"
 #include "core/Settings.h"
 #include "core/ThreadPool.h"
+#include "gfx/ImageCache.h"
 #include "core/Utf.h"
 #include "gfx/Device.h"
 #include "gfx/Text.h"
@@ -99,6 +100,10 @@ void runApp() {
 
     auto pool = std::make_unique<st::ThreadPool>(std::clamp(std::thread::hardware_concurrency(), 4u, 8u));
     st::ThreadPool::setShared(pool.get());
+    // Covers get workers of their own, newest request first: on a phone a fling asks for dozens at once, and the ones on
+    // screen now come before the ones that scrolled past (ImageCache drops those once they are stale).
+    auto artwork = std::make_unique<st::ThreadPool>(6, true);
+    st::gfx::ImageCache::setPool(artwork.get());
     st::Dispatcher::init();
     {
         std::lock_guard lock(g_startMutex);

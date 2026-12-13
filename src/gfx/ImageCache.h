@@ -30,6 +30,10 @@ namespace st::gfx {
 class ImageCache {
 public:
     static ImageCache& get();
+    // The workers that download and decode artwork (nullptr: ThreadPool::shared()). Android gives covers workers of
+    // their own, so they don't wait in line behind YouTube's requests (a search, a page, a stream being resolved).
+    // Set before the first request; the pool outlives the cache's use.
+    static void setPool(ThreadPool* pool);
 
     // Called once per rendered frame (drives staleness detection).
     void beginFrame();
