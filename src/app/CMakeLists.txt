@@ -197,6 +197,7 @@ target_sources(ShadeTube PRIVATE
     YtmSyncUi.cpp
     SyncPayload.cpp SyncPayload.h   # library sync outbox: the records of library changes (standalone)
     SyncOutbox.cpp SyncOutbox.h     # library sync outbox: per-plugin delivery states (standalone)
+    PluginWebView.h PluginWebView_win.cpp   # the sync plugins' host.webview (WebView2; other platforms below)
     LibrarySync.cpp LibrarySync.h   # library sync outbox in the app (sync-outbox.json, Library hooks)
     ScrobbleImport.cpp ScrobbleImport.h
     SettingsCards.cpp SettingsCards.h
@@ -263,7 +264,7 @@ if(WIN32)
     # windowsapp: C++/WinRT SystemMediaTransportControls (Smtc). bcrypt: MD5 for Last.fm signatures, AES-GCM / ECDH for
     # "Birlikte dinle". crypt32: DPAPI. winhttp: the MQTT WebSocket of "Birlikte dinle". secur32: the Windows display name.
     # ws2_32 + iphlpapi + qrcodegen: the phone remote control (LAN server, adapter addresses, pairing QR code).
-    target_link_libraries(ShadeTube PRIVATE st_ui st_video st_recognize st_player st_lyrics st_musicbrainz st_youtube st_ytmusic st_catalog st_audio st_install st_core webview2
+    target_link_libraries(ShadeTube PRIVATE st_ui st_video st_recognize st_player st_lyrics st_musicbrainz st_youtube st_ytmusic st_catalog st_audio st_install st_plugins st_core webview2
         windowsapp bcrypt crypt32 winhttp secur32 ws2_32 iphlpapi qrcodegen)
 else()
     # Linux (docs/DEVELOPMENT.md 3.86): the Windows-only sources out, their Linux counterparts in. GtkApplication +
@@ -272,7 +273,7 @@ else()
     get_target_property(_st_app_sources ShadeTube SOURCES)
     list(REMOVE_ITEM _st_app_sources
         main.cpp LoginWindow.cpp NetworkWatch.cpp Smtc.cpp SongNotifier.cpp SystemOpen.cpp Tray.cpp WinShell.cpp
-        ShadeTube.manifest ${CMAKE_CURRENT_BINARY_DIR}/resources.rc)
+        PluginWebView_win.cpp ShadeTube.manifest ${CMAKE_CURRENT_BINARY_DIR}/resources.rc)
     # Video mode (VideoMode / VideoView / VideoWindow, OfficialVideo*) on st_video's FFmpeg decoder (ST_LINUX_video);
     # the window side draws its pictures through cairo (docs/DEVELOPMENT.md 3.84).
     if(NOT TARGET st_video)
@@ -286,6 +287,7 @@ else()
         LoginWindow_linux.cpp                   # WebKitGTK 6.0
         NetStream_linux.cpp NetStream_linux.h   # TCP + OpenSSL TLS (Cast, the WebSocket client)
         NetworkWatch_linux.cpp                  # GNetworkMonitor
+        PluginWebView_linux.cpp WebKitProxy_linux.h   # the sync plugins' host.webview (WebKitGTK 6.0)
         Smtc_linux.cpp                          # MPRIS
         SocketCompat_linux.h                    # Winsock names over POSIX sockets
         SongNotifier_linux.cpp                  # GNotification
@@ -298,8 +300,10 @@ else()
     if(ST_MAC)
         # macOS: no WebKitGTK (app/LoginWindow_mac.mm).
         get_target_property(_st_app_sources ShadeTube SOURCES)
-        list(REMOVE_ITEM _st_app_sources LoginWindow_linux.cpp Smtc_linux.cpp Tray_linux.cpp StatusNotifier.h StatusNotifier_linux.cpp)
+        list(REMOVE_ITEM _st_app_sources LoginWindow_linux.cpp Smtc_linux.cpp Tray_linux.cpp StatusNotifier.h StatusNotifier_linux.cpp
+             PluginWebView_linux.cpp)
         set_target_properties(ShadeTube PROPERTIES SOURCES "${_st_app_sources}")
+        target_sources(ShadeTube PRIVATE PluginWebView_none.cpp)   # no host.webview (unsupported_platform)
         # Now Playing + media keys (MediaPlayer) instead of MPRIS, the menu bar icon (NSStatusItem) instead of the
         # StatusNotifierItem (both D-Bus), the menu bar's app menu (⌘Q), song notifications through UserNotifications
         # (GNotification needs the registered application).
@@ -313,12 +317,14 @@ else()
         # Android (docs/DEVELOPMENT.md, Android): the activity instead of GTK. The entry point and the login (a WebView)
         # through JNI, links through an intent; the tray stays in and finds no session bus.
         get_target_property(_st_app_sources ShadeTube SOURCES)
-        list(REMOVE_ITEM _st_app_sources main_linux.cpp LoginWindow_linux.cpp SystemOpen_linux.cpp Smtc_linux.cpp)
+        list(REMOVE_ITEM _st_app_sources main_linux.cpp LoginWindow_linux.cpp SystemOpen_linux.cpp Smtc_linux.cpp
+             PluginWebView_linux.cpp)
         list(FILTER _st_app_sources EXCLUDE REGEX "AudioFocus_linux\\.cpp")   # the watcher's generator expression
         set_target_properties(ShadeTube PROPERTIES SOURCES "${_st_app_sources}")
         # The media session and notification (MainActivity / Media.java) instead of MPRIS.
         target_sources(ShadeTube PRIVATE main_android.cpp LoginWindow_android.cpp SystemOpen_android.cpp Smtc_android.cpp
-                       AudioFocus_android.cpp)   # AudioRoute.java, Media.java's audio focus
+                       AudioFocus_android.cpp    # AudioRoute.java, Media.java's audio focus
+                       PluginWebView_android.cpp)   # PluginWebView.java (androidx.webkit)
         pkg_check_modules(ST_APP_DESKTOP REQUIRED IMPORTED_TARGET librsvg-2.0 gio-unix-2.0)
         set_target_properties(ShadeTube PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
         target_link_options(ShadeTube PRIVATE -Wl,--no-undefined)
@@ -331,7 +337,7 @@ else()
         pkg_check_modules(ST_ICU REQUIRED IMPORTED_TARGET icu-i18n icu-uc)
         target_link_libraries(ShadeTube PRIVATE PkgConfig::ST_ICU)
     endif()
-    target_link_libraries(ShadeTube PRIVATE st_ui st_recognize st_player st_lyrics st_musicbrainz st_youtube st_ytmusic st_catalog st_audio st_install st_core
+    target_link_libraries(ShadeTube PRIVATE st_ui st_recognize st_player st_lyrics st_musicbrainz st_youtube st_ytmusic st_catalog st_audio st_install st_plugins st_core
         qrcodegen PkgConfig::ST_APP_DESKTOP PkgConfig::ST_GLIB OpenSSL::SSL OpenSSL::Crypto
         PkgConfig::ST_FFMPEG    # LocalLibrary reads durations and the tags of WAV / WMA / AAC through libavformat
         st_video)

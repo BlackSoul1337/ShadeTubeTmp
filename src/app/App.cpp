@@ -31,6 +31,7 @@
 #include "app/OverlayDemo.h"
 #include "app/PageWidgets.h"
 #include "app/Pages.h"
+#include "app/PluginWebView.h"
 #include "app/PodcastUi.h"
 #include "app/Preview.h"
 #include "app/HomeCustomize.h"
@@ -274,6 +275,16 @@ App::App(LaunchOptions options) : options_(std::move(options)) {
     }
     window_ = std::make_unique<ui::Window>(wo);
     c.window = window_.get();
+    // The sync plugins' browser view (host.webview), over the app window.
+    plugins::setWebViewBackend(makePluginWebView([]() -> void* {
+        ui::Window* w = ctx().window;
+        if (!w) return nullptr;
+#ifdef _WIN32
+        return w->hwnd();
+#else
+        return w->gtkWindow();
+#endif
+    }));
     // The phone layout from the first page on (Shell::layout switches it when the window's width crosses 600 DIPs).
 #ifdef __ANDROID__
     gfx::metrics::setCompact(android::callBool("isPhone", "()Z"));
@@ -726,6 +737,7 @@ App::~App() {
     if (GSettings* s = interfaceSettings()) g_signal_handlers_disconnect_by_data(s, this);
     if (GtkSettings* gs = gtk_settings_get_default()) g_signal_handlers_disconnect_by_data(gs, this);
 #endif
+    plugins::setWebViewBackend(nullptr);
     window_.reset();
     c.window = nullptr;
     player_.reset();
