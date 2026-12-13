@@ -71,9 +71,9 @@ public:
         invalidate();
     }
     float preferredHeight(float w) override {
-        if (stacked(w)) return padTop() + 22 + desc_.measure(w).h + 12 + controlH() + padBottom();
+        if (stacked(w)) return padTop() + 20 + desc_.measure(w).h + 12 + controlH() + padBottom();
         return std::max(gfx::metrics::phone() ? 56.f : 64.f,
-                        padTop() + 22 + desc_.measure(w - controlWidth() - gap()).h + padBottom());
+                        padTop() + 20 + desc_.measure(w - controlWidth() - gap()).h + padBottom());
     }
     void layout() override {
         if (!control_) return;
