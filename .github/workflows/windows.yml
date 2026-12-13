@@ -5,7 +5,8 @@
 name: Windows
 on:
   push:
-    branches: [main]
+    # android-polish: the fork's work branch (it has no pull request); drop it before a pull request upstream.
+    branches: [main, android-polish]
     paths: &code-paths
       - "src/**"
       - "external/**"
