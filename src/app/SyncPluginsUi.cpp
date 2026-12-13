@@ -8,6 +8,7 @@
 #include "core/I18n.h"
 #include "core/Log.h"
 #include "core/Utf.h"
+#include "plugins/SettingsForm.h"
 #include "ui/Popups.h"
 #include "ui/TextBox.h"
 #include "ui/Window.h"
@@ -25,6 +26,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -43,6 +45,24 @@ constexpr const char* kTag = "syncplugins";
 constexpr size_t kLogLines = 60;
 
 std::wstring wide(const std::string& s) { return toWide(s); }
+
+// Plugins installed in this run and not turned on yet: their card says what to do next (a new plugin is installed
+// turned off, so its settings can be looked at first).
+std::set<std::string>& freshInstalls() {
+    static std::set<std::string> ids;
+    return ids;
+}
+
+// The first line of an error, cut to a row's width (a script's stack trace stays in the log).
+std::wstring firstLine(const std::string& error, size_t max = 140) {
+    const size_t from = error.find_first_not_of(" \t\r\n");
+    if (from == std::string::npos) return {};
+    std::string line = error.substr(from, error.find_first_of("\r\n", from) - from);
+    while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) line.pop_back();
+    std::wstring w = wide(line);
+    if (w.size() > max) w = w.substr(0, max - 1) + L"…";
+    return w;
+}
 
 // The package to install: a .zip, or (desktop) a plugin folder's manifest.json.
 std::optional<fs::path> pickPackage() {
@@ -91,7 +111,8 @@ void installPicked() {
         }
         const auto info = sp::get(id);
         const std::wstring name = info ? wide(info->installed.manifest.name) : wide(id);
-        toast(i18n::format(tr(L"{} yüklendi. Açmadan önce ayarlarına göz at."), {name}));
+        if (info && !info->installed.enabled) freshInstalls().insert(id);
+        toast(i18n::format(tr(L"{} kapalı yüklendi: ayarlarına bak, eklentiyi aç ve «Giriş yap»a bas."), {name}));
     });
 }
 
@@ -101,7 +122,9 @@ std::wstring statusText(const sp::Info& i) {
     else if (i.busy == "login") lines.push_back(tr(L"Giriş penceresi açık…"));
     else if (i.busy == "remove") lines.push_back(tr(L"Kaldırılıyor…"));
     if (!i.installed.enabled) {
-        lines.push_back(tr(L"Kapalı"));
+        lines.push_back(freshInstalls().count(i.installed.manifest.id)
+                            ? tr(L"Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.")
+                            : tr(L"Kapalı"));
     } else if (i.status.known) {
         if (i.status.authenticated)
             lines.push_back(i.status.accountLabel.empty() ? tr(L"Giriş yapıldı")
@@ -124,7 +147,8 @@ std::wstring statusText(const sp::Info& i) {
                                  : tr(L"Gönderilecek olay yok");
     if (i.counts.deadLetter) queue += L" · " + i18n::plural(L"{} olay başarısız", static_cast<long long>(i.counts.deadLetter));
     lines.push_back(std::move(queue));
-    if (!i.lastError.empty()) lines.push_back(i18n::format(tr(L"Son hata: {}"), {wide(i.lastError.substr(0, 300))}));
+    // Only its first line: the whole message (a script's stack trace) is in Günlük.
+    if (!i.lastError.empty()) lines.push_back(i18n::format(tr(L"Son hata: {}"), {firstLine(i.lastError)}));
     std::wstring out;
     for (auto& l : lines) {
         if (!out.empty()) out += L"\n";
@@ -137,12 +161,11 @@ std::wstring titleOf(const sp::Info& i) { return wide(i.installed.manifest.name)
 
 // ---- Settings ---------------------------------------------------------------------------------------------------
 
+// One field of the form: a copy of its setting (plugins::FormField) and its control.
 struct Field {
-    const plugins::Setting* setting = nullptr;
+    plugins::FormField form;
     ui::TextBox* box = nullptr;
     ui::Toggle* toggle = nullptr;
-    std::optional<std::string> choice;   // select
-    bool wasSet = false;                 // a secret that has a value
 };
 
 std::wstring jsonText(const json& v) {
@@ -154,6 +177,8 @@ std::wstring jsonText(const json& v) {
     }
     return {};
 }
+
+std::wstring labelOf(const plugins::Setting& s) { return wide(s.label.empty() ? s.key : s.label); }
 
 void openSettings(const std::string& id) {
     const auto info = sp::get(id);
@@ -167,42 +192,47 @@ void openSettings(const std::string& id) {
         return;
     }
     auto fields = std::make_shared<std::vector<Field>>();
+    fields->reserve(manifest.settings.size());
     auto* d = ui::Dialog::open(ctx().window, i18n::format(tr(L"{} ayarları"), {wide(manifest.name)}),
-                               manifest.settings.empty() ? tr(L"Bu eklentinin ayarı yok.") : std::wstring{}, 560);
+                               manifest.settings.empty() ? tr(L"Bu eklentinin ayarı yok.") : std::wstring{}, 600);
     for (const auto& s : manifest.settings) {
         Field f;
-        f.setting = &s;
+        f.form.setting = s;   // a copy: `info` is gone by the time Kaydet runs
         const json v = current.contains(s.key) ? current[s.key] : json();
-        std::wstring label = wide(s.label.empty() ? s.key : s.label);
+        std::wstring label = labelOf(s);
         if (s.required) label += L" *";
         auto* row = d->body()->add<SettingRow>(label, wide(s.description));
         if (s.type == "boolean") {
             f.toggle = row->control<ui::Toggle>(40.f);
             f.toggle->setOn(v.is_boolean() ? v.get<bool>() : (s.defaultValue.is_boolean() && s.defaultValue.get<bool>()), false);
         } else if (s.type == "select") {
-            f.choice = v.is_string() ? v.get<std::string>() : (s.defaultValue.is_string() ? s.defaultValue.get<std::string>() : std::string{});
-            auto* b = row->control<Button>(200.f, ButtonKind::Secondary, f.choice->empty() ? tr(L"Seç") : wide(*f.choice), "");
+            // Labels can be long (a plugin's own words): the control goes under the text, which wraps.
+            row->setStacked(true);
+            f.form.choice = v.is_string() ? v.get<std::string>() : (s.defaultValue.is_string() ? s.defaultValue.get<std::string>() : std::string{});
+            auto* b = row->control<Button>(240.f, ButtonKind::Secondary, f.form.choice->empty() ? tr(L"Seç") : wide(*f.form.choice), "");
             b->setDropdown(true);
             const size_t index = fields->size();
             b->onClick = [b, fields, index] {
                 Field& fld = (*fields)[index];
                 std::vector<ui::MenuItem> items;
-                for (const auto& o : fld.setting->options) {
+                for (const auto& o : fld.form.setting.options) {
                     ui::MenuItem it{wide(o), "", {}, [b, fields, index, o] {
-                                        (*fields)[index].choice = o;
+                                        (*fields)[index].form.choice = o;
                                         b->setLabel(wide(o));
                                     }};
-                    it.checked = fld.choice && *fld.choice == o;
+                    it.checked = fld.form.choice && *fld.form.choice == o;
                     items.push_back(std::move(it));
                 }
                 const gfx::Rect r = b->toWindow(b->rect());
                 ui::Menu::open(ctx().window, {r.x, r.bottom() + 4}, std::move(items));
             };
         } else {
+            row->setStacked(true);
             const bool secret = s.type == "secret";
-            f.wasSet = secret && v.is_string();
-            f.box = row->control<ui::TextBox>(240.f, ui::TextBox::Look::Field,
-                                              f.wasSet ? tr(L"Kayıtlı; değiştirmek için yaz") : wide(s.defaultValue.is_null() ? std::string{} : s.defaultValue.dump()));
+            const bool wasSet = secret && v.is_string();
+            // The default shows as the empty field's hint (an empty field saves "back to the default").
+            f.box = row->control<ui::TextBox>(10000.f, ui::TextBox::Look::Field,
+                                              wasSet ? tr(L"Kayıtlı; değiştirmek için yaz") : jsonText(s.defaultValue));
             if (secret) f.box->setMasked(true);
             else f.box->setText(jsonText(v));
         }
@@ -216,37 +246,25 @@ void openSettings(const std::string& id) {
     d->addButton(
         tr(L"Kaydet"), ButtonKind::Primary,
         [d, fields, id] {
-            json values = json::object();
+            std::vector<plugins::FormField> form;
+            form.reserve(fields->size());
             for (const Field& f : *fields) {
-                const auto& s = *f.setting;
-                if (f.toggle) {
-                    values[s.key] = f.toggle->on();
-                } else if (f.choice) {
-                    values[s.key] = f.choice->empty() ? json() : json(*f.choice);
-                } else if (f.box) {
-                    const std::string text = toUtf8(f.box->text());
-                    if (s.type == "secret") {
-                        if (!text.empty()) values[s.key] = text;   // empty: keeps the stored secret
-                    } else if (text.empty()) {
-                        values[s.key] = nullptr;
-                    } else if (s.type == "number") {
-                        try {
-                            size_t used = 0;
-                            const double n = std::stod(text, &used);
-                            if (used != text.size()) throw std::invalid_argument(text);
-                            values[s.key] = n;
-                        } catch (const std::exception&) {
-                            f.box->setError(true);
-                            toast(i18n::format(tr(L"{} bir sayı olmalı."), {wide(s.label.empty() ? s.key : s.label)}), true);
-                            return;
-                        }
-                    } else {
-                        values[s.key] = text;
+                plugins::FormField ff = f.form;
+                if (f.toggle) ff.on = f.toggle->on();
+                if (f.box) ff.text = toUtf8(f.box->text());
+                form.push_back(std::move(ff));
+            }
+            const plugins::FormValues got = plugins::formValues(form);
+            if (!got.badNumber.empty()) {
+                for (const Field& f : *fields)
+                    if (f.box && f.form.setting.key == got.badNumber) {
+                        f.box->setError(true);
+                        toast(i18n::format(tr(L"{} bir sayı olmalı."), {labelOf(f.form.setting)}), true);
                     }
-                }
+                return;
             }
             try {
-                sp::saveSettings(id, values);
+                sp::saveSettings(id, got.values);
             } catch (const std::exception& e) {
                 toast(i18n::format(tr(L"Ayarlar kaydedilemedi: {}"), {wide(e.what())}), true);
                 return;
@@ -345,6 +363,7 @@ public:
         t->onChange = [id = id_, t](bool v) {
             const auto i = sp::get(id);
             if (v && i && !i->missingSettings.empty()) toast(tr(L"Göndermeden önce eksik ayarları doldur."));
+            if (v) freshInstalls().erase(id);
             sp::setEnabled(id, v);
             (void)t;
         };
@@ -360,6 +379,86 @@ public:
 private:
     std::string id_;
     ui::Toggle* toggle_ = nullptr;
+    Lifetime life_;
+};
+
+// Signed out: "Giriş yap" beside "Yönet", so signing in is not hidden in the menu. Off, or with settings missing,
+// the button says what to do first (and opens the settings for the latter).
+bool showLogin(const sp::Info& i) { return !(i.status.known && i.status.authenticated); }
+
+void loginOrExplain(const std::string& id) {
+    const auto i = sp::get(id);
+    if (!i || !i->busy.empty()) return;
+    if (!i->installed.enabled) {
+        toast(tr(L"Önce eklentiyi aç."));
+        return;
+    }
+    if (!i->missingSettings.empty()) {
+        toast(tr(L"Göndermeden önce eksik ayarları doldur."));
+        openSettings(id);
+        return;
+    }
+    sp::login(id);
+}
+
+// The actions row's control: [Giriş yap] [Yönet ▾], right-aligned.
+class PluginButtons : public ui::Widget {
+public:
+    explicit PluginButtons(const std::string& id) {
+        login_ = add<Button>(ButtonKind::Primary, tr(L"Giriş yap"), "user");
+        login_->onClick = [id] { loginOrExplain(id); };
+        manage_ = add<Button>(ButtonKind::Secondary, tr(L"Yönet"), "settings");
+        manage_->setDropdown(true);
+        manage_->onClick = [this, id] {
+            const auto i = sp::get(id);
+            if (!i) return;
+            const gfx::Rect r = manage_->toWindow(manage_->rect());
+            ui::Menu::open(ctx().window, {r.x, r.bottom() + 4}, actions(*i));
+        };
+    }
+    void update(const sp::Info& i) {
+        const bool on = showLogin(i);
+        login_->setEnabled(i.busy.empty());
+        if (login_->visible() == on) return;
+        login_->setVisible(on);
+        requestLayout();
+        if (parent()) parent()->requestLayout();
+    }
+    float naturalWidth() {
+        float w = manageW();
+        if (login_->visible()) w += kGap + std::ceil(login_->naturalWidth());
+        return w;
+    }
+    void layout() override {
+        const gfx::Rect r = rect();
+        const float mw = manageW();
+        manage_->setRect({r.w - mw, 0, mw, r.h});
+        if (login_->visible()) {
+            const float lw = std::ceil(login_->naturalWidth());
+            login_->setRect({r.w - mw - kGap - lw, 0, lw, r.h});
+        }
+    }
+
+private:
+    static constexpr float kGap = 8;
+    float manageW() { return std::max(150.f, std::ceil(manage_->naturalWidth())); }
+    Button* login_ = nullptr;
+    Button* manage_ = nullptr;
+};
+
+class ActionsRow : public SettingRow {
+public:
+    ActionsRow(const sp::Info& info, std::wstring about) : SettingRow(tr(L"Eklenti işlemleri"), std::move(about)), id_(info.installed.manifest.id) {
+        buttons_ = control<PluginButtons>(150.f, id_);
+        buttons_->update(info);
+        sp::subscribe(life_.ref(), [this] {
+            if (const auto i = sp::get(id_)) buttons_->update(*i);
+        });
+    }
+
+private:
+    std::string id_;
+    PluginButtons* buttons_ = nullptr;
     Lifetime life_;
 };
 
@@ -379,8 +478,8 @@ private:
 
 } // namespace
 
-void buildSyncPluginRows(ui::Column* c, const std::function<void()>& rebuild) {
-    settingsSubheading(c, tr(L"Senkronizasyon eklentileri"));
+ui::Widget* buildSyncPluginRows(ui::Column* c, const std::function<void()>& rebuild) {
+    auto* heading = settingsSubheading(c, tr(L"Senkronizasyon eklentileri"));
     const auto plugins = sp::list();
     c->add<ListWatch>(plugins.size(), rebuild);
     auto* row = c->add<SettingRow>(tr(L"Eklenti yükle"),
@@ -394,16 +493,9 @@ void buildSyncPluginRows(ui::Column* c, const std::function<void()>& rebuild) {
         const std::string id = info.installed.manifest.id;
         std::wstring about = wide(info.installed.manifest.description);
         if (about.empty()) about = wide(id);
-        auto* manage = c->add<SettingRow>(tr(L"Eklenti işlemleri"), about);
-        auto* b = manage->control<Button>(150.f, ButtonKind::Secondary, tr(L"Yönet"), "settings");
-        b->setDropdown(true);
-        b->onClick = [b, id] {
-            const auto i = sp::get(id);
-            if (!i) return;
-            const gfx::Rect r = b->toWindow(b->rect());
-            ui::Menu::open(ctx().window, {r.x, r.bottom() + 4}, actions(*i));
-        };
+        c->add<ActionsRow>(info, about);
     }
+    return heading;
 }
 
 } // namespace st::app

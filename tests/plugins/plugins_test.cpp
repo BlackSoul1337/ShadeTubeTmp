@@ -6,6 +6,8 @@
 //               an update keeps settings and storage, secrets sealed on disk, storage limits, remove
 //   runtime   : default and named exports, promises, a throw and a rejection, a missing method, deadlines and cancel
 //               (the module is reloaded afterwards), the memory cap, no imports / std / os, host and console frozen
+//   form      : the settings page's form (plugins::formValues) saved through Store::setSettings: select and string
+//               fields at their defaults, changed and emptied, numbers, a kept secret; what state.json then holds
 //   host      : host.log into the buffer, host.storage across runtimes, getSettings, host.crypto
 //   fetch     : a local server: GET / POST, json bodies, headers, a 404 with its body, the size cap, redirects (same
 //               host followed, another host refused before any request, 303 turns into GET, 307 keeps the body,
@@ -19,6 +21,7 @@
 #include "plugins/Host.h"
 #include "plugins/Manifest.h"
 #include "plugins/Runtime.h"
+#include "plugins/SettingsForm.h"
 #include "plugins/Store.h"
 #include "plugins/WebView.h"
 #include "plugins/Zip.h"
@@ -531,6 +534,115 @@ export default {
         Loaded l = load("tla", "const v = await Promise.resolve(41);\nexport default { init() { return v + 1; } };\n");
         CHECK(l.runtime->call("init") == 42);
     }
+}
+
+
+// ---- settings form ---------------------------------------------------------------------------------------------
+
+// The form as the settings page builds it: a copy of each setting (from a Manifest that is gone before the save, as
+// the page's Info is) and what each control holds.
+static std::vector<FormField> formFor(const fs::path& manifestFile) {
+    std::vector<FormField> out;
+    {
+        const Manifest m = parseManifest(readFile(manifestFile));
+        for (const auto& s : m.settings) {
+            FormField f;
+            f.setting = s;
+            if (s.type == "boolean") f.on = s.defaultValue.is_boolean() && s.defaultValue.get<bool>();
+            else if (s.type == "select") f.choice = s.defaultValue.is_string() ? s.defaultValue.get<std::string>() : std::string{};
+            else f.text = std::string{};
+            out.push_back(std::move(f));
+        }
+    }
+    return out;
+}
+
+static FormField& field(std::vector<FormField>& form, const std::string& key) {
+    for (auto& f : form)
+        if (f.setting.key == key) return f;
+    std::printf("  no field %s\n", key.c_str());
+    std::abort();
+}
+
+static void testSettingsForm() {
+    std::printf("form\n");
+    const fs::path root = g_dir / "form-store";
+    Store store(root);
+    const fs::path src = g_dir / "form-src";
+    json schema = json::array({
+        {{"key", "url"}, {"type", "string"}, {"label", "Webhook URL"}, {"required", true}},
+        {{"key", "label"}, {"type", "string"}, {"label", "Account name, a label long enough to wrap in the dialog"}},
+        {{"key", "hash"}, {"type", "string"}, {"label", "sha256Hash: library (add/remove)"}, {"default", "abc123"}},
+        {{"key", "payload"}, {"type", "select"}, {"options", {"full", "ids-only"}}, {"default", "full"}},
+        {{"key", "region"}, {"label", "No type: a string"}},
+        {{"key", "limit"}, {"type", "integer"}, {"default", 25}},
+        {{"key", "verbose"}, {"type", "boolean"}, {"default", false}},
+        {{"key", "token"}, {"type", "secret"}},
+    });
+    writeFile(src / "manifest.json", manifestJson("form-plugin", {{"settings_schema", schema}}));
+    writeFile(src / "main.js", kEchoPlugin);
+    store.install(src);
+    const fs::path state = root / "form-plugin" / "state.json";
+    auto saved = [&] { return json::parse(readFile(state))["settings"]; };
+    auto save = [&](const std::vector<FormField>& form) {
+        const FormValues v = formValues(form);
+        CHECK(v.badNumber.empty());
+        CHECK(!v.values.contains(""));
+        try {
+            store.setSettings("form-plugin", v.values);
+            return true;
+        } catch (const StorageError& e) {
+            std::printf("  setSettings: %s\n", e.what());
+            return false;
+        }
+    };
+
+    // Untouched (every field at its default, the text fields empty): saves, and stores nothing but the choices.
+    auto form = formFor(g_dir / "form-src" / "manifest.json");
+    CHECK(save(form));
+    json s = store.settings("form-plugin", true);
+    CHECK(s["payload"] == "full" && s["hash"] == "abc123" && s["limit"] == 25 && s["verbose"] == false);
+    CHECK(s["url"].is_null() && s["label"].is_null() && s["region"].is_null());
+    CHECK(saved()["payload"] == "full" && !saved().contains("url") && !saved().contains("hash"));
+
+    // Filled in: strings, the other option, a number, the switch, a secret.
+    field(form, "url").text = "https://webhook.site/x";
+    field(form, "label").text = "Me";
+    field(form, "hash").text = "def456";
+    field(form, "payload").choice = "ids-only";
+    field(form, "region").text = "eu";
+    field(form, "limit").text = "50";
+    field(form, "verbose").on = true;
+    field(form, "token").text = "s3cret";
+    CHECK(save(form));
+    json disk = saved();
+    CHECK(disk["url"] == "https://webhook.site/x" && disk["label"] == "Me" && disk["hash"] == "def456");
+    CHECK(disk["payload"] == "ids-only" && disk["region"] == "eu" && disk["limit"] == 50 && disk["verbose"] == true);
+    CHECK(!disk.contains("token") && readFile(state).find("s3cret") == std::string::npos);
+    CHECK(store.settings("form-plugin", true)["token"] == "s3cret");
+    CHECK(store.missingSettings("form-plugin").empty());
+
+    // Emptied again: back to the defaults (the stored values go); an empty secret keeps the stored one.
+    auto again = formFor(g_dir / "form-src" / "manifest.json");
+    field(again, "url").text = "https://webhook.site/y";
+    field(again, "payload").choice = std::string{};
+    CHECK(save(again));
+    s = store.settings("form-plugin", true);
+    CHECK(s["url"] == "https://webhook.site/y" && s["hash"] == "abc123" && s["label"].is_null() && s["payload"] == "full");
+    CHECK(s["limit"] == 25 && s["token"] == "s3cret");
+    disk = saved();
+    CHECK(!disk.contains("hash") && !disk.contains("label") && !disk.contains("payload"));
+
+    // Not a number: reported, nothing saved.
+    field(again, "limit").text = "12x";
+    const FormValues bad = formValues(again);
+    CHECK(bad.badNumber == "limit");
+
+    // A field without a key never reaches the store.
+    std::vector<FormField> stray(1);
+    stray[0].setting.type = "string";
+    stray[0].text = "x";
+    CHECK(formValues(stray).values.empty());
 }
 
 // ---- host --------------------------------------------------------------------------------------------------------
@@ -1324,6 +1436,7 @@ int main() {
     testCrypto();
     testManifest();
     testStore();
+    testSettingsForm();
     testRuntime();
     testHost();
     testFetch();

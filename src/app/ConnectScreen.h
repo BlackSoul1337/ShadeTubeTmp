@@ -2,7 +2,8 @@
 // The welcome screen ("Nocturne" hero). Shown as a full-window overlay by the Shell on the first start (until a catalog
 // is picked: Settings::catalogChosen). "YouTube Music ile keşfet" / "MusicBrainz ile keşfet" set that open catalog
 // (Settings::openCatalog) and dismiss the overlay; "Spotify kitaplığını içe aktar…" picks YouTube Music the same way and
-// opens the import of Spotify's data export (app/SpotifyExport).
+// opens the import of Spotify's data export (app/SpotifyExport). The link under them keeps the open catalog and goes to
+// Ayarlar' sync plugins (route settings:syncplugins).
 #include "app/AppContext.h"
 #include "gfx/Text.h"
 #include "ui/Widget.h"
@@ -24,6 +25,7 @@ private:
     ui::Button* ytm_;      // the primary choice
     ui::Button* mb_;       // beside or under it
     ui::Button* import_;   // under "Spotify'dan mı geliyorsun?"
+    ui::Button* plugins_;  // "Eklentilerle senkronizasyon": Ayarlar › Bağlantılar › Senkronizasyon eklentileri
     gfx::Text brand_, tag_, title1_, title2_, subtitle_, stepsHead_, without_;
     gfx::Text steps_[3];
     // Geometry from layout(), for paint(): it follows the window (a 960 DIP minimum, 150 % zoom, long languages). The

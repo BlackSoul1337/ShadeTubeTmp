@@ -585,7 +585,11 @@ void Window::paintTooltip(Canvas& c) {
             hint = resolved;
         }
     }
-    auto layout = gfx::makeLayout(label, gfx::type::caption, 320);
+    // A long tooltip wraps (3 lines at most) instead of ending in "…": the box grows with it.
+    gfx::TextOptions wrap;
+    wrap.wrap = true;
+    wrap.maxLines = 3;
+    auto layout = gfx::makeLayout(label, gfx::type::caption, 360, wrap);
     const gfx::TextMetrics m = gfx::textMetrics(layout.Get());
     gfx::ComPtr<gfx::TextLayout> hintLayout;
     gfx::TextMetrics hm{};
@@ -594,7 +598,8 @@ void Window::paintTooltip(Canvas& c) {
         hintLayout = gfx::makeLayout(hint, gfx::type::monoMeta, 160);
         hm = gfx::textMetrics(hintLayout.Get());
     }
-    const float w = std::ceil(m.width) + (hintLayout ? kHintGap + std::ceil(hm.width) : 0.f) + 20, h = 28;
+    const float w = std::ceil(m.width) + (hintLayout ? kHintGap + std::ceil(hm.width) : 0.f) + 20;
+    const float h = std::max(28.f, std::ceil(m.height) + 12);
     const float x = std::clamp(tip_.anchor.cx() - w * 0.5f, 8.f, widthDip_ - w - 8);
     float y = tip_.anchor.bottom() + 8;
     if (y + h > heightDip_ - 8) y = tip_.anchor.y - 8 - h;

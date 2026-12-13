@@ -80,6 +80,15 @@ public:
         return c;
     }
     float controlWidth() const { return natural_ ? std::max(controlW_, std::ceil(natural_())) : controlW_; }
+    // The control under the text on every screen (a form with long labels: a plugin's settings), and the title wraps
+    // instead of ending in "…".
+    void setStacked(bool on) {
+        forceStack_ = on;
+        gfx::TextOptions o;
+        o.wrap = on;
+        title_.setOptions(o);
+        requestLayout();
+    }
     // A description that changes (a test result): the row grows or shrinks with it.
     void setDescription(std::wstring desc) {
         descAll_.setText(desc);
@@ -88,7 +97,10 @@ public:
         invalidate();
     }
     float preferredHeight(float w) override {
-        if (stacked(w)) return padTop() + 20 + desc_.measure(w).h + 12 + controlH() + padBottom();
+        if (stacked(w)) {   // no description: the control right under the title
+            const float dh = desc_.text().empty() ? -6.f : desc_.measure(w).h;
+            return padTop() + titleH(w) + dh + 12 + controlH() + padBottom();
+        }
         return std::max(gfx::metrics::phone() ? 56.f : 64.f,
                         padTop() + 20 + desc_.measure(w - controlWidth() - gap()).h + padBottom());
     }
@@ -110,8 +122,9 @@ public:
         const auto& col = gfx::colors();
         const float tw = stacked(r.w) ? r.w : r.w - controlWidth() - gap();
         const float top = padTop() - 4;   // the title's line box starts a little above its cap height
-        c.text(title_, {r.x, r.y + top, tw, 20}, col.fgPrimary);
-        c.text(desc_, {r.x, r.y + top + 22, tw, stacked(r.w) || expanded_ ? std::ceil(desc_.measure(tw).h) + 2 : 60.f},
+        const float th = titleH(tw);
+        c.text(title_, {r.x, r.y + top, tw, th}, col.fgPrimary);
+        c.text(desc_, {r.x, r.y + top + th + 2, tw, stacked(r.w) || expanded_ ? std::ceil(desc_.measure(tw).h) + 2 : 60.f},
                col.fgSecondary);
         c.hline(r.x, r.right(), r.bottom() - 1, col.hairSubtle);
         paintChildren(c);
@@ -127,6 +140,7 @@ private:
     // A phone (gfx::metrics::compact()): a control that would leave the text under 60 % of the row goes under it
     // (a toggle stays beside it, like Android's own settings).
     bool stacked(float w) const {
+        if (forceStack_ && control_) return true;
         return gfx::metrics::compact() && control_ && !dynamic_cast<ui::Toggle*>(control_) &&
                w - controlWidth() - gap() < w * 0.6f;
     }
@@ -137,8 +151,11 @@ private:
         const float tw = stacked(r.w) ? r.w : r.w - controlWidth() - gap();
         return descAll_.measure(tw).h > desc_.measure(tw).h + 1;
     }
+    // The title's height: one line, or (setStacked) as many as it wraps to.
+    float titleH(float w) { return forceStack_ ? std::max(20.f, std::ceil(title_.measure(w).h)) : 20.f; }
     gfx::Text title_, desc_;
-    gfx::Text descAll_;       // the whole description, measured to tell whether the 2 lines cut it
+    gfx::Text descAll_;
+    bool forceStack_ = false;       // the whole description, measured to tell whether the 2 lines cut it
     bool expanded_ = false;   // a phone: unfolded by a tap
     float controlW_ = 0;
     ui::Widget* control_ = nullptr;
@@ -309,7 +326,8 @@ void buildProxyRows(ui::Column* c, const std::function<void()>& rebuild);       
 void buildPrivateSessionRows(ui::Column* c, const std::function<void()>& rebuild);    // BAĞLANTILAR (app/PrivateSessionUi.cpp)
 void buildYtmHistoryRows(ui::Column* c, const std::function<void()>& rebuild);       // BAĞLANTILAR (app/YtmHistoryUi.cpp)
 void buildYtmSyncRows(ui::Column* c, const std::function<void()>& rebuild);          // BAĞLANTILAR (app/YtmSyncUi.cpp)
-void buildSyncPluginRows(ui::Column* c, const std::function<void()>& rebuild);      // BAĞLANTILAR (app/SyncPluginsUi.cpp)
+// Returns the section's heading (the deep link "settings:syncplugins" scrolls to it).
+ui::Widget* buildSyncPluginRows(ui::Column* c, const std::function<void()>& rebuild);   // BAĞLANTILAR (app/SyncPluginsUi.cpp)
 void buildAudioFocusRows(ui::Column* c, const std::function<void()>& rebuild);        // OYNATMA   (app/AudioFocusUi.cpp)
 void buildSnoozeSection(ui::Column* c, const std::function<void()>& rebuild);         // KARA LİSTE (app/PlaybackSettings.cpp)
 void buildArtistEventsRows(ui::Column* c, const std::function<void()>& rebuild);      // BAĞLANTILAR (app/ArtistEventsUi.cpp)

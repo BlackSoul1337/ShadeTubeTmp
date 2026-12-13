@@ -3000,7 +3000,6 @@
   "{} bir sayı olmalı.": "{} harus berupa angka.",
   "{} günlüğü": "Log {}",
   "{} kaldırılsın mı?": "Hapus {}?",
-  "{} yüklendi. Açmadan önce ayarlarına göz at.": "{} terpasang. Periksa pengaturannya sebelum menyalakan.",
   "Çıkış yap": "Keluar",
   "Önce eklentiyi aç.": "Nyalakan plugin terlebih dahulu.",
   "{} olay başarısız": {
@@ -3011,5 +3010,10 @@
   },
   "{} olay yeniden denenecek": {
     "other": "{} peristiwa akan dicoba lagi"
-  }
+  },
+  "{} kapalı yüklendi: ayarlarına bak, eklentiyi aç ve «Giriş yap»a bas.": "{} dipasang dalam keadaan mati: periksa pengaturannya, nyalakan, lalu tekan “Masuk”.",
+  "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Dipasang dalam keadaan mati. Periksa pengaturannya, nyalakan, lalu tekan “Masuk”.",
+  "Eklentilerle senkronizasyon": "Sinkronkan dengan plugin",
+  "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Kirim suka dan playlist-mu ke layanan lain dengan plugin.",
+  "Eklentilere git": "Buka plugin"
 }

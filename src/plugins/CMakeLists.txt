@@ -4,6 +4,7 @@ add_library(st_plugins STATIC
     Host.cpp Host.h
     Manifest.cpp Manifest.h
     Runtime.cpp Runtime.h
+    SettingsForm.cpp SettingsForm.h
     Store.cpp Store.h
     WebView.cpp WebView.h
     Zip.cpp Zip.h

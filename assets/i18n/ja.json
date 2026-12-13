@@ -3000,7 +3000,6 @@
   "{} bir sayı olmalı.": "{} には数値を入力してください。",
   "{} günlüğü": "{} のログ",
   "{} kaldırılsın mı?": "{} を削除しますか?",
-  "{} yüklendi. Açmadan önce ayarlarına göz at.": "{} をインストールしました。オンにする前に設定を確認してください。",
   "Çıkış yap": "サインアウト",
   "Önce eklentiyi aç.": "先にプラグインをオンにしてください。",
   "{} olay başarısız": {
@@ -3011,5 +3010,10 @@
   },
   "{} olay yeniden denenecek": {
     "other": "{} 件のイベントを再試行します"
-  }
+  },
+  "{} kapalı yüklendi: ayarlarına bak, eklentiyi aç ve «Giriş yap»a bas.": "{} はオフの状態でインストールされました。設定を確認してオンにし、「ログイン」を押してください。",
+  "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "オフの状態でインストールされました。設定を確認してオンにし、「ログイン」を押してください。",
+  "Eklentilerle senkronizasyon": "プラグインで同期",
+  "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "プラグインで、いいねとプレイリストを別のサービスに送ります。",
+  "Eklentilere git": "プラグインへ"
 }

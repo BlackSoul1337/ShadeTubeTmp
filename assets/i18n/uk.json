@@ -3635,7 +3635,6 @@
   "{} bir sayı olmalı.": "{}: потрібне число.",
   "{} günlüğü": "Логи: {}",
   "{} kaldırılsın mı?": "Видалити {}?",
-  "{} yüklendi. Açmadan önce ayarlarına göz at.": "{} встановлено. Перевір налаштування, перш ніж вмикати.",
   "Çıkış yap": "Вийти",
   "Önce eklentiyi aç.": "Спершу увімкни плагін.",
   "{} olay başarısız": {
@@ -3655,5 +3654,10 @@
     "few": "{} події буде надіслано знову",
     "many": "{} подій буде надіслано знову",
     "other": "{} події буде надіслано знову"
-  }
+  },
+  "{} kapalı yüklendi: ayarlarına bak, eklentiyi aç ve «Giriş yap»a bas.": "{} встановлено вимкненим: перевір налаштування, увімкни його й натисни «Увійти».",
+  "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Встановлено вимкненим. Перевір налаштування, увімкни плагін і натисни «Увійти».",
+  "Eklentilerle senkronizasyon": "Синхронізація через плагіни",
+  "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Надсилай вподобання й плейлисти до іншого сервісу за допомогою плагіна.",
+  "Eklentilere git": "До плагінів"
 }

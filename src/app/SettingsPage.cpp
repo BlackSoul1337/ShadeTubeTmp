@@ -129,6 +129,11 @@ public:
     // "settings:appearance".
     explicit SettingsPage(std::string route = {}) : route_(std::move(route)) {
         // A phone shows Ayarlar as a list of categories, each opening its own page (the route names it).
+        // "syncplugins" (the welcome screen's and the import's link): Bağlantılar, scrolled to its sync plugins.
+        if (route_ == "syncplugins") {
+            route_ = "connections";
+            anchorSyncPlugins_ = true;
+        }
         subpage_ = gfx::metrics::phone() && isCardId(route_);
         if (isCardId(route_) && !subpage_) {
             focus_ = route_;
@@ -188,6 +193,10 @@ public:
             if (!focus_.empty()) {
                 if (auto* k = findCard(focus_); k && k->visible()) scroll_->scrollTo(std::max(0.f, contentY(k) - 24), false);
                 focus_.clear();
+            }
+            if (anchorSyncPlugins_ && syncPluginsHeading_) {
+                scroll_->scrollTo(std::max(0.f, contentY(syncPluginsHeading_) - 24), false);
+                anchorSyncPlugins_ = false;
             }
             if (devScroll_ >= 0) {
                 scroll_->scrollTo(scroll_->scrollY() + devScroll_, false);
@@ -305,6 +314,7 @@ private:
         builtWithTray_ = Tray::shownInDesktop();
 #endif
         filter_.forget();   // the old cards and rows die with the rebuild
+        syncPluginsHeading_ = nullptr;
         cards_->clearChildren();
         cardList_.clear();
         ui::Column* c = nullptr;
@@ -335,6 +345,13 @@ private:
                 auto* btn = imp->control<Button>(160.f, ButtonKind::Secondary, tr(L"İçe aktar…"), "library");
                 btn->onClick = [] { spotify_export::openImport(); };
             }
+            // Sync plugins live in Bağlantılar: a way there from the import (route "syncplugins" scrolls to them).
+            auto* plug = c->add<SettingRow>(tr(L"Eklentilerle senkronizasyon"),
+                                            tr(L"Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder."));
+            auto* go = plug->control<Button>(160.f, ButtonKind::Link, tr(L"Eklentilere git"), "arrow-forward");
+            go->onClick = [] {
+                if (ctx().router) ctx().router->navigate({RouteKind::Settings, "syncplugins"});
+            };
         }
 
         c = card("connections", "link", tr(L"Bağlantılar"), tr(L"Last.fm ve ListenBrainz scrobble, YouTube Music geçmişi, Discord durumu, proxy"));
@@ -905,7 +922,7 @@ private:
 
         buildYtmHistoryRows(c, rebuilder());   // the YouTube Music history (app/YtmHistoryUi.cpp)
         buildYtmSyncRows(c, rebuilder());      // its sync of likes and playlists (app/YtmSyncUi.cpp)
-        buildSyncPluginRows(c, rebuilder());   // sync plugins: install, status, settings (app/SyncPluginsUi.cpp)
+        syncPluginsHeading_ = buildSyncPluginRows(c, rebuilder());   // sync plugins: install, status, settings (app/SyncPluginsUi.cpp)
 
 #ifndef __ANDROID__   // Discord Rich Presence talks to the desktop client over its local IPC socket
         settingsSubheading(c, L"Discord");
@@ -1053,6 +1070,8 @@ private:
 
     std::string route_;               // the deep link this page was opened with ("" = none)
     std::string focus_;               // card to jump to at the next paint
+    bool anchorSyncPlugins_ = false;  // route "syncplugins": the sync plugins' heading in Bağlantılar, at the next paint
+    ui::Widget* syncPluginsHeading_ = nullptr;   // set by build()
     bool openedByLink_ = false;       // the deep link opened its card (it was closed)
     float devScroll_ = -1;            // SHADETUBE_SETTINGS_SCROLL, applied at the first paint
     ui::Box* top_ = nullptr;          // title, "Tümünü aç", search box

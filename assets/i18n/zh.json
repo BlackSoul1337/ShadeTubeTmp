@@ -3204,7 +3204,6 @@
   "{} bir sayı olmalı.": "{} 必须是数字。",
   "{} günlüğü": "{} 日志",
   "{} kaldırılsın mı?": "要移除 {} 吗？",
-  "{} yüklendi. Açmadan önce ayarlarına göz at.": "已安装 {}。开启前请检查其设置。",
   "Çıkış yap": "退出登录",
   "Önce eklentiyi aç.": "请先开启插件。",
   "{} olay başarısız": {
@@ -3215,5 +3214,10 @@
   },
   "{} olay yeniden denenecek": {
     "other": "将重试 {} 个事件"
-  }
+  },
+  "{} kapalı yüklendi: ayarlarına bak, eklentiyi aç ve «Giriş yap»a bas.": "{} 已以关闭状态安装：请检查设置，开启插件后点按“登录”。",
+  "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "已以关闭状态安装。请检查设置，开启插件后点按“登录”。",
+  "Eklentilerle senkronizasyon": "通过插件同步",
+  "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "用插件把你的点赞和播放列表发送到其他服务。",
+  "Eklentilere git": "前往插件"
 }

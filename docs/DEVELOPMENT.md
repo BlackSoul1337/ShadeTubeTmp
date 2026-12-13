@@ -6502,11 +6502,19 @@ is the sample for authors (a generic webhook).
   (account from `getStatus`, waiting / failed events, missing settings, the last error) and "Yönet": Ayarlar (built
   from `settings_schema`: text, secret (masked, empty keeps the stored one), number, boolean, select), Giriş yap /
   Çıkış yap, Şimdi senkronize et, Başarısız olayları yeniden dene, Günlük (the last 60 lines), Kaldır (confirmed).
+  The settings dialog keeps a copy of each field (`plugins::FormField`; `plugins::formValues` turns the controls into
+  `Store::setSettings`' values: empty text or no choice = back to the default) and puts text / select controls under
+  their wrapping label. Signed out, "Giriş yap" sits beside "Yönet" (turned off or with settings missing it says what
+  to do first); the status shows the last error's first line only (the whole message is in Günlük); a plugin installed
+  in this run says it was installed turned off and what to do next until it is turned on. The welcome screen's link
+  and Katalog's "Eklentilere git" open the route `settings:syncplugins` (Bağlantılar, scrolled to this section). The
+  Windows sign-in window follows the app's theme (`DWMWA_USE_IMMERSIVE_DARK_MODE`, frame and background colors).
 - **Not yet**: `host.storage.get / set` is plain text on disk (tokens go through `setSecret`); the runner has no test
   of its own (it needs the app's dispatcher and outbox; the sample's test covers the plugin side).
 - **Test**: `plugins_test` (crypto vectors, manifests, install from a folder and a zip with unsafe packages refused,
   sealed settings and `host.storage` secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap,
-  the host API, fetch against a local server with its redirects, an address refused at connect time, a hung request
+  the settings form (select and string fields at their defaults, changed and emptied, what `state.json` holds), the
+  host API, fetch against a local server with its redirects, an address refused at connect time, a hung request
   cancelled, `host.webview` over a fake view, the webhook sample against a local server: signed batch, ids kept, 503 ->
   retry with Retry-After, 400 -> failed, signed out -> retry); `pluginwebview_test`
   (the real view on local pages: user agent and viewport seen by the page, a hidden page not `document.hidden`,

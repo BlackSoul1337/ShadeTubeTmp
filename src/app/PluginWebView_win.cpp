@@ -21,8 +21,11 @@
 #include "core/Log.h"
 #include "core/Proxy.h"
 #include "core/Utf.h"
+#include "gfx/Theme.h"
 
 #include <windows.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 #include <wrl.h>
 // <wrl.h> must precede <WebView2.h>
 #include <WebView2.h>
@@ -70,6 +73,25 @@ ATOM registerClass(const wchar_t* name, WNDPROC proc) {
     wc.lpszClassName = name;
     wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
     return RegisterClassExW(&wc);
+}
+
+// The login window in the app's theme: a dark title bar and frame (DWMWA_USE_IMMERSIVE_DARK_MODE) and the app's
+// background behind the page while it loads, instead of a white strip next to the dark main window.
+void applyFrame(HWND h) {
+    const BOOL dark = gfx::Theme::get().isLight() ? FALSE : TRUE;
+    DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
+    const auto bg = gfx::colors().bgBase;
+    const COLORREF color = RGB(static_cast<int>(bg.r * 255), static_cast<int>(bg.g * 255), static_cast<int>(bg.b * 255));
+    DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &color, sizeof color);   // Windows 11; ignored before
+    DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, &color, sizeof color);
+    static HBRUSH brush = nullptr;
+    static COLORREF brushColor = 0;
+    if (!brush || brushColor != color) {
+        if (brush) DeleteObject(brush);
+        brush = CreateSolidBrush(color);
+        brushColor = color;
+    }
+    SetClassLongPtrW(h, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(brush));
 }
 
 // The browser arguments of a plugin's profile: the app's proxy, and no occlusion tracking / background throttling (an
@@ -135,6 +157,7 @@ private:
             hwnd_ = CreateWindowExW(0, kClassName, title.c_str(), WS_OVERLAPPEDWINDOW, center.x - w / 2, center.y - h / 2, w, h,
                                     parent_, nullptr, GetModuleHandleW(nullptr), this);
             if (!hwnd_) return false;
+            applyFrame(hwnd_);
             if (parent_) EnableWindow(parent_, FALSE);   // modal
             ShowWindow(hwnd_, SW_SHOW);
             UpdateWindow(hwnd_);

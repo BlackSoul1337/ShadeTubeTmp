@@ -3351,7 +3351,6 @@
   "{} bir sayı olmalı.": "{} must be a number.",
   "{} günlüğü": "{} log",
   "{} kaldırılsın mı?": "Remove {}?",
-  "{} yüklendi. Açmadan önce ayarlarına göz at.": "{} is installed. Check its settings before you turn it on.",
   "Çıkış yap": "Sign out",
   "Önce eklentiyi aç.": "Turn the plugin on first.",
   "{} olay başarısız": {
@@ -3365,5 +3364,10 @@
   "{} olay yeniden denenecek": {
     "one": "{} event will be retried",
     "other": "{} events will be retried"
-  }
+  },
+  "{} kapalı yüklendi: ayarlarına bak, eklentiyi aç ve «Giriş yap»a bas.": "{} was installed turned off: check its settings, turn it on and press “Sign in”.",
+  "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Installed turned off. Check its settings, turn it on and press “Sign in”.",
+  "Eklentilerle senkronizasyon": "Sync with plugins",
+  "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Send your likes and playlists to another service with a plugin.",
+  "Eklentilere git": "Go to plugins"
 }
