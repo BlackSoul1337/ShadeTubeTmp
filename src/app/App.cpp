@@ -286,6 +286,13 @@ App::App(LaunchOptions options) : options_(std::move(options)) {
         return w->gtkWindow();
 #endif
     }));
+#ifdef _WIN32
+    setPluginWebViewFrame([] {
+        const auto bg = gfx::colors().bgBase;
+        auto byte = [](float v) { return static_cast<unsigned>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
+        return PluginWebViewFrame{!gfx::Theme::get().isLight(), byte(bg.r) << 16 | byte(bg.g) << 8 | byte(bg.b)};
+    });
+#endif
     // The phone layout from the first page on (Shell::layout switches it when the window's width crosses 600 DIPs).
 #ifdef __ANDROID__
     gfx::metrics::setCompact(android::callBool("isPhone", "()Z"));

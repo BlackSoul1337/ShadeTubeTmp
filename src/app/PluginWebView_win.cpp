@@ -21,7 +21,6 @@
 #include "core/Log.h"
 #include "core/Proxy.h"
 #include "core/Utf.h"
-#include "gfx/Theme.h"
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -75,13 +74,19 @@ ATOM registerClass(const wchar_t* name, WNDPROC proc) {
     return RegisterClassExW(&wc);
 }
 
-// The login window in the app's theme: a dark title bar and frame (DWMWA_USE_IMMERSIVE_DARK_MODE) and the app's
-// background behind the page while it loads, instead of a white strip next to the dark main window.
+std::function<PluginWebViewFrame()>& frameStyle() {
+    static std::function<PluginWebViewFrame()> f;
+    return f;
+}
+
+// The login window in the app's theme (setPluginWebViewFrame): a dark title bar and frame and the app's background
+// behind the page while it loads, instead of a white strip next to the dark main window.
 void applyFrame(HWND h) {
-    const BOOL dark = gfx::Theme::get().isLight() ? FALSE : TRUE;
+    if (!frameStyle()) return;
+    const PluginWebViewFrame f = frameStyle()();
+    const BOOL dark = f.dark ? TRUE : FALSE;
     DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
-    const auto bg = gfx::colors().bgBase;
-    const COLORREF color = RGB(static_cast<int>(bg.r * 255), static_cast<int>(bg.g * 255), static_cast<int>(bg.b * 255));
+    const COLORREF color = RGB((f.rgb >> 16) & 0xFF, (f.rgb >> 8) & 0xFF, f.rgb & 0xFF);
     DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &color, sizeof color);   // Windows 11; ignored before
     DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, &color, sizeof color);
     static HBRUSH brush = nullptr;
@@ -469,6 +474,8 @@ private:
 };
 
 } // namespace
+
+void setPluginWebViewFrame(std::function<PluginWebViewFrame()> frame) { frameStyle() = std::move(frame); }
 
 std::shared_ptr<plugins::WebViewBackend> makePluginWebView(std::function<void*()> parentWindow) {
     return std::make_shared<Backend>(std::move(parentWindow));

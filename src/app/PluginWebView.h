@@ -25,4 +25,14 @@ namespace st::app {
 // (HWND / GtkWindow*) when a view opens: visible views are modal over it, hidden ones hand the focus back to it.
 std::shared_ptr<plugins::WebViewBackend> makePluginWebView(std::function<void*()> parentWindow);
 
+#ifdef _WIN32
+// The sign-in window's frame in the app's theme: a dark title bar (DWMWA_USE_IMMERSIVE_DARK_MODE) and its frame and
+// background in `rgb` (0xRRGGBB). Asked each time a visible view opens; unset = the system's frame.
+struct PluginWebViewFrame {
+    bool dark = false;
+    unsigned rgb = 0xFFFFFF;
+};
+void setPluginWebViewFrame(std::function<PluginWebViewFrame()> frame);
+#endif
+
 } // namespace st::app
