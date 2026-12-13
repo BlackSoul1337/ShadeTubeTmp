@@ -331,13 +331,13 @@ HttpResponse sendLimited(HttpRequest request, const Limits& limits, const Cancel
         if (response.isSuccessStatusCode() && limits.accept && !limits.accept(type))
             throw std::runtime_error(std::format("unexpected content type \"{}\"", type));
         // A HEAD answer, 204 and 304 have no body whatever Content-Length says.
-        const bool body = request.method != "HEAD" && response.statusCode != 204 && response.statusCode != 304;
+        const bool hasBody = request.method != "HEAD" && response.statusCode != 204 && response.statusCode != 304;
         if (const std::wstring len = queryHeader(req, WINHTTP_QUERY_CONTENT_LENGTH);
-            body && !len.empty() && _wtoi64(len.c_str()) > static_cast<int64_t>(limits.maxBytes))
+            hasBody && !len.empty() && _wtoi64(len.c_str()) > static_cast<int64_t>(limits.maxBytes))
             throw std::runtime_error("response too large");
 
         char buf[16384];
-        for (; body;) {
+        for (; hasBody;) {
             ct.throwIfCancellationRequested();
             if (reads && quitting()) throw OperationCanceledException();
             t = left("read");
