@@ -3659,5 +3659,29 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Установлен выключенным. Проверь настройки, включи плагин и нажми «Войти».",
   "Eklentilerle senkronizasyon": "Синхронизация через плагины",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Отправляй лайки и плейлисты в другой сервис с помощью плагина.",
-  "Eklentilere git": "К плагинам"
+  "Eklentilere git": "К плагинам",
+  "Çıkış yapılıyor…": "Выход…",
+  "Kitaplık alınıyor…": "Загрузка медиатеки…",
+  "{} sayfa": {
+    "one": "{} страница",
+    "few": "{} страницы",
+    "many": "{} страниц",
+    "other": "{} страниц"
+  },
+  "Kitaplık alımını durdur": "Остановить загрузку медиатеки",
+  "Kitaplığı al": "Загрузить библиотеку",
+  "Önce giriş yap.": "Сначала войди.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "Выйти из аккаунта и очистить сессию браузера?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "Выход из аккаунта {}: cookie и данные сайтов плагина удаляются. При следующем входе форма откроется пустой. Медиатека не меняется.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "Добавляет лайки и плейлисты из сервиса плагина в твою медиатеку. Обратно они не отправляются.",
+  "{} yeni çalma listesi": {
+    "one": "{} новый плейлист",
+    "few": "{} новых плейлиста",
+    "many": "{} новых плейлистов",
+    "other": "{} новых плейлистов"
+  },
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "Загрузка медиатеки остановлена. Добавлено: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "Медиатека загружена не полностью ({}). Добавлено: {}",
+  "Kitaplık alındı: {}": "Медиатека загружена: {}",
+  "Kitaplığı içe aktar…": "Импорт медиатеки…"
 }

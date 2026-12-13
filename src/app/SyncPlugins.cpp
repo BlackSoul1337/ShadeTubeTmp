@@ -1,7 +1,11 @@
 #include "app/SyncPlugins.h"
 
 #include "app/AppContext.h"
+#include "app/CatalogMatch.h"
 #include "app/LibrarySync.h"
+#include "app/Source.h"
+#include "core/I18n.h"
+#include "core/Utf.h"
 #include "core/Async.h"
 #include "core/Dispatcher.h"
 #include "core/Log.h"
@@ -15,6 +19,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <format>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -88,6 +94,13 @@ public:
         }
     }
     bool has(std::string_view method) { return runtime()->has(method); }
+    // The plugin's browser profile (cookies, site storage, its Android profile): after a sign-out, so the next sign-in
+    // starts at an empty form. Nothing to do for a plugin without "webview".
+    void clearWebView() {
+        const auto installed = store().get(id_);
+        if (!installed || !installed->manifest.webview || !plugins::webViewBackend()) return;
+        runtime()->host().webviewClear(YoutubeExplode::CancellationToken{});
+    }
 
 private:
     std::shared_ptr<plugins::Runtime> runtime() {
@@ -144,6 +157,13 @@ private:
     std::thread thread_;
 };
 
+struct PullJob {
+    std::atomic<bool> cancelled{false};
+    YoutubeExplode::CancellationTokenSource cts;   // the catalog matching
+    std::mutex m;
+    Pull view;                                       // guarded by m
+};
+
 struct Plugin {
     std::string id;
     std::shared_ptr<Worker> worker;
@@ -154,6 +174,8 @@ struct Plugin {
     bool again = false;      // a sync was asked for while a call ran
     uint64_t timer = 0;
     bool removing = false;
+    std::shared_ptr<PullJob> pull;
+    std::optional<PullSummary> lastPull;
 };
 
 struct State {
@@ -321,16 +343,35 @@ void runCall(const std::string& id, const std::string& method) {
     if (!p || !p->busy.empty()) return;
     p->busy = method == "getStatus" ? "status" : method;
     p->callError.clear();
+    if (method == "logout") p->status = {};   // not "signed in" while it signs out
     notify();
     worker(*p).post([id, method](Worker& w) {
         std::optional<Status> status;
         std::string error;
         try {
-            if (method != "getStatus") {
-                if (!w.has(method)) throw std::runtime_error("the plugin has no " + method + "()");
-                w.call(method);
+            if (method == "logout") {
+                // The script's own sign-out (when it has one), then its browser session, then the status at once:
+                // the card turns to "signed out" without a restart.
+                std::string scriptError;
+                try {
+                    if (w.has("logout")) w.call("logout");
+                } catch (...) {
+                    scriptError = what(std::current_exception());
+                }
+                try {
+                    w.clearWebView();
+                } catch (const std::exception& e) {
+                    if (scriptError.empty()) scriptError = std::string("clearing its browser session: ") + e.what();
+                }
+                if (w.has("getStatus")) status = parseStatus(w.call("getStatus"));
+                if (!scriptError.empty()) throw std::runtime_error(scriptError);
+            } else {
+                if (method != "getStatus") {
+                    if (!w.has(method)) throw std::runtime_error("the plugin has no " + method + "()");
+                    w.call(method);
+                }
+                if (w.has("getStatus")) status = parseStatus(w.call("getStatus"));
             }
-            if (w.has("getStatus")) status = parseStatus(w.call("getStatus"));
         } catch (...) {
             error = what(std::current_exception());
         }
@@ -385,6 +426,142 @@ void recorded() {
     });
 }
 
+// ---- Library pull ----------------------------------------------------------------------------------------------
+
+// app::Library as a pull writes to it.
+class LibraryTarget : public libpull::Target {
+public:
+    const std::vector<catalog::Track>& liked() const override { return lib().liked(); }
+    bool isLiked(const std::string& id) const override { return lib().isLiked(id); }
+    bool hasPlaylist(const std::string& id) const override { return lib().playlist(id) != nullptr; }
+    const std::vector<catalog::Track>* playlistTracks(const std::string& id) const override { return lib().playlistTracks(id); }
+    int likeAll(const std::vector<catalog::Track>& tracks) override { return lib().likeAll(tracks); }
+    std::string createPlaylist(const std::string& name, const std::string& description) override {
+        const std::string id = lib().createPlaylist(name.empty() ? tr(L"Adsız çalma listesi") : toWide(name));
+        if (!description.empty()) lib().setPlaylistDescription(id, toWide(description));
+        return id;
+    }
+    int addToPlaylist(const std::string& id, const std::vector<catalog::Track>& tracks) override {
+        return lib().addToPlaylist(id, tracks);
+    }
+    void pauseSync(bool paused) override { lib().pauseSync(paused); }
+
+private:
+    static Library& lib() { return ctx().library; }
+};
+
+// Runs `fn` on the UI thread and waits for it (a pull's worker: the library is the UI thread's).
+template <class T>
+T onUi(std::function<T()> fn) {
+    auto task = std::make_shared<std::packaged_task<T()>>(std::move(fn));
+    auto result = task->get_future();
+    Dispatcher::post([task] { (*task)(); });
+    return result.get();
+}
+
+catmatch::Catalog activeCatalog() {
+    return source::active() == source::Catalog::YouTubeMusic ? catmatch::Catalog::YouTubeMusic : catmatch::Catalog::MusicBrainz;
+}
+
+void pullDone(const std::string& id, const libpull::Outcome& o) {
+    Plugin* p = find(id);
+    if (!p) return;
+    p->busy.clear();
+    p->pull.reset();
+    PullSummary sum;
+    sum.totals = o.totals;
+    sum.finished = o.finished;
+    sum.cancelled = o.cancelled;
+    sum.error = o.capped ? "stopped after " + std::to_string(libpull::kMaxPages) + " pages" : o.error;
+    p->lastPull = sum;
+    const std::string line = std::format("pull: {} page(s), {} liked, {} new list(s), {} song(s) into lists, {} skipped{}{}",
+                                         o.pages, o.totals.liked, o.totals.playlistsNew, o.totals.playlistSongs,
+                                         o.totals.skipped, o.cancelled ? ", cancelled" : "",
+                                         sum.error.empty() ? "" : ": " + sum.error);
+    p->logs->add(sum.error.empty() ? "info" : "error", line);
+    ST_LOG_INFO(kTag, "{}: {}", id, line);
+    if (!sum.error.empty()) p->callError = "pullLibrary: " + sum.error;
+    const std::wstring totals = i18n::plural(L"{} beğenilen şarkı", o.totals.liked) + L" · " +
+                                i18n::plural(L"{} yeni çalma listesi", o.totals.playlistsNew) + L" · " +
+                                i18n::plural(L"{} şarkı listelere eklendi", o.totals.playlistSongs);
+    if (o.cancelled) toast(i18n::format(tr(L"Kitaplık alımı durduruldu. Eklenenler: {}"), {totals}));
+    else if (!sum.error.empty()) toast(i18n::format(tr(L"Kitaplık tam alınamadı ({}). Eklenenler: {}"), {toWide(sum.error), totals}), true);
+    else toast(i18n::format(tr(L"Kitaplık alındı: {}"), {totals}));
+    notify();
+    if (p->again) {
+        p->again = false;
+        kick(id);
+    } else {
+        schedule(*p);
+    }
+}
+
+void startPull(const std::string& id) {
+    Plugin* p = find(id);
+    auto* ob = libsync::outbox();
+    if (!p || !ob || !ob->hasPlugin(id) || !p->busy.empty()) return;
+    auto job = std::make_shared<PullJob>();
+    job->view.running = true;
+    p->pull = job;
+    p->busy = "pull";
+    p->callError.clear();
+    cancelTimer(*p);
+    notify();
+    const catmatch::Catalog catalog = activeCatalog();
+    worker(*p).post([id, job, catalog](Worker& w) {
+        libpull::Run run;
+        run.call = [&w](const json& options) { return w.call("pullLibrary", json::array({options})); };
+        run.cancelled = [job] { return job->cancelled.load(); };
+        run.onPage = [id, job](const libpull::Page& page, int n) {
+            {
+                std::lock_guard lock(job->m);
+                job->view.pages = n;
+                job->view.progress = page.progress;
+            }
+            Dispatcher::post([] { notify(); });
+        };
+        run.write = [id, job, catalog](const libpull::Page& page) -> libpull::Totals {
+            // The songs no local copy stands for (UI thread: the library), matched here, then written (UI thread).
+            auto wanted = onUi<std::vector<libpull::PullTrack>>([&] {
+                auto* box = libsync::outbox();
+                if (!box || !box->hasPlugin(id)) return std::vector<libpull::PullTrack>{};
+                LibraryTarget target;
+                return libpull::Importer(target, *box->mappings(id)).wanted(page);
+            });
+            std::unordered_map<std::string, catalog::Track> matched;
+            if (!wanted.empty()) {
+                std::vector<svc::Song> songs;
+                songs.reserve(wanted.size());
+                for (const auto& t : wanted) {
+                    svc::Song s;
+                    s.title = t.title;
+                    s.artists = t.artists;
+                    s.album = t.album;
+                    s.durationMs = t.durationMs;
+                    s.serviceId = t.externalId;
+                    s.addedAt = t.addedAtMs / 1000;
+                    songs.push_back(std::move(s));
+                }
+                catmatch::Counters counters;
+                auto results = catmatch::matchAll(songs, catalog, counters, job->cts.token());
+                for (size_t i = 0; i < results.size() && i < wanted.size(); ++i) matched.emplace(wanted[i].key(), std::move(results[i].track));
+            }
+            if (job->cancelled) throw std::runtime_error("cancelled");
+            return onUi<libpull::Totals>([&] {
+                auto* box = libsync::outbox();
+                if (!box || !box->hasPlugin(id)) return libpull::Totals{};
+                LibraryTarget target;
+                const libpull::Totals t = libpull::writePage(page, matched, target, *box, id);
+                libsync::markDirty();
+                ctx().library.notify();
+                return t;
+            });
+        };
+        const libpull::Outcome outcome = libpull::run(run);
+        Dispatcher::post([id, outcome] { pullDone(id, outcome); });
+    });
+}
+
 Plugin& entry(const std::string& id) {
     Plugin& p = g().plugins[id];
     p.id = id;
@@ -428,6 +605,10 @@ void init() {
         st.shuttingDown = true;
         for (auto& [id, p] : st.plugins) {
             cancelTimer(p);
+            if (p.pull) {
+                p.pull->cancelled = true;
+                p.pull->cts.cancel();
+            }
             if (p.worker) p.worker->cancel();
         }
         // The workers are left to end with the process (a call that was cancelled returns at once; its batch is
@@ -448,6 +629,13 @@ std::optional<Info> get(const std::string& id) {
     info.status = p->status;
     info.busy = p->busy;
     info.missingSettings = store().missingSettings(id);
+    const auto& caps = info.installed.manifest.capabilities;
+    info.canPull = std::find(caps.begin(), caps.end(), "library.pull") != caps.end();
+    if (p->pull) {
+        std::lock_guard lock(p->pull->m);
+        info.pull = p->pull->view;
+    }
+    info.lastPull = p->lastPull;
     if (auto* ob = libsync::outbox()) {
         info.counts = ob->counts(id);
         info.lastError = ob->lastError(id);
@@ -493,6 +681,10 @@ void remove(const std::string& id) {
     Plugin* p = find(id);
     if (!p) return;
     p->removing = true;
+    if (p->pull) {
+        p->pull->cancelled = true;
+        p->pull->cts.cancel();
+    }
     p->busy = "remove";
     cancelTimer(*p);
     retire(*p);
@@ -562,6 +754,21 @@ void syncNow(const std::string& id) {
     ob->retryNow(id, libsync::nowMs());
     kick(id);
     notify();
+}
+
+void pullLibrary(const std::string& id) {
+    const auto info = get(id);
+    if (!info || !info->canPull || !info->busy.empty() || !info->installed.enabled || !info->missingSettings.empty()) return;
+    if (!(info->status.known && info->status.authenticated)) return;
+    startPull(id);
+}
+
+void cancelPull(const std::string& id) {
+    Plugin* p = find(id);
+    if (!p || !p->pull) return;
+    p->pull->cancelled = true;
+    p->pull->cts.cancel();
+    if (p->worker) p->worker->cancel();   // the page's call under way
 }
 
 void login(const std::string& id) { runCall(id, "login"); }

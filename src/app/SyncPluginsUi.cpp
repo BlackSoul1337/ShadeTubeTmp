@@ -1,6 +1,7 @@
 // Ayarlar › Bağlantılar › Senkronizasyon eklentileri (docs/DEVELOPMENT.md 3.99): install a plugin (a .zip, or a folder's
 // manifest.json on the desktop), and for each installed one its switch, its status (account, waiting and failed events,
-// the last error) and its actions: settings (built from its settings_schema), sign in / out, sync now, logs, retry the
+// the last error) and its actions: settings (built from its settings_schema), sign in / out (out also clears its browser
+// session, after a confirmation), "Kitaplığı al" (library.pull, with its progress and a stop), sync now, logs, retry the
 // failed events, remove. The runner is app/SyncPlugins.
 #include "app/AppContext.h"
 #include "app/SettingsWidgets.h"
@@ -121,6 +122,16 @@ std::wstring statusText(const sp::Info& i) {
     if (i.busy == "sync") lines.push_back(tr(L"Senkronize ediliyor…"));
     else if (i.busy == "login") lines.push_back(tr(L"Giriş penceresi açık…"));
     else if (i.busy == "remove") lines.push_back(tr(L"Kaldırılıyor…"));
+    else if (i.busy == "logout") lines.push_back(tr(L"Çıkış yapılıyor…"));
+    else if (i.busy == "pull") {
+        std::wstring line = tr(L"Kitaplık alınıyor…");
+        if (!i.pull.progress.label.empty()) line += L" " + wide(i.pull.progress.label);
+        if (i.pull.progress.total > 0)
+            line += L" (" + std::to_wstring(i.pull.progress.done) + L"/" + std::to_wstring(i.pull.progress.total) + L")";
+        else if (i.pull.pages > 0)
+            line += L" · " + i18n::plural(L"{} sayfa", i.pull.pages);
+        lines.push_back(std::move(line));
+    }
     if (!i.installed.enabled) {
         lines.push_back(freshInstalls().count(i.installed.manifest.id)
                             ? tr(L"Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.")
@@ -317,14 +328,35 @@ void confirmRemove(const std::string& id) {
                         tr(L"Kaldır"), [id] { sp::remove(id); }, true);
 }
 
+void confirmLogout(const std::string& id) {
+    const auto info = sp::get(id);
+    if (!info) return;
+    ui::Dialog::confirm(ctx().window, tr(L"Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?"),
+                        i18n::format(tr(L"{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki "
+                                        L"girişte giriş formu boş açılır. Kitaplığın değişmez."),
+                                     {wide(info->installed.manifest.name)}),
+                        tr(L"Çıkış yap"), [id] { sp::logout(id); }, true);
+}
+
 std::vector<ui::MenuItem> actions(const sp::Info& i) {
     const std::string id = i.installed.manifest.id;
     const bool idle = i.busy.empty();
     std::vector<ui::MenuItem> items;
-    items.push_back({tr(L"Ayarlar"), "settings", {}, [id] { openSettings(id); }});
     const bool on = i.installed.enabled;
-    if (i.status.known && i.status.authenticated) {
-        ui::MenuItem out{tr(L"Çıkış yap"), "logout", {}, [id] { sp::logout(id); }};
+    const bool signedIn = i.status.known && i.status.authenticated;
+    if (i.canPull) {
+        if (i.busy == "pull") {
+            items.push_back({tr(L"Kitaplık alımını durdur"), "close", {}, [id] { sp::cancelPull(id); }});
+        } else {
+            ui::MenuItem pull{tr(L"Kitaplığı al"), "download", {}, [id] { sp::pullLibrary(id); }};
+            pull.enabled = idle && on && signedIn && i.missingSettings.empty();
+            if (!signedIn) pull.tooltip = tr(L"Önce giriş yap.");
+            items.push_back(std::move(pull));
+        }
+    }
+    items.push_back({tr(L"Ayarlar"), "settings", {}, [id] { openSettings(id); }});
+    if (signedIn) {
+        ui::MenuItem out{tr(L"Çıkış yap"), "logout", {}, [id] { confirmLogout(id); }};
         out.enabled = idle && on;
         items.push_back(std::move(out));
     } else {
@@ -401,12 +433,20 @@ void loginOrExplain(const std::string& id) {
     sp::login(id);
 }
 
-// The actions row's control: [Giriş yap] [Yönet ▾], right-aligned.
+// The actions row's control, right-aligned: signed out [Giriş yap] [Yönet ▾]; signed in [Kitaplığı al] [Çıkış yap]
+// [Yönet ▾] (Kitaplığı al only with "library.pull"; [Durdur] while it runs).
 class PluginButtons : public ui::Widget {
 public:
     explicit PluginButtons(const std::string& id) {
         login_ = add<Button>(ButtonKind::Primary, tr(L"Giriş yap"), "user");
         login_->onClick = [id] { loginOrExplain(id); };
+        pull_ = add<Button>(ButtonKind::Primary, tr(L"Kitaplığı al"), "download");
+        pull_->onClick = [id] { sp::pullLibrary(id); };
+        pull_->setTooltip(tr(L"Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez."));
+        stop_ = add<Button>(ButtonKind::Secondary, tr(L"Durdur"), "close");
+        stop_->onClick = [id] { sp::cancelPull(id); };
+        logout_ = add<Button>(ButtonKind::Secondary, tr(L"Çıkış yap"), "logout");
+        logout_->onClick = [id] { confirmLogout(id); };
         manage_ = add<Button>(ButtonKind::Secondary, tr(L"Yönet"), "settings");
         manage_->setDropdown(true);
         manage_->onClick = [this, id] {
@@ -417,32 +457,52 @@ public:
         };
     }
     void update(const sp::Info& i) {
-        const bool on = showLogin(i);
-        login_->setEnabled(i.busy.empty());
-        if (login_->visible() == on) return;
-        login_->setVisible(on);
+        const bool signedIn = i.status.known && i.status.authenticated;
+        const bool pulling = i.busy == "pull";
+        const bool idle = i.busy.empty();
+        login_->setEnabled(idle);
+        pull_->setEnabled(idle && i.installed.enabled && i.missingSettings.empty());
+        logout_->setEnabled(idle);
+        bool changed = show(login_, !signedIn && !pulling);
+        changed |= show(pull_, signedIn && i.canPull && !pulling);
+        changed |= show(stop_, pulling);
+        changed |= show(logout_, signedIn && !pulling);
+        if (!changed) return;
         requestLayout();
         if (parent()) parent()->requestLayout();
     }
     float naturalWidth() {
         float w = manageW();
-        if (login_->visible()) w += kGap + std::ceil(login_->naturalWidth());
+        for (Button* b : order())
+            if (b->visible()) w += kGap + std::ceil(b->naturalWidth());
         return w;
     }
     void layout() override {
         const gfx::Rect r = rect();
-        const float mw = manageW();
-        manage_->setRect({r.w - mw, 0, mw, r.h});
-        if (login_->visible()) {
-            const float lw = std::ceil(login_->naturalWidth());
-            login_->setRect({r.w - mw - kGap - lw, 0, lw, r.h});
+        float x = r.w - manageW();
+        manage_->setRect({x, 0, manageW(), r.h});
+        for (Button* b : order()) {
+            if (!b->visible()) continue;
+            const float bw = std::ceil(b->naturalWidth());
+            x -= kGap + bw;
+            b->setRect({x, 0, bw, r.h});
         }
     }
 
 private:
     static constexpr float kGap = 8;
+    static bool show(Button* b, bool on) {
+        if (b->visible() == on) return false;
+        b->setVisible(on);
+        return true;
+    }
+    // Right to left, after Yönet.
+    std::vector<Button*> order() { return {logout_, stop_, pull_, login_}; }
     float manageW() { return std::max(150.f, std::ceil(manage_->naturalWidth())); }
     Button* login_ = nullptr;
+    Button* pull_ = nullptr;
+    Button* stop_ = nullptr;
+    Button* logout_ = nullptr;
     Button* manage_ = nullptr;
 };
 

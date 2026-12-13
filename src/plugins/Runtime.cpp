@@ -595,7 +595,7 @@ Runtime::~Runtime() {
 
 std::chrono::milliseconds Runtime::limitFor(std::string_view method) {
     using namespace std::chrono_literals;
-    if (method == "syncBatch") return 120s;
+    if (method == "syncBatch" || method == "pullLibrary") return 120s;   // pullLibrary: per page
     if (method == "login") return 10min;
     if (method == "init" || method == "getStatus" || method == "logout") return 15s;
     return 30s;

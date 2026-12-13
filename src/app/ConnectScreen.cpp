@@ -76,9 +76,11 @@ ConnectScreen::ConnectScreen()
     // YouTube Music's catalog (songs pinned to their own recordings) or MusicBrainz' open data.
     ytm_ = add<Button>(ButtonKind::Primary, tr(L"YouTube Music ile keşfet"), "youtube-source");
     ytm_->setTooltip(tr(L"Google hesabı gerekmez: arama, albümler, sanatçılar, listeler ve radyo YouTube Music'ten gelir"));
-    mb_ = add<Button>(ButtonKind::Secondary, tr(L"MusicBrainz ile keşfet"));
+    // One accent action; the other catalog is a light text button under it, and what a newcomer from another service
+    // needs is a quiet row of links below ("Spotify'dan mı geliyorsun?").
+    mb_ = add<Button>(ButtonKind::Link, tr(L"MusicBrainz ile keşfet"));
     mb_->setTooltip(tr(L"Açık müzik veritabanı: MusicBrainz ve ListenBrainz"));
-    import_ = add<Button>(ButtonKind::Secondary, tr(L"Spotify kitaplığını içe aktar…"), "library");
+    import_ = add<Button>(ButtonKind::Link, tr(L"Kitaplığı içe aktar…"));   // the caption above names Spotify
     import_->setVisible(spotify_export::kCanImport);   // with "Spotify'dan mı geliyorsun?" (paint)
     ytm_->onClick = [] { explore("ytmusic"); };
     mb_->onClick = [] { explore("musicbrainz"); };
@@ -86,7 +88,7 @@ ConnectScreen::ConnectScreen()
         explore("ytmusic");
         spotify_export::openImport();
     };
-    plugins_ = add<Button>(ButtonKind::Link, tr(L"Eklentilerle senkronizasyon"), "arrow-forward");
+    plugins_ = add<Button>(ButtonKind::Link, tr(L"Senkronizasyon eklentileri"), "arrow-forward");
     plugins_->setTooltip(tr(L"Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder."));
     plugins_->onClick = [] {
         const std::string catalog = Settings::get().openCatalog.empty() ? std::string("ytmusic") : Settings::get().openCatalog;
@@ -128,12 +130,9 @@ void ConnectScreen::layout() {
         stepsH += stepH[i] + (i < 2 ? 14 : 0);
     }
     const float connectH = gfx::metrics::pillH + 8;
-    const float btnW = std::min(std::max({ytm_->naturalWidth(), mb_->naturalWidth(), import_->naturalWidth(), 220.f}), colW);
-    // "MusicBrainz ile keşfet" beside the button when the column has room for it, else on a line of its own under it.
-    const bool mbBeside = btnW + 8 + mb_->naturalWidth() <= colW;
-    const float importH = spotify_export::kCanImport ? 20 + 16 + 10 + gfx::metrics::pillH : 0.f;
-    const float linkH = 12 + 28;
-    const float colH = 16 + 18 + stepsH + 36 + connectH + importH + (mbBeside ? 0.f : 10 + gfx::metrics::pillH) + linkH;
+    const float btnW = std::min(std::max(ytm_->naturalWidth(), 260.f), colW);
+    const float linksH = linksHeight(colW);
+    const float colH = 16 + 18 + stepsH + 36 + connectH + 8 + kLinkH + kQuietGap + 16 + 8 + linksH;
 
     // Short windows (150 % zoom, small screens): the brand lockup goes, the title bar already names the app.
     lockup_ = r.h >= 110 + std::max(heroH, colH) + 32;
@@ -156,24 +155,31 @@ void ConnectScreen::layout() {
     }
     y += 36 - 14;
     ytm_->setRect({colX, y, btnW, connectH});
-    if (mbBeside) {
-        mb_->setRect({colX + btnW + 8, y + std::round((connectH - gfx::metrics::pillH) * 0.5f), mb_->naturalWidth(),
-                      gfx::metrics::pillH});
-        y += connectH + 20;
-    } else {
-        // Under it, the same width and left edge as the buttons above and below (and the steps' column).
-        y += connectH + 10;
-        mb_->setRect({colX, y, btnW, gfx::metrics::pillH});
-        y += gfx::metrics::pillH + 16;
-    }
-    // "Spotify'dan mı geliyorsun?" (painted), then the import.
+    y += connectH + 8;
+    // Its text on the buttons' left edge (a link has no padding).
+    mb_->setRect({colX, y, std::min(colW, mb_->naturalWidth()), kLinkH});
+    y += kLinkH + kQuietGap;
     withoutR_ = {colX, y, colW, 16};
-    y += 16 + 10;
-    if (import_->visible()) {
-        import_->setRect({colX, y, btnW, gfx::metrics::pillH});
-        y += gfx::metrics::pillH + 12;
+    y += 16 + 8;
+    layoutLinks(colX, y, colW);
+}
+
+// The quiet row under "Spotify'dan mı geliyorsun?": the import and the plugins, side by side when they fit, else one
+// under the other.
+float ConnectScreen::linksHeight(float w) {
+    if (!import_->visible()) return kLinkH;
+    return import_->naturalWidth() + kLinkGap + plugins_->naturalWidth() <= w ? kLinkH : kLinkH * 2 + 4;
+}
+
+void ConnectScreen::layoutLinks(float x, float y, float w) {
+    if (!import_->visible()) {
+        plugins_->setRect({x, y, std::min(w, plugins_->naturalWidth()), kLinkH});
+        return;
     }
-    plugins_->setRect({colX, y, std::min(colW, plugins_->naturalWidth()), 28});
+    const float iw = std::min(w, import_->naturalWidth()), pw = std::min(w, plugins_->naturalWidth());
+    import_->setRect({x, y, iw, kLinkH});
+    if (iw + kLinkGap + pw <= w) plugins_->setRect({x + iw + kLinkGap, y, pw, kLinkH});
+    else plugins_->setRect({x, y + kLinkH + 4, pw, kLinkH});
 }
 
 // A phone: one column (the hero, its line, the steps, the buttons at full width), centered when it is shorter than
@@ -196,8 +202,8 @@ void ConnectScreen::layoutCompact() {
         stepsH += stepH[i] + 14;
     }
     const float connectH = gfx::metrics::pillH + 8;
-    const float total = lineH * 2 + 16 + subH + 32 + 34 + stepsH + 22 + connectH + 10 + gfx::metrics::pillH +
-                        (spotify_export::kCanImport ? 16 + 26 + gfx::metrics::pillH + 12 : 0.f) + 28;
+    const float total = lineH * 2 + 16 + subH + 32 + 34 + stepsH + 22 + connectH + 8 + kLinkH + kQuietGap + 16 + 8 +
+                        linksHeight(w);
     float y = std::max(24.f, std::floor((r.h - total) * 0.5f));
     hero1_ = {m - 4, y, w + 8, lineH};
     hero2_ = {m - 4, y + lineH, w + 8, lineH};
@@ -212,16 +218,12 @@ void ConnectScreen::layoutCompact() {
     }
     y += 22;
     ytm_->setRect({m, y, w, connectH});
-    y += connectH + 10;
-    mb_->setRect({m, y, w, gfx::metrics::pillH});
-    y += gfx::metrics::pillH + 16;
+    y += connectH + 8;
+    mb_->setRect({m, y, std::min(w, mb_->naturalWidth()), kLinkH});
+    y += kLinkH + kQuietGap;
     withoutR_ = {m, y, w, 16};
-    y += 26;
-    if (import_->visible()) {
-        import_->setRect({m, y, w, gfx::metrics::pillH});
-        y += gfx::metrics::pillH + 12;
-    }
-    plugins_->setRect({m, y, std::min(w, plugins_->naturalWidth()), 28});
+    y += 16 + 8;
+    layoutLinks(m, y, w);
 }
 
 void ConnectScreen::paint(ui::Canvas& c) {
@@ -256,7 +258,7 @@ void ConnectScreen::paint(ui::Canvas& c) {
                gfx::TextAlign::Center);
         c.text(steps_[i], s, col.fgPrimary);
     }
-    if (import_->visible()) c.text(without_, at(withoutR_), col.fgTertiary);
+    c.text(without_, at(withoutR_), col.fgTertiary);
     paintChildren(c);
 }
 

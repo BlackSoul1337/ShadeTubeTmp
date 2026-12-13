@@ -3015,5 +3015,19 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Dipasang dalam keadaan mati. Periksa pengaturannya, nyalakan, lalu tekan “Masuk”.",
   "Eklentilerle senkronizasyon": "Sinkronkan dengan plugin",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Kirim suka dan playlist-mu ke layanan lain dengan plugin.",
-  "Eklentilere git": "Buka plugin"
+  "Eklentilere git": "Buka plugin",
+  "Çıkış yapılıyor…": "Sedang keluar…",
+  "Kitaplık alınıyor…": "Memuat koleksi…",
+  "{} sayfa": "{} halaman",
+  "Kitaplık alımını durdur": "Hentikan pemuatan koleksi",
+  "Kitaplığı al": "Muat koleksi",
+  "Önce giriş yap.": "Masuk dulu.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "Keluar dari akun dan hapus sesi browser?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "Keluar dari akun {}; cookie dan data situs plugin dihapus. Lain kali formulir masuk terbuka kosong. Koleksimu tidak berubah.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "Menambahkan suka dan playlist dari layanan plugin ke koleksimu. Semuanya tidak dikirim balik.",
+  "{} yeni çalma listesi": "{} playlist baru",
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "Pemuatan koleksi dihentikan. Ditambahkan: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "Koleksi tidak termuat sepenuhnya ({}). Ditambahkan: {}",
+  "Kitaplık alındı: {}": "Koleksi dimuat: {}",
+  "Kitaplığı içe aktar…": "Impor koleksi…"
 }

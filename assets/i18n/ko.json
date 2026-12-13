@@ -3015,5 +3015,19 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "꺼진 상태로 설치되었습니다. 설정을 확인하고 켠 다음 ‘로그인’을 누르세요.",
   "Eklentilerle senkronizasyon": "플러그인으로 동기화",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "플러그인으로 좋아요와 재생목록을 다른 서비스에 보냅니다.",
-  "Eklentilere git": "플러그인으로 이동"
+  "Eklentilere git": "플러그인으로 이동",
+  "Çıkış yapılıyor…": "로그아웃하는 중…",
+  "Kitaplık alınıyor…": "보관함을 불러오는 중…",
+  "{} sayfa": "{}페이지",
+  "Kitaplık alımını durdur": "보관함 불러오기 중지",
+  "Kitaplığı al": "보관함 불러오기",
+  "Önce giriş yap.": "먼저 로그인하세요.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "계정에서 로그아웃하고 브라우저 세션을 지울까요?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "{}에서 로그아웃하고 플러그인의 쿠키와 사이트 데이터를 지웁니다. 다음 로그인 때는 빈 양식이 열립니다. 보관함은 그대로입니다.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "플러그인 서비스의 좋아요와 재생목록을 보관함에 추가합니다. 다시 보내지지 않습니다.",
+  "{} yeni çalma listesi": "새 재생목록 {}개",
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "보관함 불러오기를 중지했습니다. 추가됨: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "보관함을 모두 불러오지 못했습니다({}). 추가됨: {}",
+  "Kitaplık alındı: {}": "보관함을 불러왔습니다: {}",
+  "Kitaplığı içe aktar…": "보관함 가져오기…"
 }

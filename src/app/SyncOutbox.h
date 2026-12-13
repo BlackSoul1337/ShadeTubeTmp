@@ -158,6 +158,8 @@ public:
     std::string lastError(const std::string& pluginId) const;
     int64_t lastSuccessMs(const std::string& pluginId) const;
     std::shared_ptr<const Mappings> mappings(const std::string& pluginId) const;
+    // Ids the plugin's library pull named (app/LibraryPull): kept as its external_id_updates would be.
+    void addMappings(const std::string& pluginId, const std::vector<DeliveryResult::IdUpdate>& updates);
 
     void compact(int64_t nowMs);
 

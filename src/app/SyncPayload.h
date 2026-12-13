@@ -65,6 +65,13 @@ nlohmann::json playlistJson(const catalog::Playlist& p);
 // when unknown).
 nlohmann::json trackExternalIds(const catalog::Track& t);
 
+// `t` with what it lacks (title, artists, album, length, video) taken from other copies of the same song (same id): a
+// like can come from a place that only had the song's id (a deep link, a notification, a list being loaded), and the
+// plugin needs the name to find the song. The first copy that has a field gives it; `t`'s own fields stay.
+catalog::Track completeTrack(const catalog::Track& t, const std::vector<const catalog::Track*>& copies);
+// Whether a song has what a plugin matches by: a title and at least one artist name.
+bool hasNames(const catalog::Track& t);
+
 // The records of one change. Songs are copied (the caller's vectors may change right after).
 std::vector<Record> likes(bool liked, const std::vector<const catalog::Track*>& tracks);
 Record playlistCreated(const catalog::Playlist& p);

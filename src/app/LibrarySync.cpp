@@ -1,6 +1,7 @@
 #include "app/LibrarySync.h"
 
 #include "app/AppContext.h"
+#include "player/Player.h"
 #include "core/Async.h"
 #include "core/Log.h"
 #include "core/Paths.h"
@@ -81,6 +82,11 @@ void initLibrarySync() {
         st.outbox->append(std::move(records), libsync::nowMs());
         st.dirty = true;
         for (const auto& fn : st.recorded) fn();
+    };
+
+    lib.knownTrack = [](const std::string& id) -> const catalog::Track* {
+        const catalog::Track* t = ctx().player ? ctx().player->current() : nullptr;
+        return t && t->id == id ? t : nullptr;
     };
 
     ctx().housekeepingHooks.push_back([] {

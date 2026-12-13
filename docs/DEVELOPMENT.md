@@ -47,8 +47,8 @@ skipped). At run time the YouTube Music history's Google sign-in (3.89) needs th
 carries that exe (3.57).
 
 **First run** shows the welcome screen (`app/ConnectScreen`): *YouTube Music ile keşfet* or *MusicBrainz ile keşfet*
-picks the open catalog (3.56), *Spotify kitaplığını içe aktar…* picks YouTube Music and opens the import of Spotify's
-data export (3.5). User data lives in `%LOCALAPPDATA%\ShadeTube` ([3.14](#314-user-data)); during
+picks the open catalog (3.56); under "Spotify'dan mı geliyorsun?", *Kitaplığı içe aktar…* picks YouTube Music and
+opens the import of Spotify's data export (3.5), *Senkronizasyon eklentileri* opens the plugins (3.99). User data lives in `%LOCALAPPDATA%\ShadeTube` ([3.14](#314-user-data)); during
 development use a sandbox profile instead ([5.1](#51-sandbox-profiles)).
 
 ### Linux
@@ -1541,6 +1541,9 @@ feature files' `build*Rows()` hooks.
   the hero 55 %); the hero takes the largest display size (64 → 36) at which both lines fit; steps wrap to three
   lines; the content is centered vertically, and on short windows (150 % zoom) the brand lockup gives way, since the
   title bar names the app. At 960 DIP and 150 % the hero used to run into the steps.
+  One accent button (YouTube Music); MusicBrainz is a text button under it, its text on the button's left edge; after a
+  quiet gap the caption "Spotify'dan mı geliyorsun?" and one row of two text links (import, plugins), on two lines when
+  they don't fit.
 
 ### 3.28 Smooth scrolling
 
@@ -6366,6 +6369,17 @@ where it goes.
   URI kept from an import). A local file's id is the hash of its path: the path never leaves the app. More than 100
   songs added, removed or liked make several events (an Exportify import of 5000 songs: 50). The payload's JSON is built
   lazily from copies, once, on the thread that first needs it: the UI thread pays only the copy (5000 songs: ~2 ms).
+  Payload keys, exactly: `track.like` / `track.unlike` `{tracks: [song]}` (always the array, even for one song; there
+  is no `track` key), `playlist.create` / `playlist.delete` `{playlist}`, `playlist.rename` `{playlist, previous_name}`,
+  `playlist.update` `{playlist, previous_description}`, `playlist.add_items` / `playlist.remove_items` `{playlist,
+  tracks: [song + position]}`, `playlist.reorder` `{playlist, tracks: [song]}`. A plugin gets each event as
+  `{event_id, seq, type, timestamp_ms, payload}`.
+- **Names** (`libsync::completeTrack`): a liked song always carries its title and artists. When `setLiked` gets a copy
+  without them (a row built from an id alone), the empty fields are filled from another copy of the same id: the
+  player's current song (`Library::knownTrack`, set by `app/LibrarySync`), the liked list, the playlists, the history.
+  Its own fields stay.
+- **Pause** (`Library::pauseSync`, counted): while it is on, the library records nothing; `libpull` (3.99) holds it
+  while it writes what a plugin pulled, so the pulled songs never go back as events.
 - **Hooks** (`app::Library`): `syncWanted` / `syncRecord`, set by `app/LibrarySync`. `setLiked`, `likeAll`,
   `createPlaylist`, `renamePlaylist` / `setPlaylistDescription` (only a real change), `deletePlaylist` (the list as it
   was), `addToPlaylist`, both `removeFromPlaylist`, `restoreToPlaylist` (undo: added again at the positions after the
@@ -6397,7 +6411,9 @@ where it goes.
   saved as due. A file that is not JSON, or JSON that is not an outbox, goes aside as `sync-outbox.json.corrupt` and
   the previous save (`.old`) is loaded instead (`Outbox::load`), so the plugins' mappings survive.
 - **Test**: `syncoutbox_test` (payloads, positions and chunks, the queue, backoff and `retry_after_ms`, dead letters,
-  several plugins, the id merge, compaction, the file, the answer's shapes, a 5000-song import).
+  several plugins, the id merge, compaction, the file, the answer's shapes, a 5000-song import, a like's names and the
+  keys of all nine payloads, the pull: pages by cursor, nothing in the outbox, mappings, a second run adding nothing,
+  a deleted list re-created, the 500-page cap, a repeated cursor, a bad page, a throw, a cancel).
 
 ### 3.99 Senkron eklentileri (sync plugins: engine and host API)
 
@@ -6423,7 +6439,7 @@ is the sample for authors (a generic webhook).
 - **Runtime** (`plugins/Runtime`, QuickJS-NG without its libc: no `std`, `os`, `require` or imports): one context per
   plugin, 64 MB of memory, each call on its own 8 MB-stack thread, never the UI thread. A call runs the method of the
   default export (or a named export) with JSON arguments, settles its promise and returns JSON. Deadlines: `syncBatch` 2
-  min, `login` 10 min, `init` / `getStatus` / `logout` 15 s, others 30 s; `cancel()` stops a call from any thread. After
+  min, `pullLibrary` 2 min a page, `login` 10 min, `init` / `getStatus` / `logout` 15 s, others 30 s; `cancel()` stops a call from any thread. After
   a deadline, a cancel or running out of memory the context is dropped and the module loads afresh at the next call.
   Errors: `PluginError` (load, missing method, script, timeout, cancelled).
 - **Host API** (`plugins/Host`, frozen `host` and `console` globals): `host.log(level, ...)` and `console.*` (into a
@@ -6497,14 +6513,37 @@ is the sample for authors (a generic webhook).
   outbox's plugin list are matched at the start. Removing a plugin cancels its call, clears its browser profile
   (Android: the WebView profile `shadetube-plugin:<id>` is deleted), then its folder and its outbox events. Exit:
   every call is cancelled (its batch goes again at the next start).
+- **Pull** (capability `library.pull`, `app/LibraryPull` standalone + the runner): the other way, the plugin's library into
+  ShadeTube's. `pullLibrary({cursor})` is called with `cursor: null`, then with each `next_cursor`, until it is null;
+  each call is one page with its own 2 min deadline, "Durdur" cancels the call in flight. It stops at 500 pages, when
+  the same `next_cursor` comes back twice, on an answer that is not a PullResult and on a throw (what earlier pages
+  added stays). A page: `{liked: [PullTrack], playlists: [{provider, external_id, name, description, tracks:
+  [PullTrack]}], next_cursor, progress: {done, total, label}}`, `PullTrack = {provider, external_id, title, artists[],
+  album, duration_ms, added_at_ms}` (`artists` may also be one string or `[{name}]`; a row without provider,
+  external_id or title is skipped and counted; at most 20 000 songs and 2000 lists a page). Songs are matched in the
+  active catalog like the Exportify import (`catmatch::matchAll`; not found = a name-only `import:` song that plays
+  through YouTube Music). Writes run on the UI thread under `pauseSync`, so the outbox gets nothing; then the mappings
+  go to the outbox (`Outbox::addMappings`, per plugin: `track` / `playlist`, local id -> `provider: external_id`), so
+  the plugin's later events carry its own ids. Dedup, never destructive: a liked song already liked by its mapping or
+  by its normalized title + artists (`libpull::nameKey`: folded, words only, artists sorted) is skipped; a list is found
+  by its mapping first (re-created if it was deleted here), otherwise created and mapped; a list split over pages
+  (same provider + external_id) gets one local list; only missing songs are added, local edits and extra songs stay.
+  A second pull adds nothing new. Liked songs keep `added_at_ms`.
+- **Sign-out** ("Çıkış yap", confirmed: "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?"): the card says signed
+  out at once; on the worker `logout()` (if the plugin has it), then `host.webview.clearSession()` for a webview plugin
+  (Windows `ClearBrowsingDataAll` of its WebView2 profile, Android its `MULTI_PROFILE` profile deleted, Linux all
+  website data of its network session), then `getStatus()` again, and the card shows what it says. The next sign-in
+  opens on an empty form.
 - **Settings** (`app/SyncPluginsUi`, Ayarlar › Bağlantılar › Senkronizasyon eklentileri): "Eklenti yükle" (a `.zip`;
   on the desktop also a folder's `manifest.json`; Android through SAF), and per plugin its switch with its status
   (account from `getStatus`, waiting / failed events, missing settings, the last error) and "Yönet": Ayarlar (built
   from `settings_schema`: text, secret (masked, empty keeps the stored one), number, boolean, select), Giriş yap /
-  Çıkış yap, Şimdi senkronize et, Başarısız olayları yeniden dene, Günlük (the last 60 lines), Kaldır (confirmed).
+  Çıkış yap, Kitaplığı al (a `library.pull` plugin, signed in; at the top), Şimdi senkronize et, Başarısız olayları yeniden dene, Günlük (the last 60 lines), Kaldır (confirmed).
   The settings dialog keeps a copy of each field (`plugins::FormField`; `plugins::formValues` turns the controls into
   `Store::setSettings`' values: empty text or no choice = back to the default) and puts text / select controls under
-  their wrapping label. Signed out, "Giriş yap" sits beside "Yönet" (turned off or with settings missing it says what
+  their wrapping label. Signed in, "Çıkış yap" sits beside "Yönet", and with
+  `library.pull` "Kitaplığı al" (while it runs the status shows the page's label and done / total, and "Durdur"; the end
+  is one toast with what was added). Signed out, "Giriş yap" sits beside "Yönet" (turned off or with settings missing it says what
   to do first); the status shows the last error's first line only (the whole message is in Günlük); a plugin installed
   in this run says it was installed turned off and what to do next until it is turned on. The welcome screen's link
   and Katalog's "Eklentilere git" open the route `settings:syncplugins` (Bağlantılar, scrolled to this section). The
@@ -6513,7 +6552,8 @@ is the sample for authors (a generic webhook).
   of its own (it needs the app's dispatcher and outbox; the sample's test covers the plugin side).
 - **Test**: `plugins_test` (crypto vectors, manifests, install from a folder and a zip with unsafe packages refused,
   sealed settings and `host.storage` secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap,
-  the settings form (select and string fields at their defaults, changed and emptied, what `state.json` holds), the
+  the settings form (select and string fields at their defaults, changed and emptied, what `state.json` holds),
+  `pullLibrary`'s pages by cursor and its deadline, the
   host API, fetch against a local server with its redirects, an address refused at connect time, a hung request
   cancelled, `host.webview` over a fake view, the webhook sample against a local server: signed batch, ids kept, 503 ->
   retry with Retry-After, 400 -> failed, signed out -> retry); `pluginwebview_test`

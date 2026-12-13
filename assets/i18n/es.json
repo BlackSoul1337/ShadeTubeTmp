@@ -3369,5 +3369,25 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Instalado desactivado. Revisa sus ajustes, actívalo y pulsa «Iniciar sesión».",
   "Eklentilerle senkronizasyon": "Sincronizar con complementos",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Envía tus me gusta y listas a otro servicio con un complemento.",
-  "Eklentilere git": "Ir a los complementos"
+  "Eklentilere git": "Ir a los complementos",
+  "Çıkış yapılıyor…": "Cerrando sesión…",
+  "Kitaplık alınıyor…": "Cargando la biblioteca…",
+  "{} sayfa": {
+    "one": "{} página",
+    "other": "{} páginas"
+  },
+  "Kitaplık alımını durdur": "Detener la carga de la biblioteca",
+  "Kitaplığı al": "Cargar biblioteca",
+  "Önce giriş yap.": "Inicia sesión primero.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "¿Cerrar sesión y borrar la sesión del navegador?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "Cierra tu sesión en {}; se borran las cookies y los datos de sitio del complemento. La próxima vez el formulario de inicio de sesión aparecerá vacío. Tu biblioteca no cambia.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "Añade a tu biblioteca tus me gusta y listas del servicio del complemento. No se envían de vuelta.",
+  "{} yeni çalma listesi": {
+    "one": "{} lista nueva",
+    "other": "{} listas nuevas"
+  },
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "Carga de la biblioteca detenida. Añadido: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "La biblioteca no se cargó por completo ({}). Añadido: {}",
+  "Kitaplık alındı: {}": "Biblioteca cargada: {}",
+  "Kitaplığı içe aktar…": "Importar biblioteca…"
 }

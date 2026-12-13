@@ -411,6 +411,10 @@ int64_t Outbox::lastSuccessMs(const std::string& pluginId) const {
     return it == plugins_.end() ? 0 : it->second.lastSuccessMs;
 }
 
+void Outbox::addMappings(const std::string& pluginId, const std::vector<DeliveryResult::IdUpdate>& updates) {
+    if (auto it = plugins_.find(pluginId); it != plugins_.end()) updateMappings(it->second, updates);
+}
+
 std::shared_ptr<const Mappings> Outbox::mappings(const std::string& pluginId) const {
     auto it = plugins_.find(pluginId);
     return it == plugins_.end() ? std::make_shared<const Mappings>() : it->second.mappings;

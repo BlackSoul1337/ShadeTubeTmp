@@ -3369,5 +3369,25 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Ausgeschaltet installiert. Prüfe die Einstellungen, schalte es ein und tippe auf „Anmelden“.",
   "Eklentilerle senkronizasyon": "Mit Plugins synchronisieren",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Sende deine Likes und Playlists mit einem Plugin an einen anderen Dienst.",
-  "Eklentilere git": "Zu den Plugins"
+  "Eklentilere git": "Zu den Plugins",
+  "Çıkış yapılıyor…": "Wird abgemeldet…",
+  "Kitaplık alınıyor…": "Mediathek wird geladen…",
+  "{} sayfa": {
+    "one": "{} Seite",
+    "other": "{} Seiten"
+  },
+  "Kitaplık alımını durdur": "Laden der Mediathek stoppen",
+  "Kitaplığı al": "Mediathek laden",
+  "Önce giriş yap.": "Melde dich zuerst an.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "Abmelden und die Browsersitzung löschen?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "Meldet dich bei {} ab; Cookies und Websitedaten des Plugins werden gelöscht. Beim nächsten Mal ist das Anmeldeformular leer. Deine Mediathek bleibt unverändert.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "Fügt deine Likes und Playlists aus dem Dienst des Plugins deiner Mediathek hinzu. Sie werden nicht zurückgesendet.",
+  "{} yeni çalma listesi": {
+    "one": "{} neue Playlist",
+    "other": "{} neue Playlists"
+  },
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "Laden der Mediathek gestoppt. Hinzugefügt: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "Die Mediathek wurde nicht vollständig geladen ({}). Hinzugefügt: {}",
+  "Kitaplık alındı: {}": "Mediathek geladen: {}",
+  "Kitaplığı içe aktar…": "Mediathek importieren…"
 }

@@ -20,6 +20,7 @@
 #include "core/Async.h"
 #include "plugins/Host.h"
 #include "plugins/Store.h"
+#include "app/LibraryPull.h"
 #include "app/SyncOutbox.h"
 
 #include <cstdint>
@@ -38,6 +39,19 @@ struct Status {
     std::string message;
 };
 
+// "Kitaplığı al" (capability "library.pull"): the plugin's library brought in page by page (app/LibraryPull).
+struct Pull {
+    bool running = false;
+    int pages = 0;
+    libpull::Progress progress;   // the last page's
+};
+struct PullSummary {
+    libpull::Totals totals;
+    bool finished = false;        // every page came
+    bool cancelled = false;
+    std::string error;
+};
+
 struct Info {
     plugins::Installed installed;
     Status status;
@@ -45,7 +59,10 @@ struct Info {
     std::string lastError;        // the outbox's (the last failed batch / event), else the last failed call's
     int64_t lastSuccessMs = 0;
     std::vector<std::string> missingSettings;
-    std::string busy;             // "" | "sync" | "login" | "logout" | "status" | "remove"
+    std::string busy;             // "" | "sync" | "login" | "logout" | "status" | "remove" | "pull"
+    bool canPull = false;         // the manifest has "library.pull"
+    Pull pull;
+    std::optional<PullSummary> lastPull;   // this run's last one
 };
 
 void init();   // after initLibrarySync()
@@ -64,6 +81,11 @@ void setEnabled(const std::string& id, bool enabled);
 void saveSettings(const std::string& id, const nlohmann::json& values);
 
 void syncNow(const std::string& id);
+// pullLibrary({cursor}) page by page (at most libpull::kMaxPages; each page's call has 120 s), every page matched in
+// the active catalog and written with the library's sync paused, the ids kept in the outbox's mappings. Only for a
+// plugin with "library.pull" that is on, has its settings and is signed in; a toast gives the totals at the end.
+void pullLibrary(const std::string& id);
+void cancelPull(const std::string& id);
 void login(const std::string& id);
 void logout(const std::string& id);
 void refreshStatus(const std::string& id);

@@ -4,7 +4,8 @@
 //   manifest  : a valid manifest, each field's checks, settings_schema in both forms, allowed_domains matching
 //   store     : install from a folder and a .zip (a zipped folder too), unsafe paths and links refused, a missing entry,
 //               an update keeps settings and storage, secrets sealed on disk, storage limits, remove
-//   runtime   : default and named exports, promises, a throw and a rejection, a missing method, deadlines and cancel
+//   runtime   : default and named exports, promises, a throw and a rejection, a missing method, deadlines and cancel,
+//               pullLibrary's pages by cursor
 //               (the module is reloaded afterwards), the memory cap, no imports / std / os, host and console frozen
 //   form      : the settings page's form (plugins::formValues) saved through Store::setSettings: select and string
 //               fields at their defaults, changed and emptied, numbers, a kept secret; what state.json then holds
@@ -513,6 +514,31 @@ export default {
     {
         Loaded l = load("named", "export function init() { return 'named'; }\nexport const version = 2;\n");
         CHECK(l.runtime->call("init") == "named");
+    }
+    {
+        // library.pull: pullLibrary pages by cursor (null first, then each next_cursor until null), 2 min a page.
+        CHECK(Runtime::limitFor("pullLibrary") == std::chrono::minutes(2));
+        Loaded l = load("pager", R"JS(
+const pages = { "": ["a", "p2"], "p2": ["b", "p3"], "p3": ["c", null] };
+export default {
+  async pullLibrary(options) {
+    const [id, next] = pages[options.cursor === null ? "" : options.cursor];
+    return { liked: [{ provider: "svc", external_id: id, title: "T" + id, artists: ["A"], album: null,
+                       duration_ms: 1000, added_at_ms: 1 }],
+             playlists: [], next_cursor: next, progress: { done: id.charCodeAt(0) - 96, total: 3, label: "Likes" } };
+  },
+};
+)JS");
+        std::vector<std::string> ids;
+        json cursor = nullptr;
+        for (int page = 0; page < 10; ++page) {
+            const json r = l.runtime->call("pullLibrary", json::array({{{"cursor", cursor}}}));
+            ids.push_back(r["liked"][0]["external_id"].get<std::string>());
+            CHECK(r["progress"]["total"] == 3);
+            cursor = r["next_cursor"];
+            if (cursor.is_null()) break;
+        }
+        CHECK((ids == std::vector<std::string>{"a", "b", "c"}));
     }
     {
         Loaded l = load("syntax", "export default { init() { return ; ");

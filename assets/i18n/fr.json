@@ -3369,5 +3369,25 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Installé désactivé. Vérifie ses réglages, active-le et appuie sur « Se connecter ».",
   "Eklentilerle senkronizasyon": "Synchroniser avec des plugins",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Envoie tes j'aime et playlists vers un autre service avec un plugin.",
-  "Eklentilere git": "Aller aux plugins"
+  "Eklentilere git": "Aller aux plugins",
+  "Çıkış yapılıyor…": "Déconnexion…",
+  "Kitaplık alınıyor…": "Chargement de la bibliothèque…",
+  "{} sayfa": {
+    "one": "{} page",
+    "other": "{} pages"
+  },
+  "Kitaplık alımını durdur": "Arrêter le chargement de la bibliothèque",
+  "Kitaplığı al": "Charger la bibliothèque",
+  "Önce giriş yap.": "Connecte-toi d'abord.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "Se déconnecter et effacer la session du navigateur ?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "Te déconnecte de {} ; les cookies et données de site du plugin sont supprimés. La prochaine fois, le formulaire de connexion sera vide. Ta bibliothèque ne change pas.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "Ajoute à ta bibliothèque tes j'aime et playlists du service du plugin. Ils ne sont pas renvoyés.",
+  "{} yeni çalma listesi": {
+    "one": "{} nouvelle playlist",
+    "other": "{} nouvelles playlists"
+  },
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "Chargement de la bibliothèque arrêté. Ajouté : {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "La bibliothèque n'a pas été chargée entièrement ({}). Ajouté : {}",
+  "Kitaplık alındı: {}": "Bibliothèque chargée : {}",
+  "Kitaplığı içe aktar…": "Importer la bibliothèque…"
 }

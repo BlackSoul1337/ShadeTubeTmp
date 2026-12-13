@@ -3219,5 +3219,23 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "已以关闭状态安装。请检查设置，开启插件后点按“登录”。",
   "Eklentilerle senkronizasyon": "通过插件同步",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "用插件把你的点赞和播放列表发送到其他服务。",
-  "Eklentilere git": "前往插件"
+  "Eklentilere git": "前往插件",
+  "Çıkış yapılıyor…": "正在退出…",
+  "Kitaplık alınıyor…": "正在载入资料库…",
+  "{} sayfa": {
+    "other": "{} 页"
+  },
+  "Kitaplık alımını durdur": "停止载入资料库",
+  "Kitaplığı al": "载入资料库",
+  "Önce giriş yap.": "请先登录。",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "要退出账号并清除浏览器会话吗？",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "将退出 {} 账号，并删除插件的 Cookie 和网站数据。下次登录时表单为空。你的资料库不会改变。",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "把插件所连服务中的点赞和播放列表加入你的资料库。不会再发送回去。",
+  "{} yeni çalma listesi": {
+    "other": "{} 个新播放列表"
+  },
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "已停止载入资料库。已添加：{}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "资料库未能完整载入（{}）。已添加：{}",
+  "Kitaplık alındı: {}": "资料库已载入：{}",
+  "Kitaplığı içe aktar…": "导入资料库…"
 }

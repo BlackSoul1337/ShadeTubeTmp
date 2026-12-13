@@ -22,8 +22,14 @@ public:
     void paint(ui::Canvas& c) override;
 
 private:
-    ui::Button* ytm_;      // the primary choice
-    ui::Button* mb_;       // beside or under it
+    static constexpr float kLinkH = 28;     // a text button's row
+    static constexpr float kQuietGap = 28;  // between the two catalogs and the "coming from Spotify" row
+    static constexpr float kLinkGap = 24;   // between the links of that row
+    float linksHeight(float w);
+    void layoutLinks(float x, float y, float w);
+
+    ui::Button* ytm_;      // the primary choice (the only accent button)
+    ui::Button* mb_;       // a text button under it, on its left edge
     ui::Button* import_;   // under "Spotify'dan mı geliyorsun?"
     ui::Button* plugins_;  // "Eklentilerle senkronizasyon": Ayarlar › Bağlantılar › Senkronizasyon eklentileri
     gfx::Text brand_, tag_, title1_, title2_, subtitle_, stepsHead_, without_;

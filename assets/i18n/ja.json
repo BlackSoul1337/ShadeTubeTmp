@@ -3015,5 +3015,19 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "オフの状態でインストールされました。設定を確認してオンにし、「ログイン」を押してください。",
   "Eklentilerle senkronizasyon": "プラグインで同期",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "プラグインで、いいねとプレイリストを別のサービスに送ります。",
-  "Eklentilere git": "プラグインへ"
+  "Eklentilere git": "プラグインへ",
+  "Çıkış yapılıyor…": "ログアウト中…",
+  "Kitaplık alınıyor…": "ライブラリを読み込み中…",
+  "{} sayfa": "{}ページ",
+  "Kitaplık alımını durdur": "ライブラリの読み込みを停止",
+  "Kitaplığı al": "ライブラリを読み込む",
+  "Önce giriş yap.": "先にログインしてください。",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "アカウントからログアウトし、ブラウザのセッションを消去しますか？",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "{} からログアウトし、プラグインの Cookie とサイトデータを削除します。次回のログインフォームは空の状態で開きます。ライブラリは変わりません。",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "プラグインのサービスにあるいいねとプレイリストをライブラリに追加します。送り返されることはありません。",
+  "{} yeni çalma listesi": "新しいプレイリスト{}件",
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "ライブラリの読み込みを停止しました。追加: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "ライブラリを完全には読み込めませんでした（{}）。追加: {}",
+  "Kitaplık alındı: {}": "ライブラリを読み込みました: {}",
+  "Kitaplığı içe aktar…": "ライブラリをインポート…"
 }

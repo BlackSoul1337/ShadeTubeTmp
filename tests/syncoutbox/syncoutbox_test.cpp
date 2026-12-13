@@ -12,14 +12,23 @@
 //   file       : toJson / fromJson round trip (in-flight events come back due), a damaged file, load() falling back
 //                to .old
 //   result     : DeliveryResult::fromJson shapes
+//   likenames  : a like of a song that came with its id only gets its title and artists from another copy
+//                (completeTrack), and every event's payload has the documented shape (payload.tracks / .playlist)
+//   pull       : a plugin's library pull (app/LibraryPull): PullResult pages, cursors, the 500-page cap and an
+//                unchanged cursor, nothing recorded in the outbox while a page is written, a list over two pages is one
+//                list, a second run adds nothing, songs already liked by name, mappings kept for the plugin
 //   perf       : a 5000-song import
 // Offline, no files.
+#include "app/LibraryPull.h"
 #include "app/SyncOutbox.h"
 #include "core/SafeFile.h"
 
 #include "../common/TestPlatform.h"
 
+#include <algorithm>
 #include <chrono>
+#include <map>
+#include <unordered_map>
 #include <filesystem>
 #include <cstdio>
 #include <set>
@@ -600,10 +609,293 @@ static void testPerf() {
     CHECK(ms(t0, t1) < 500);
 }
 
+// A like from a place that had only the song's id (a deep link, a list still loading): the event still names it.
+static void testLikeNames() {
+    std::printf("likenames\n");
+    catalog::Track stub;
+    stub.id = "yt:GoGhost01";
+    CHECK(!hasNames(stub));
+    auto full = song("yt:GoGhost01", "GO GHOST", "GoGhost01");
+    full.artists = {{"", "King Gnu"}};
+    auto other = song("yt:another", "Another");
+    const catalog::Track done = completeTrack(stub, {&other, &full});
+    CHECK(hasNames(done));
+    CHECK(done.name == "GO GHOST");
+    CHECK(done.artists.size() == 1 && done.artists[0].name == "King Gnu");
+    CHECK(done.album.name == "Album");
+    CHECK(done.durationMs == 200000);
+    CHECK(done.videoId == "GoGhost01");
+    // Its own fields stay; another song's copy gives nothing.
+    auto own = full;
+    own.name = "Mine";
+    CHECK(completeTrack(own, {&full}).name == "Mine");
+    CHECK(completeTrack(stub, {&other}).name.empty());
+
+    for (bool liked : {true, false}) {
+        Outbox box(fast());
+        box.addPlugin("p");
+        box.append(likes(liked, {&done}), 0);
+        const json events = batchJson(box.takeBatch("p", 0));
+        CHECK(events.size() == 1);
+        const json& e = events[0];
+        CHECK(e["type"] == (liked ? "track.like" : "track.unlike"));
+        CHECK(e["payload"].size() == 1 && e["payload"].contains("tracks") && !e["payload"].contains("track"));
+        const json& t = e["payload"]["tracks"][0];
+        CHECK(t["title"] == "GO GHOST");
+        CHECK(t["artists"] == json::array({"King Gnu"}));
+        CHECK(t["local_id"] == "yt:GoGhost01");
+        CHECK(t["external_ids"]["ytm"] == "GoGhost01");
+    }
+
+    // The shape of each of the nine events (docs/DEVELOPMENT.md 3.98).
+    const auto a = song("yt:a", "A"), b = song("yt:b", "B");
+    auto pl = list("local:1", "List");
+    pl.description = "Now";
+    auto keys = [](const Record& r) {
+        std::set<std::string> k;
+        for (const auto& [key, v] : r.payload->value().items()) k.insert(key);
+        return k;
+    };
+    using Keys = std::set<std::string>;
+    CHECK(keys(likes(true, {&a})[0]) == (Keys{"tracks"}));
+    CHECK(keys(likes(false, {&a})[0]) == (Keys{"tracks"}));
+    CHECK(keys(playlistCreated(pl)) == (Keys{"playlist"}));
+    CHECK(keys(playlistRenamed(pl, "Old")) == (Keys{"playlist", "previous_name"}));
+    CHECK(keys(playlistUpdated(pl, "Then")) == (Keys{"playlist", "previous_description"}));
+    CHECK(keys(playlistDeleted(pl)) == (Keys{"playlist"}));
+    CHECK(keys(itemsAdded(pl, {{0, &a}})[0]) == (Keys{"playlist", "tracks"}));
+    CHECK(keys(itemsRemoved(pl, {{1, &b}})[0]) == (Keys{"playlist", "tracks"}));
+    CHECK(keys(reordered(pl, {b, a})) == (Keys{"playlist", "tracks"}));
+    CHECK(itemsAdded(pl, {{0, &a}})[0].payload->value()["tracks"][0]["position"] == 0);
+    const json plj = playlistCreated(pl).payload->value()["playlist"];
+    CHECK(plj["local_id"] == "local:1" && plj["name"] == "List" && plj["description"] == "Now" && plj["external_ids"].is_object());
+}
+
+// The library as app::Library treats it for a pull: changes are recorded unless the sync is paused.
+class FakeLibrary : public libpull::Target {
+public:
+    explicit FakeLibrary(Outbox& box) : box_(box) {}
+    const std::vector<catalog::Track>& liked() const override { return liked_; }
+    bool isLiked(const std::string& id) const override {
+        return std::any_of(liked_.begin(), liked_.end(), [&](const catalog::Track& t) { return t.id == id; });
+    }
+    bool hasPlaylist(const std::string& id) const override { return lists_.count(id) > 0; }
+    const std::vector<catalog::Track>* playlistTracks(const std::string& id) const override {
+        const auto it = lists_.find(id);
+        return it == lists_.end() ? nullptr : &it->second.second;
+    }
+    int likeAll(const std::vector<catalog::Track>& tracks) override {
+        std::vector<const catalog::Track*> fresh;
+        for (const auto& t : tracks)
+            if (!isLiked(t.id)) fresh.push_back(&t);
+        if (!paused_) box_.append(likes(true, fresh), 0);
+        for (auto it = fresh.rbegin(); it != fresh.rend(); ++it) liked_.insert(liked_.begin(), **it);
+        return static_cast<int>(fresh.size());
+    }
+    std::string createPlaylist(const std::string& name, const std::string& description) override {
+        const std::string id = "local:" + std::to_string(++next_);
+        auto p = list(id, name);
+        p.description = description;
+        lists_[id] = {p, {}};
+        if (!paused_) box_.append(one(playlistCreated(p)), 0);
+        return id;
+    }
+    int addToPlaylist(const std::string& id, const std::vector<catalog::Track>& tracks) override {
+        auto& [p, songs] = lists_.at(id);
+        std::vector<std::pair<int, const catalog::Track*>> added;
+        int n = 0;
+        for (const auto& t : tracks) {
+            if (std::any_of(songs.begin(), songs.end(), [&](const catalog::Track& x) { return x.id == t.id; })) continue;
+            songs.push_back(t);
+            ++n;
+        }
+        for (size_t i = songs.size() - n; i < songs.size(); ++i) added.emplace_back(static_cast<int>(i), &songs[i]);
+        if (!paused_ && n) box_.append(itemsAdded(p, added), 0);
+        return n;
+    }
+    void pauseSync(bool paused) override { paused_ += paused ? 1 : -1; }
+    int paused() const { return paused_; }
+    std::map<std::string, std::pair<catalog::Playlist, std::vector<catalog::Track>>> lists_;
+    std::vector<catalog::Track> liked_;
+
+private:
+    Outbox& box_;
+    int paused_ = 0;
+    int next_ = 0;
+};
+
+static json pullTrack(const std::string& id, const std::string& title, const std::string& artist = "Band") {
+    return json{{"provider", "service_track"}, {"external_id", id}, {"title", title}, {"artists", {artist}},
+                {"album", "LP"}, {"duration_ms", 210000}, {"added_at_ms", 1765620000000LL}};
+}
+
+static void testPull() {
+    std::printf("pull\n");
+    // ---- pages
+    {
+        std::string why;
+        CHECK(!libpull::parsePage(json::array(), &why) && !why.empty());
+        CHECK(!libpull::parsePage(json{{"liked", "x"}}));
+        CHECK(!libpull::parsePage(json{{"next_cursor", 5}}));
+        const auto p = libpull::parsePage(json{
+            {"liked", {pullTrack("1", "One"), json{{"provider", "service_track"}, {"title", "no id"}}, 7}},
+            {"playlists", {{{"provider", "service_playlist"}, {"external_id", "P"}, {"name", "Mix"}, {"tracks", {pullTrack("2", "Two")}}}}},
+            {"next_cursor", "abc"},
+            {"progress", {{"done", 2}, {"total", 10}, {"label", "Mix"}}}});
+        CHECK(p && p->liked.size() == 1 && p->skipped == 2);
+        CHECK(p->liked[0].artists == std::vector<std::string>{"Band"} && p->liked[0].durationMs == 210000 &&
+              p->liked[0].addedAtMs == 1765620000000LL);
+        CHECK(p->playlists.size() == 1 && p->playlists[0].tracks.size() == 1);
+        CHECK(p->nextCursor && *p->nextCursor == "abc");
+        CHECK(p->progress.done == 2 && p->progress.total == 10 && p->progress.label == "Mix");
+        const auto last = libpull::parsePage(json{{"liked", json::array()}, {"next_cursor", nullptr}});
+        CHECK(last && !last->nextCursor);
+        CHECK(libpull::nameKey("GO GHOST", {"King Gnu"}) == libpull::nameKey("Go Ghost!", {"KING GNU"}));
+        CHECK(libpull::nameKey("Été", {"B", "A"}) == libpull::nameKey("ete", {"a", "b"}));
+        CHECK(libpull::nameKey("One", {"A"}) != libpull::nameKey("One", {"B"}));
+    }
+
+    // ---- a three-page pull
+    Outbox box(fast());
+    box.addPlugin("pl");
+    FakeLibrary lib(box);
+    auto already = song("yt:have1", "Already Here");
+    already.artists = {{"", "Band"}};
+    lib.liked_.push_back(already);   // liked before, by another id: liked again it is not
+
+    const std::vector<json> pages = {
+        json{{"liked", {pullTrack("A", "Alpha"), pullTrack("H", "Already here")}},
+             {"playlists", {{{"provider", "service_playlist"}, {"external_id", "P1"}, {"name", "Road"}, {"description", "Trip"},
+                             {"tracks", {pullTrack("X", "Xray"), pullTrack("Y", "Yankee")}}}}},
+             {"next_cursor", "c1"}, {"progress", {{"done", 1}, {"total", 3}, {"label", "Road"}}}},
+        json{{"playlists", {{{"provider", "service_playlist"}, {"external_id", "P1"}, {"name", "Road"},
+                             {"tracks", {pullTrack("Z", "Zulu"), pullTrack("Y", "Yankee")}}},
+                            {{"provider", "service_playlist"}, {"external_id", "P2"}, {"name", "Calm"},
+                             {"tracks", {pullTrack("A", "Alpha")}}}}},
+             {"next_cursor", "c2"}},
+        json{{"liked", {pullTrack("B", "Bravo")}}, {"next_cursor", nullptr}},
+    };
+    std::vector<json> asked;
+    int matchCalls = 0;
+    size_t matchedSongs = 0;
+    auto runOnce = [&] {
+        asked.clear();
+        libpull::Run r;
+        r.call = [&](const json& options) {
+            asked.push_back(options);
+            const json c = options["cursor"];
+            return c.is_null() ? pages[0] : c == "c1" ? pages[1] : pages[2];
+        };
+        r.write = [&](const libpull::Page& page) {
+            std::unordered_map<std::string, catalog::Track> matched;
+            {
+                libpull::Importer imp(lib, *box.mappings("pl"));
+                const auto want = imp.wanted(page);
+                ++matchCalls;
+                matchedSongs += want.size();
+                for (const auto& t : want) {   // the catalog's song: a YouTube Music id
+                    catalog::Track m = song("yt:" + t.externalId, t.title);
+                    m.artists = {{"", t.artists.empty() ? "" : t.artists[0]}};
+                    matched[t.key()] = m;
+                }
+            }
+            return libpull::writePage(page, matched, lib, box, "pl");
+        };
+        return libpull::run(r);
+    };
+    const auto first = runOnce();
+    CHECK(first.finished && first.pages == 3 && first.error.empty());
+    CHECK(asked.size() == 3 && asked[0]["cursor"].is_null() && asked[1]["cursor"] == "c1" && asked[2]["cursor"] == "c2");
+    CHECK(first.totals.liked == 2);   // Alpha, Bravo (Already here was liked)
+    CHECK(lib.liked_.size() == 3);
+    CHECK(first.totals.playlistsNew == 2);
+    CHECK(lib.lists_.size() == 2);
+    CHECK(first.totals.playlistSongs == 4);   // Road: X, Y, Z; Calm: A
+    CHECK(lib.paused() == 0);
+    CHECK(box.size() == 0);                   // nothing went into the outbox
+    CHECK(box.counts("pl").pending == 0);
+    const catalog::Playlist* road = nullptr;
+    for (const auto& [id, l] : lib.lists_)
+        if (l.first.name == "Road") road = &l.first;
+    CHECK(road && road->description == "Trip");
+    CHECK(road && lib.lists_[road->id].second.size() == 3);
+    // The mappings: the plugin's ids of the songs and lists.
+    const auto m = box.mappings("pl");
+    CHECK(m->count("track\nyt:A") && m->at("track\nyt:A").at("service_track") == "A");
+    CHECK(m->count("track\nyt:have1") && m->at("track\nyt:have1").at("service_track") == "H");
+    CHECK(road && m->count("playlist\n" + road->id) && m->at("playlist\n" + road->id).at("service_playlist") == "P1");
+    CHECK(matchedSongs == 5);   // A, X, Y, Z, B (H was a liked song by name; Y once)
+
+    // A later change of the list goes out with the plugin's ids.
+    auto extra = song("yt:local9", "Mine");
+    CHECK(lib.addToPlaylist(road->id, {extra}) == 1);   // the user's own song in the list: recorded
+    CHECK(box.size() == 1);
+    const Batch sent = box.takeBatch("pl", 0);
+    const json ev = batchJson(sent);
+    CHECK(ev[0]["type"] == "playlist.add_items");
+    CHECK(ev[0]["payload"]["playlist"]["external_ids"]["service_playlist"] == "P1");
+    CHECK(ev[0]["payload"]["tracks"][0]["local_id"] == "yt:local9");
+    box.applyResult("pl", ackAll(sent), 0);
+
+    // ---- the same pull again: nothing new, the user's own song stays
+    matchedSongs = 0;
+    box.compact(1);
+    const size_t before = box.size();
+    const auto second = runOnce();
+    CHECK(second.finished);
+    CHECK(second.totals.liked == 0 && second.totals.playlistsNew == 0 && second.totals.playlistSongs == 0);
+    CHECK(matchedSongs == 0);
+    CHECK(lib.lists_.size() == 2 && lib.liked_.size() == 3);
+    CHECK(lib.lists_[road->id].second.size() == 4);
+    CHECK(box.size() == before);
+
+    // ---- a removed song comes back; a list deleted here is made again
+    lib.lists_[road->id].second.erase(lib.lists_[road->id].second.begin());   // Xray gone here
+    const std::string roadId = road->id;
+    for (auto it = lib.lists_.begin(); it != lib.lists_.end();)
+        it = it->second.first.name == "Calm" ? lib.lists_.erase(it) : std::next(it);
+    const auto third = runOnce();
+    CHECK(third.totals.playlistSongs == 2 && third.totals.playlistsNew == 1);
+    CHECK(lib.lists_[roadId].second.size() == 4);
+
+    // ---- the cap, an unchanged cursor, a bad page, a throw, a cancel
+    {
+        libpull::Run r;
+        int n = 0;
+        r.call = [&](const json&) { return json{{"next_cursor", "p" + std::to_string(++n)}}; };
+        const auto o = libpull::run(r);
+        CHECK(o.capped && o.pages == libpull::kMaxPages && !o.finished);
+    }
+    {
+        libpull::Run r;
+        r.call = [](const json&) { return json{{"next_cursor", "same"}}; };
+        const auto o = libpull::run(r);
+        CHECK(o.pages == 2 && o.error.find("same next_cursor") != std::string::npos);
+    }
+    {
+        libpull::Run r;
+        r.call = [](const json&) { return json{{"liked", 3}}; };
+        CHECK(libpull::run(r).error.find("not a PullResult") != std::string::npos);
+        r.call = [](const json&) -> json { throw std::runtime_error("401 signed out"); };
+        CHECK(libpull::run(r).error == "401 signed out");
+    }
+    {
+        libpull::Run r;
+        bool stop = false;
+        r.call = [&](const json&) { return json{{"next_cursor", "next" + std::to_string(stop)}}; };
+        r.onPage = [&](const libpull::Page&, int) { stop = true; };
+        r.cancelled = [&] { return stop; };
+        const auto o = libpull::run(r);
+        CHECK(o.cancelled && o.pages == 1);
+    }
+}
+
 int main() {
     SetConsoleOutputCP(CP_UTF8);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     testPayload();
+    testLikeNames();
+    testPull();
     testThrottled();
     testQueue();
     testBackoff();

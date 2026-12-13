@@ -112,11 +112,18 @@ public:
     // record needs are made only then. Covers, track info edits, albums and artists are not recorded.
     std::function<bool()> syncWanted;
     std::function<void(std::vector<libsync::Record>)> syncRecord;
+    // Another copy of a song by its id (the player's current one), for a like whose song came without its name
+    // (libsync::completeTrack): set by app/LibrarySync. Null = none.
+    std::function<const catalog::Track*(const std::string& id)> knownTrack;
+    // While a sync plugin's library is written in (app/SyncPlugins, "Kitaplığı al"), nothing is recorded: the songs and
+    // lists it brings would otherwise go straight back out to the plugins. Nested pauses count.
+    void pauseSync(bool paused) { syncPaused_ += paused ? 1 : -1; }
+    bool syncPaused() const { return syncPaused_ > 0; }
 
 private:
     void touch();
     void refreshPlaylistMeta(catalog::Playlist& p);
-    bool syncing() const { return syncRecord && (!syncWanted || syncWanted()); }
+    bool syncing() const { return syncRecord && syncPaused_ <= 0 && (!syncWanted || syncWanted()); }
     void record(std::vector<libsync::Record> records) {
         if (!records.empty() && syncRecord) syncRecord(std::move(records));
     }
@@ -132,6 +139,7 @@ private:
     std::deque<HistoryItem> history_;
     std::vector<std::pair<Lifetime::Ref, std::function<void()>>> listeners_;
     bool dirty_ = false;
+    int syncPaused_ = 0;
 };
 
 struct AppContext {

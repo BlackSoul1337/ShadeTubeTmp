@@ -219,8 +219,25 @@ bool Library::canLike(const std::string& trackId) const {
 
 void Library::setLiked(const Track& t, bool liked) {
     if (t.id.empty() || catalog::isPodcastId(t.id) || isLiked(t.id) == liked) return;
+    // The plugins match a song by its name: one that came with its id only (a deep link, a list still loading) gets
+    // the name from another copy of it (the liked one, a playlist's, the history's, the player's).
+    std::optional<Track> named;
+    if (syncing() && !libsync::hasNames(t)) {
+        std::vector<const Track*> copies;
+        if (knownTrack)
+            if (const Track* k = knownTrack(t.id)) copies.push_back(k);
+        for (const auto& x : liked_)
+            if (x.id == t.id) copies.push_back(&x);
+        for (const auto& [id, tracks] : playlistTracks_)
+            for (const auto& x : tracks)
+                if (x.id == t.id) copies.push_back(&x);
+        for (const auto& h : history_)
+            if (h.track.id == t.id) copies.push_back(&h.track);
+        named = libsync::completeTrack(t, copies);
+    }
+    const Track& song = named ? *named : t;
     if (liked) {
-        Track copy = t;
+        Track copy = song;
         copy.addedAt = nowUnix();
         liked_.insert(liked_.begin(), std::move(copy));
         likedIds_.insert(t.id);
@@ -230,7 +247,7 @@ void Library::setLiked(const Track& t, bool liked) {
         likedIds_.erase(t.id);
         toast(tr(L"Beğenilen Şarkılar'dan kaldırıldı"));
     }
-    if (syncing()) record(libsync::likes(liked, {&t}));
+    if (syncing()) record(libsync::likes(liked, {&song}));
     touch();
 }
 

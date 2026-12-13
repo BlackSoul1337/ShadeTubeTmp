@@ -2,7 +2,8 @@
 // A sync plugin's script (docs/DEVELOPMENT.md 3.99): QuickJS-ng (external/quickjs-ng) running the plugin's ES module
 // with the `host` object of plugins/Host, never on the UI thread.
 //
-// The entry module default-exports the plugin: { init, getStatus, login, logout, syncBatch } (named exports work too).
+// The entry module default-exports the plugin: { init, getStatus, login, logout, syncBatch, pullLibrary } (named exports
+// work too).
 // call() runs one of its methods with JSON arguments and waits for its result, a promise included; the result comes
 // back as JSON (undefined = null). One call at a time per plugin; the caller's thread waits (the sync runner's worker),
 // the script itself runs on a thread of its own with an 8 MB stack (as youtube/JsEngine does).
@@ -47,7 +48,7 @@ public:
     Runtime(const Runtime&) = delete;
     Runtime& operator=(const Runtime&) = delete;
 
-    // The default deadline of a contract method: syncBatch 120 s, login 10 min (a person signs in), init / getStatus /
+    // The default deadline of a contract method: syncBatch and pullLibrary (one page) 120 s, login 10 min (a person signs in), init / getStatus /
     // logout 15 s, anything else 30 s.
     static std::chrono::milliseconds limitFor(std::string_view method);
 

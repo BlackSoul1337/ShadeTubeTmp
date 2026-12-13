@@ -104,6 +104,31 @@ json playlistJson(const Playlist& p) {
     };
 }
 
+bool hasNames(const Track& t) {
+    if (t.name.empty()) return false;
+    return std::any_of(t.artists.begin(), t.artists.end(), [](const catalog::ArtistRef& a) { return !a.name.empty(); });
+}
+
+Track completeTrack(const Track& t, const std::vector<const Track*>& copies) {
+    Track out = t;
+    for (const Track* c : copies) {
+        if (!c || c == &t || c->id != t.id) continue;
+        if (out.name.empty()) out.name = c->name;
+        const bool namedArtists =
+            std::any_of(out.artists.begin(), out.artists.end(), [](const catalog::ArtistRef& a) { return !a.name.empty(); });
+        if (!namedArtists && !c->artists.empty()) out.artists = c->artists;
+        if (out.album.name.empty() && !c->album.name.empty()) {
+            out.album.name = c->album.name;
+            if (out.album.id.empty()) out.album.id = c->album.id;
+        }
+        if (out.album.images.empty()) out.album.images = c->album.images;
+        if (out.durationMs <= 0) out.durationMs = c->durationMs;
+        if (out.videoId.empty()) out.videoId = c->videoId;
+        if (hasNames(out) && !out.album.name.empty() && out.durationMs > 0 && !out.videoId.empty()) break;
+    }
+    return out;
+}
+
 std::vector<Record> likes(bool liked, const std::vector<const Track*>& tracks) {
     std::vector<std::pair<int, const Track*>> list;
     list.reserve(tracks.size());

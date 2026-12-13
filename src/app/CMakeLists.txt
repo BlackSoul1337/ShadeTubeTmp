@@ -197,6 +197,7 @@ target_sources(ShadeTube PRIVATE
     YtmSyncUi.cpp
     SyncPayload.cpp SyncPayload.h   # library sync outbox: the records of library changes (standalone)
     SyncOutbox.cpp SyncOutbox.h     # library sync outbox: per-plugin delivery states (standalone)
+    LibraryPull.cpp LibraryPull.h   # sync plugins: a plugin's library pulled into the local one (standalone)
     PluginWebView.h PluginWebView_win.cpp   # the sync plugins' host.webview (WebView2; other platforms below)
     LibrarySync.cpp LibrarySync.h   # library sync outbox in the app (sync-outbox.json, Library hooks)
     SyncPlugins.cpp SyncPlugins.h   # the sync plugins' runner (outbox batches to their scripts)

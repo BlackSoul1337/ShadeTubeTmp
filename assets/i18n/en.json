@@ -3369,5 +3369,25 @@
   "Kapalı yüklendi. Ayarlarını kontrol et, eklentiyi aç ve «Giriş yap»a bas.": "Installed turned off. Check its settings, turn it on and press “Sign in”.",
   "Eklentilerle senkronizasyon": "Sync with plugins",
   "Beğenilerini ve çalma listelerini bir eklentiyle başka bir hizmete gönder.": "Send your likes and playlists to another service with a plugin.",
-  "Eklentilere git": "Go to plugins"
+  "Eklentilere git": "Go to plugins",
+  "Çıkış yapılıyor…": "Signing out…",
+  "Kitaplık alınıyor…": "Loading your library…",
+  "{} sayfa": {
+    "one": "{} page",
+    "other": "{} pages"
+  },
+  "Kitaplık alımını durdur": "Stop loading the library",
+  "Kitaplığı al": "Load library",
+  "Önce giriş yap.": "Sign in first.",
+  "Hesaptan çıkılsın ve tarayıcı oturumu temizlensin mi?": "Sign out and clear the browser session?",
+  "{} hesabından çıkar; eklentinin çerezleri ve site verileri silinir. Bir dahaki girişte giriş formu boş açılır. Kitaplığın değişmez.": "Signs you out of {}; the plugin's cookies and site data are deleted. Next time the sign-in form opens empty. Your library stays as it is.",
+  "Eklentideki beğenilerini ve çalma listelerini kitaplığına ekler. Bunlar geri gönderilmez.": "Adds your likes and playlists from the plugin's service to your library. They aren't sent back.",
+  "{} yeni çalma listesi": {
+    "one": "{} new playlist",
+    "other": "{} new playlists"
+  },
+  "Kitaplık alımı durduruldu. Eklenenler: {}": "Library loading stopped. Added: {}",
+  "Kitaplık tam alınamadı ({}). Eklenenler: {}": "The library didn't load completely ({}). Added: {}",
+  "Kitaplık alındı: {}": "Library loaded: {}",
+  "Kitaplığı içe aktar…": "Import library…"
 }
