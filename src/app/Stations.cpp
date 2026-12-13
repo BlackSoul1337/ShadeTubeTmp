@@ -423,8 +423,15 @@ void finishBatch(const std::string& stationId, bool starting, uint64_t generatio
     }
     if (!starting && p->context().uri != contextOf(*s).uri) return;
     // A block / a found song that turned out blocked in the catalog.
-    std::erase_if(tracks, [](const Track& t) {
-        return filters::keepOutOfPicks(t) || snooze::isSnoozed(t) || !t.playable || t.name.empty();
+    // A song the user picked as the station's seed is no automatic pick: only the blacklist keeps it out (as in
+    // mixAndResolve, which puts it first), so an AI-marked, skipped or snoozed seed still starts its station.
+    std::unordered_set<std::string> picked;
+    if (starting)
+        for (const auto& seed : s->seeds)
+            if (seed.kind == SeedKind::Track && !seed.id.empty()) picked.insert(seed.id);
+    std::erase_if(tracks, [&picked](const Track& t) {
+        if (!t.playable || t.name.empty() || blacklist::isBlocked(t)) return true;
+        return !picked.contains(t.id) && (filters::keepOutOfPicks(t) || snooze::isSnoozed(t));
     });
     if (tracks.empty()) {
         if (starting) toast(tr(L"Bu istasyon için şarkı bulunamadı. Başka sanatçılar ya da türler dene."), true);
