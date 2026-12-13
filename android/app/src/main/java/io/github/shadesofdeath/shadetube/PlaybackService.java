@@ -43,6 +43,11 @@ public class PlaybackService extends Service {
         main.postDelayed(idle, IDLE_MS);
     }
 
+    // The notification goes with the foreground; the service stays (Media.release: the session is made again).
+    static void leaveForeground() {
+        if (running != null) running.stopForeground(STOP_FOREGROUND_REMOVE);
+    }
+
     private static void idleCheck() {
         if (running == null || Media.keepsPlaying()) return;
         if (MainActivity.visible) {   // the app is open: the notification stays while it is

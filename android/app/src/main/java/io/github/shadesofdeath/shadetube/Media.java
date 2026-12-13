@@ -39,6 +39,10 @@ final class Media {
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
     private static MediaSession session;
+    // The session (and its notification) came up while Android didn't let the app post notifications. Some OEM systems
+    // (vivo's Origin Island and control center) then never list it, even after the permission is given and the
+    // notification posted again: only a session made afresh shows, as after a restart of the app (update, refresh).
+    private static boolean madeWithoutNotifications;
     private static String metaKey = "", coverFile = "";
     private static Bitmap cover;
     private static String title = "", artist = "";
@@ -60,6 +64,7 @@ final class Media {
 
     static void update(Context c, String t, String a, String album, String coverPath, boolean play, long pos, long dur,
                        boolean prev, boolean next) {
+        if (madeWithoutNotifications && allowed(c)) release(c);   // made afresh below, now with the permission
         ensure(c);
         if (play && !playing) resumeOnGain = false;   // playing again (the user, or the resume itself)
         if (play && !hasFocus && !requestFocus()) {
@@ -95,10 +100,41 @@ final class Media {
         notify(c);
     }
 
-    // The notification again as it stands (the permission to post it was just given): nothing when nothing plays.
+    // The permission to post notifications was just given: the session, the service and the notification start again
+    // from scratch with the state they had, as after a restart of the app. Nothing when nothing plays.
     static void refresh(Context c) {
         if (session == null || metaKey.isEmpty()) return;
+        if (!madeWithoutNotifications) {
+            notify(c);
+            return;
+        }
+        final MediaMetadata meta = session.getController().getMetadata();
+        final PlaybackState state = session.getController().getPlaybackState();
+        final String key = metaKey;
+        release(c);
+        metaKey = key;
+        ensure(c);
+        if (meta != null) session.setMetadata(meta);
+        if (state != null) session.setPlaybackState(state);
+        session.setActive(true);
         notify(c);
+    }
+
+    private static boolean allowed(Context c) {
+        return c.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    // The session and its notification go; the track, the cover and audio focus stay (ensure + update bring them back).
+    private static void release(Context c) {
+        PlaybackService.leaveForeground();   // the service itself stays: notify() brings it back to the foreground
+        c.getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);
+        if (session != null) {
+            session.setActive(false);
+            session.release();
+            session = null;
+        }
+        metaKey = "";   // update() sets the metadata again
+        madeWithoutNotifications = false;
     }
 
     static void clear(Context c) {
@@ -140,16 +176,19 @@ final class Media {
 
     private static void ensure(Context c) {
         if (session != null) return;
-        audio = c.getSystemService(AudioManager.class);
-        focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(MEDIA)
-                .setWillPauseWhenDucked(false)
-                .setOnAudioFocusChangeListener(Media::focusChanged, main)
-                .build();
+        if (audio == null) {   // kept when the session is made again (release): the focus held stays this request's
+            audio = c.getSystemService(AudioManager.class);
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(MEDIA)
+                    .setWillPauseWhenDucked(false)
+                    .setOnAudioFocusChangeListener(Media::focusChanged, main)
+                    .build();
+        }
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
         session = new MediaSession(c, "ShadeTube");
+        madeWithoutNotifications = !allowed(c);
         session.setPlaybackToLocal(MEDIA);   // the music stream: the volume keys and the system's player know it
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { MainActivity.nativeMediaButton(PLAY); }
