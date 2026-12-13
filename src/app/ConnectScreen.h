@@ -29,7 +29,7 @@ private:
     void layoutLinks(float x, float y, float w);
 
     ui::Button* ytm_;      // the primary choice (the only accent button)
-    ui::Button* mb_;       // a text button under it, on its left edge
+    ui::Button* mb_;       // a text button centered under it
     ui::Button* import_;   // under "Spotify'dan mı geliyorsun?"
     ui::Button* plugins_;  // "Eklentilerle senkronizasyon": Ayarlar › Bağlantılar › Senkronizasyon eklentileri
     gfx::Text brand_, tag_, title1_, title2_, subtitle_, stepsHead_, without_;

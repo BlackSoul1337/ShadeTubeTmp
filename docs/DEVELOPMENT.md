@@ -1541,7 +1541,7 @@ feature files' `build*Rows()` hooks.
   the hero 55 %); the hero takes the largest display size (64 → 36) at which both lines fit; steps wrap to three
   lines; the content is centered vertically, and on short windows (150 % zoom) the brand lockup gives way, since the
   title bar names the app. At 960 DIP and 150 % the hero used to run into the steps.
-  One accent button (YouTube Music); MusicBrainz is a text button under it, its text on the button's left edge; after a
+  One accent button (YouTube Music); MusicBrainz is a text button centered under it; after a
   quiet gap the caption "Spotify'dan mı geliyorsun?" and one row of two text links (import, plugins), on two lines when
   they don't fit.
 

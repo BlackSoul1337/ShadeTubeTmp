@@ -156,8 +156,9 @@ void ConnectScreen::layout() {
     y += 36 - 14;
     ytm_->setRect({colX, y, btnW, connectH});
     y += connectH + 8;
-    // Its text on the buttons' left edge (a link has no padding).
-    mb_->setRect({colX, y, std::min(colW, mb_->naturalWidth()), kLinkH});
+    // Centered under the accent button (a link has no padding: its rect is its text).
+    const float mbW = std::min(colW, mb_->naturalWidth());
+    mb_->setRect({colX + std::max(0.f, std::floor((btnW - mbW) * 0.5f)), y, mbW, kLinkH});
     y += kLinkH + kQuietGap;
     withoutR_ = {colX, y, colW, 16};
     y += 16 + 8;
@@ -219,7 +220,8 @@ void ConnectScreen::layoutCompact() {
     y += 22;
     ytm_->setRect({m, y, w, connectH});
     y += connectH + 8;
-    mb_->setRect({m, y, std::min(w, mb_->naturalWidth()), kLinkH});
+    const float mbW = std::min(w, mb_->naturalWidth());   // centered under the full-width accent button
+    mb_->setRect({m + std::floor((w - mbW) * 0.5f), y, mbW, kLinkH});
     y += kLinkH + kQuietGap;
     withoutR_ = {m, y, w, 16};
     y += 16 + 8;
