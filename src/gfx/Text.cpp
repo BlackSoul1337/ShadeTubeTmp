@@ -64,6 +64,8 @@ void setPhoneText(bool on, float fontScale) {
     g_fontScale = on ? std::clamp(std::isfinite(fontScale) ? fontScale : 1.f, 0.85f, 1.3f) : 1.f;
 }
 
+bool phoneText() { return g_phoneText; }
+
 float displaySize(float size) {
     if (!g_phoneText) return size;
     constexpr float kFloor = 15.f;   // Material's body size: the smaller roles move 40 % of the way to it

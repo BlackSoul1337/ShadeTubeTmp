@@ -413,10 +413,20 @@ void TextLayout::avoidOrphan(float w) {
         // A paragraph of its own (after a newline): not an orphan of the line above.
         if (last->start_index > 0 && utf8[last->start_index - 1] == '\n') lastChars = 99;
     };
+    // A phone's rule only (setPhoneText): Linux desktop text wraps as Windows' DirectWrite does.
+    if (!phoneText()) return;
     int count = 0;
     long lastChars = 0;
     shape(count, lastChars);
     if (count < 2 || lastChars > 2) return;
+    // Cut by maxLines / maxHeight anyway: the last line is never seen, so nothing to move (and no relayouts).
+    if (p_.trims) {
+        int limit = std::numeric_limits<int>::max();
+        if (p_.maxLines > 0) limit = p_.maxLines;
+        else if (p_.maxHeight > 0 && p_.maxHeight < 99999.f)
+            limit = std::max(1, static_cast<int>(std::floor((p_.maxHeight + 0.01f) / std::max(0.01f, p_.lineHeight))));
+        if (count > limit) return;
+    }
     for (float k = 0.96f; k >= 0.6f; k -= 0.04f) {
         pango_layout_set_width(layout_, units(w * k));
         int c = 0;

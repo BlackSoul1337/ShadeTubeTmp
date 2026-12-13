@@ -185,6 +185,7 @@ struct TextOptions {
 // then all text follows the system font size setting (`fontScale`, 0.85-1.3). Set once, before the first text is laid
 // out (App, from the activity); off (1:1) everywhere else.
 void setPhoneText(bool on, float fontScale = 1.f);
+bool phoneText();   // setPhoneText's switch: the phone's text rules are on
 // The size `size` is laid out at (setPhoneText).
 float displaySize(float size);
 
