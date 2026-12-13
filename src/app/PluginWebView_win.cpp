@@ -1,8 +1,9 @@
 // PluginWebView on Windows: host.webview in a WebView2 window (app/PluginWebView.h).
 //
 // - Profile: a WebView2 user data folder of the plugin's own, <plugins>/<id>/webview, with the app's proxy
-//   (core/Proxy's browser arguments, as the sign-in window). Hidden views also turn off Chromium's occlusion tracking
-//   and background throttling in that browser, so an unseen view's timers run at full speed.
+//   (core/Proxy's browser arguments, as the sign-in window), and Chromium's occlusion tracking and background
+//   throttling turned off in that browser, so an unseen view's timers run at full speed (the same arguments for every
+//   view of the profile: WebView2 refuses others while its browser still runs).
 // - The bridge: AddScriptToExecuteOnDocumentCreated (WebViewRequest::bridgeScript; it checks the top frame and the
 //   page's host itself) posting with window.chrome.webview.postMessage. The page is navigated only once that call has
 //   answered, so the script is there for the very first document. WebMessageReceived (top document only) gives the
@@ -71,15 +72,15 @@ ATOM registerClass(const wchar_t* name, WNDPROC proc) {
     return RegisterClassExW(&wc);
 }
 
-// The browser arguments of a plugin's profile: the app's proxy, and for unseen views no occlusion / throttling.
-ComPtr<CoreWebView2EnvironmentOptions> environmentOptions(bool hidden) {
+// The browser arguments of a plugin's profile: the app's proxy, and no occlusion tracking / background throttling (an
+// unseen view would otherwise count as occluded and slow down). The same for every view and clearSession: a profile's
+// browser process outlives its last window for a moment, and WebView2 refuses another environment on the same folder
+// with other arguments while it runs (ERROR_INVALID_STATE).
+ComPtr<CoreWebView2EnvironmentOptions> environmentOptions() {
     std::wstring args = proxy::browserArguments();
-    if (hidden) {
-        if (!args.empty()) args += L" ";
-        args += L"--disable-features=CalculateNativeWinOcclusion --disable-background-timer-throttling "
-                L"--disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
-    }
-    if (args.empty()) return nullptr;
+    if (!args.empty()) args += L" ";
+    args += L"--disable-features=CalculateNativeWinOcclusion --disable-background-timer-throttling "
+            L"--disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     if (options) options->put_AdditionalBrowserArguments(args.c_str());
     return options;
@@ -145,7 +146,7 @@ private:
     void createWebView() {
         std::error_code ec;
         std::filesystem::create_directories(request().profileDir, ec);
-        auto options = environmentOptions(hidden());
+        auto options = environmentOptions();
         std::weak_ptr<bool> alive = alive_;
         const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
             nullptr, request().profileDir.wstring().c_str(), options.Get(),
@@ -153,8 +154,8 @@ private:
                 [this, alive](HRESULT r, ICoreWebView2Environment* env) -> HRESULT {
                     if (alive.expired()) return S_OK;
                     if (FAILED(r) || !env) {
-                        // ERROR_INVALID_STATE: this profile's browser still runs with other arguments (another proxy
-                        // setting, or hidden / visible); it ends with its last window.
+                        // ERROR_INVALID_STATE: this profile's browser still runs with other arguments (the proxy
+                        // setting changed); it ends with its last window.
                         session_->onFailure("failed", "webview: WebView2 did not start (" + hex(r) + ")");
                         return S_OK;
                     }
@@ -366,7 +367,7 @@ public:
         self->hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, kDataClassName, L"", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr,
                                       GetModuleHandleW(nullptr), nullptr);
         if (!self->hwnd_) return self->finish("the window could not be created");
-        auto options = environmentOptions(false);
+        auto options = environmentOptions();
         const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
             nullptr, r.profileDir.wstring().c_str(), options.Get(),
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(

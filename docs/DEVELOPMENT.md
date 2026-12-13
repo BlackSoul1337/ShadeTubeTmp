@@ -6465,8 +6465,9 @@ the Settings card come in a later step (the app registers the platform's view th
     and the app window gets the focus back.
   - Windows (`app/PluginWebView_win.cpp`, WebView2): a user data folder per plugin; `Navigate` only after
     `AddScriptToExecuteOnDocumentCreated` has answered; `ICoreWebView2Settings2::put_UserAgent`. Hidden: a layered
-    tool window at alpha 0, click-through, never activated, raster scale 1 (the client area is the viewport), and that
-    profile's browser runs without occlusion tracking and background throttling. `clearSession`:
+    tool window at alpha 0, click-through, never activated, raster scale 1 (the client area is the viewport). The
+    profile's browser always runs without occlusion tracking and background throttling (one set of arguments per
+    profile: WebView2 refuses an environment with others while that browser runs). `clearSession`:
     `ClearBrowsingDataAll`.
   - Android (`app/PluginWebView_android.cpp`, `PluginWebView.java`, androidx.webkit 1.14.0 fetched and checked by
     `tools/build-android.sh`): a WebView profile `shadetube-plugin:<id>` (`MULTI_PROFILE`; without it the shared

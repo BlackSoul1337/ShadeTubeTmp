@@ -383,8 +383,9 @@ addEventListener("load", () => window.__shadetubeBridge.postMessage(JSON.stringi
     std::printf("7. closing a visible view:\n");
     {
         bool closed = false;
+        const int before = server.hits("/never");
         const json r = run(rt, {{"url", server.url("/never")}}, [&] {
-            if (server.hits("/never") < 2 || !viewOpen()) return false;
+            if (server.hits("/never") <= before || !viewOpen()) return false;
             closeView();
             return closed = true;
         });
