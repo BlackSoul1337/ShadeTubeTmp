@@ -66,7 +66,7 @@ std::optional<fs::path> pickPackage() {
     const COMDLG_FILTERSPEC types[] = {{kind.c_str(), L"*.zip;manifest.json"}, {all.c_str(), L"*.*"}};
     dlg->SetFileTypes(2, types);
     dlg->SetTitle(title.c_str());
-    dlg->SetOkButtonLabel(tr(L"Yükle").c_str());
+    dlg->SetOkButtonLabel(tr(L"Yükle"));
     if (dlg->Show(ctx().window ? ctx().window->hwnd() : nullptr) != S_OK) return file;
     ComPtr<IShellItem> item;
     PWSTR path = nullptr;
