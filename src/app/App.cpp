@@ -32,6 +32,7 @@
 #include "app/PageWidgets.h"
 #include "app/Pages.h"
 #include "app/PluginWebView.h"
+#include "app/SyncPlugins.h"
 #include "app/PodcastUi.h"
 #include "app/Preview.h"
 #include "app/HomeCustomize.h"
@@ -80,7 +81,6 @@
 #include <utility>
 
 #ifndef _WIN32
-#include "app/SyncPlugins.h"
 #include "app/Installer.h"   // launch (restart)
 #include "app/Instance.h"    // a second launch's activate / link / command (GtkApplication)
 
