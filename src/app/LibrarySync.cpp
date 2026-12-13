@@ -68,9 +68,9 @@ void initLibrarySync() {
     auto& s = g();
     s.outbox = std::make_unique<libsync::Outbox>();
     s.file = paths::appData() / L"sync-outbox.json";
-    if (auto j = safefile::readJson(s.file)) {
-        if (!s.outbox->fromJson(*j)) ST_LOG_WARN(kTag, "sync-outbox.json is not an outbox; starting empty");
-    }
+    // A damaged file goes aside as sync-outbox.json.corrupt and the previous save is loaded (core/SafeFile).
+    if (!s.outbox->load(s.file) && std::filesystem::exists(s.file))
+        ST_LOG_WARN(kTag, "sync-outbox.json has nothing usable; starting empty");
     s.outbox->compact(libsync::nowMs());
 
     Library& lib = ctx().library;

@@ -3,6 +3,7 @@
 //   <id>/package/        the plugin's files as installed (manifest.json, the entry script, anything else it ships)
 //   <id>/state.json      {"enabled", "installed_ms", "settings": {...}, "secrets": {key: base64 of core/Secret's blob}}
 //   <id>/storage.json    host.storage's keys and values (JSON values)
+//   <id>/secrets.json    host.storage's secrets: {key: base64 of core/Secret's blob} (tokens the plugin refreshes itself)
 // A new plugin is installed disabled; an update (same id) keeps its state and storage. Removing it deletes the folder.
 //
 // Installing reads a folder or a .zip: manifest.json at the top (or inside the one folder the archive holds), every
@@ -49,6 +50,8 @@ public:
     static constexpr size_t kMaxValueBytes = size_t{256} << 10;
     static constexpr size_t kMaxStorageBytes = size_t{4} << 20;
     static constexpr size_t kMaxKeys = 2000;
+    static constexpr size_t kMaxSecrets = 100;
+    static constexpr size_t kMaxSecretBytes = size_t{64} << 10;
 
     explicit Store(std::filesystem::path root);
     static std::filesystem::path defaultRoot();   // <appData>/plugins
@@ -80,12 +83,21 @@ public:
     void storageRemove(const std::string& id, const std::string& key);
     void storageClear(const std::string& id);
 
+    // host.storage.getSecret / setSecret / removeSecret: text sealed with core/Secret (DPAPI, the keyring), never kept
+    // open on disk. get: nullopt for a missing key or one that no longer opens (another user, another machine).
+    // set: "" removes the key; throws StorageError past the limits or when the text cannot be sealed.
+    std::optional<std::string> secretGet(const std::string& id, const std::string& key);
+    void secretSet(const std::string& id, const std::string& key, const std::string& value);
+    void secretRemove(const std::string& id, const std::string& key);
+    void secretsClear(const std::string& id);
+
 private:
     struct Plugin {
         Installed info;
         nlohmann::json state;     // state.json
         std::optional<nlohmann::json> storage;   // loaded on first use
         size_t storageBytes = 0;
+        std::optional<nlohmann::json> secrets;   // secrets.json, loaded on first use
     };
     Plugin* find(const std::string& id);   // loads the folder on first use; nullptr when not installed
     Plugin& need(const std::string& id);
@@ -93,6 +105,8 @@ private:
     void saveState(Plugin& p);
     void saveStorage(Plugin& p);
     nlohmann::json& storage(Plugin& p);
+    nlohmann::json& secrets(Plugin& p);
+    void saveSecrets(Plugin& p);
 
     std::filesystem::path root_;
     std::mutex mutex_;

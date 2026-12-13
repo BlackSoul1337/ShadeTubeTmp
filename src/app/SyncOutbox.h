@@ -10,7 +10,9 @@
 //     plugin). A retry that is not due yet holds the events after it back (a list's songs never arrive before the
 //     list); acked and dead events are skipped.
 //   - applyResult() files the plugin's answer: acked; retry (the plugin's retry_after_ms when it gave one, else
-//     exponential backoff with jitter; dead_letter after Options::maxAttempts); failed (dead_letter at once). An event
+//     exponential backoff with jitter; dead_letter after Options::maxAttempts retries without retry_after_ms, or after
+//     Options::maxThrottledAttempts with it: a rate limit during a big import must not kill events); failed
+//     (dead_letter at once). An event
 //     of the batch the answer doesn't mention is retried. external_id_updates are kept per plugin and merged into the
 //     external_ids of that plugin's later batches (batchJson).
 //   - failBatch() when the whole call failed (the script threw, the network is down).
@@ -27,6 +29,8 @@
 #include "app/SyncPayload.h"
 
 #include <nlohmann/json.hpp>
+
+#include <filesystem>
 
 #include <chrono>
 #include <cstdint>
@@ -102,7 +106,8 @@ struct Counts {
 
 struct Options {
     size_t maxBatch = 25;
-    int maxAttempts = 10;                                        // a retry after this many attempts is dead
+    int maxAttempts = 10;            // dead after this many retries without retry_after_ms (errors, no answer)
+    int maxThrottledAttempts = 50;   // dead after this many retries with retry_after_ms (the service said when)
     std::chrono::milliseconds backoffFirst = std::chrono::seconds(10);
     std::chrono::milliseconds backoffCap = std::chrono::hours(1);
     double backoffJitter = 0.2;
@@ -162,6 +167,10 @@ public:
     nlohmann::json toJson() const;
     // Replaces the contents; false (and the outbox left empty) when the JSON is not an outbox.
     bool fromJson(const nlohmann::json& j);
+    // Loads sync-outbox.json through core/SafeFile: a file that is not JSON, or is JSON but not an outbox, is moved aside
+    // as <file>.corrupt and the previous save (<file>.old) is loaded instead, so the plugins' mappings survive. False =
+    // nothing usable (the outbox is empty).
+    bool load(const std::filesystem::path& file);
 
     static std::string newEventId();   // UUIDv4
 
@@ -169,6 +178,7 @@ private:
     struct Entry {
         State state = State::Pending;
         int attempts = 0;
+        int throttled = 0;           // of the attempts, the retries with retry_after_ms
         int64_t nextMs = 0;          // retry_scheduled: when it is due
         std::string reason;          // the last retry / failure reason
     };

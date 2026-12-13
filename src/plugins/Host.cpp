@@ -96,6 +96,18 @@ void Host::storageRemove(const std::string& key) { store_.storageRemove(manifest
 
 json Host::settings() { return store_.settings(manifest_.id, true); }
 
+std::optional<std::string> Host::secretGet(const std::string& key) { return store_.secretGet(manifest_.id, key); }
+
+void Host::secretSet(const std::string& key, const std::string& value) {
+    try {
+        store_.secretSet(manifest_.id, key, value);
+    } catch (const StorageError& e) {
+        throw HostError(e.what());
+    }
+}
+
+void Host::secretRemove(const std::string& key) { store_.secretRemove(manifest_.id, key); }
+
 bool Host::urlAllowed(const std::string& url, std::string* why) const {
     const std::string host = urlHost(url);
     auto no = [&](std::string reason) {

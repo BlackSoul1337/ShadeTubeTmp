@@ -458,4 +458,85 @@ void Store::storageClear(const std::string& id) {
     saveStorage(p);
 }
 
+json& Store::secrets(Plugin& p) {
+    if (!p.secrets) {
+        p.secrets = safefile::readJson(p.info.dir / "secrets.json").value_or(json::object());
+        if (!p.secrets->is_object()) p.secrets = json::object();
+    }
+    return *p.secrets;
+}
+
+void Store::saveSecrets(Plugin& p) {
+    if (!safefile::write(p.info.dir / "secrets.json", p.secrets->dump(), {.keepOld = true, .ticket = 0}))
+        throw StorageError("storage: the secrets could not be saved");
+}
+
+std::optional<std::string> Store::secretGet(const std::string& id, const std::string& key) {
+    std::string blob64;
+    {
+        std::lock_guard lock(mutex_);
+        const json& s = secrets(need(id));
+        const auto it = s.find(key);
+        if (it == s.end() || !it->is_string()) return std::nullopt;
+        blob64 = it->get<std::string>();
+    }
+    const auto blob = crypto::base64Decode(blob64);
+    auto plain = blob ? secret::unprotect(*blob) : std::nullopt;
+    if (!plain) ST_LOG_WARN("plugins", "{}: the secret {} could not be opened", id, key);
+    return plain;
+}
+
+void Store::secretSet(const std::string& id, const std::string& key, const std::string& value) {
+    if (key.empty() || key.size() > kMaxKeyBytes) throw StorageError("storage: the key is empty or longer than 256 bytes");
+    if (!validUtf8(key)) throw StorageError("storage: the key is not valid text");
+    if (value.empty()) return secretRemove(id, key);
+    if (value.size() > kMaxSecretBytes) throw StorageError("storage: a secret is limited to 64 KB");
+    {
+        std::lock_guard lock(mutex_);
+        Plugin& p = need(id);
+        const json& s = secrets(p);
+        if (!s.contains(key) && s.size() >= kMaxSecrets) throw StorageError("storage: too many secrets (100 at most)");
+    }
+    // Sealing may wait on the keyring: outside the lock.
+    const auto blob = secret::protect(value, L"ShadeTube plugin secret");
+    if (!blob) throw StorageError("storage: the secret could not be sealed (no keyring or DPAPI)");
+    std::lock_guard lock(mutex_);
+    Plugin& p = need(id);
+    json& s = secrets(p);
+    if (!s.contains(key) && s.size() >= kMaxSecrets) throw StorageError("storage: too many secrets (100 at most)");
+    std::optional<json> before;
+    if (const auto it = s.find(key); it != s.end()) before = *it;
+    s[key] = crypto::base64Encode(*blob);
+    try {
+        saveSecrets(p);
+    } catch (...) {
+        if (before) s[key] = std::move(*before);
+        else s.erase(key);
+        throw;
+    }
+}
+
+void Store::secretRemove(const std::string& id, const std::string& key) {
+    std::lock_guard lock(mutex_);
+    Plugin& p = need(id);
+    json& s = secrets(p);
+    const auto it = s.find(key);
+    if (it == s.end()) return;
+    json before = std::move(*it);
+    s.erase(it);
+    try {
+        saveSecrets(p);
+    } catch (...) {
+        s[key] = std::move(before);
+        throw;
+    }
+}
+
+void Store::secretsClear(const std::string& id) {
+    std::lock_guard lock(mutex_);
+    Plugin& p = need(id);
+    secrets(p) = json::object();
+    saveSecrets(p);
+}
+
 } // namespace st::plugins

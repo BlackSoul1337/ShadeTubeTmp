@@ -6378,7 +6378,8 @@ where it goes.
   arrive before the list), acked and dead events are skipped. The answer (`DeliveryResult`: `acked`, `retry[{id,
   reason, retry_after_ms}]`, `failed[{id, reason}]`, `external_id_updates[{entity, local_id, provider,
   external_id}]`): a retry waits the plugin's `retry_after_ms` (clamped to 24 h) or exponential backoff with jitter
-  (`Backoff::delay`: 10 s, doubling up to 1 h, +-20 %), dead after 10 attempts; `failed` is dead at once; an event of
+  (`Backoff::delay`: 10 s, doubling up to 1 h, +-20 %), dead after 10 retries without `retry_after_ms` or 50 with it
+  (a rate limit during a big import doesn't kill events); `failed` is dead at once; an event of
   the batch the answer leaves out is retried. `failBatch` retries a whole batch (the script threw, the network is
   down); `retryDeadLetters` is Settings' "retry failed". A plugin must be idempotent by `event_id`: an event in flight
   when the app closes is delivered again.
@@ -6390,10 +6391,11 @@ where it goes.
   oldest go. Each plugin counts the events it never got (`Counts::dropped`, for Settings). Dead events stay for "retry
   failed" until the age limit.
 - **File** (`sync-outbox.json`, `core/SafeFile`): `{version, next_seq, events[], plugins{id: {active, from_seq,
-  entries[{seq, state, attempts, next_ms, reason}], mappings{entity: {local_id: {provider: id}}}, last_error,
+  entries[{seq, state, attempts, throttled, next_ms, reason}], mappings{entity: {local_id: {provider: id}}}, last_error,
   last_success_ms, dropped}}}`. Saved at the housekeeping tick after a change from a copy on a worker (the payloads
   are shared, their JSON is built there), at exit on the UI thread. Pending events have no entry; in-flight ones are
-  saved as due.
+  saved as due. A file that is not JSON, or JSON that is not an outbox, goes aside as `sync-outbox.json.corrupt` and
+  the previous save (`.old`) is loaded instead (`Outbox::load`), so the plugins' mappings survive.
 - **Test**: `syncoutbox_test` (payloads, positions and chunks, the queue, backoff and `retry_after_ms`, dead letters,
   several plugins, the id merge, compaction, the file, the answer's shapes, a 5000-song import).
 
@@ -6410,13 +6412,14 @@ batches out and the Settings card come in later steps.
   type: string|secret|boolean|number|select, label, description, default, options, required}`, or a JSON Schema object:
   `format: password` is a secret, `enum` a select). An error names its field.
 - **Store** (`plugins/Store`): `<appData>/plugins/<id>/package/` (the files), `state.json` (`enabled`, settings, secrets
-  sealed with `core/Secret`: never plain text on disk), `storage.json` (`host.storage`). Install copies into a staging
+  sealed with `core/Secret`: never plain text on disk), `storage.json` (`host.storage`), `secrets.json`
+  (`host.storage.*Secret`, sealed the same way). Install copies into a staging
   folder and swaps it in; links, absolute paths, `..`, more than 500 files, 8 MB a file or 16 MB in all are refused, so
   are a file named twice (compared without case: Windows and macOS would make them one file), a name ending in a dot and
   Windows device names (`CON`, `NUL`, `COM1`...); `__MACOSX` and the like are skipped (`plugins/Zip`: a stored / deflate
   ZIP reader over `core/Inflate`). A new plugin starts disabled; an update keeps its state and storage; `install`
   returns the manifest read back from the installed package. Storage: keys up to 256 bytes, values up to 256 KB, 2000
-  keys, 4 MB.
+  keys, 4 MB; secrets: text up to 64 KB, 100 keys.
 - **Runtime** (`plugins/Runtime`, QuickJS-NG without its libc: no `std`, `os`, `require` or imports): one context per
   plugin, 64 MB of memory, each call on its own 8 MB-stack thread, never the UI thread. A call runs the method of the
   default export (or a named export) with JSON arguments, settles its promise and returns JSON. Deadlines: `syncBatch` 2
@@ -6424,7 +6427,9 @@ batches out and the Settings card come in later steps.
   a deadline, a cancel or running out of memory the context is dropped and the module loads afresh at the next call.
   Errors: `PluginError` (load, missing method, script, timeout, cancelled).
 - **Host API** (`plugins/Host`, frozen `host` and `console` globals): `host.log(level, ...)` and `console.*` (into a
-  500-line buffer for Settings; warn / error also into the app log), `host.storage.get / set / remove / getSettings()`,
+  500-line buffer for Settings; warn / error also into the app log), `host.storage.get / set / remove / getSettings()`
+  and `getSecret / setSecret / removeSecret` (tokens the plugin refreshes itself; `setSecret(key, "")` removes one) -
+  synchronous: they return the value itself, and `await` on them works as well,
   `host.http.fetch(url | {url, method, headers, body | json | body_base64, timeout_ms, response_encoding})` -> `{status,
   ok, url, headers, body | body_base64, text(), json()}`, `host.crypto.randomUUID / sha256Hex / hmacSha256Base64 /
   base64Encode / base64Decode / base64DecodeBytes` (`core/Crypto`: OpenSSL, CNG on Windows). A string argument is its
@@ -6440,12 +6445,12 @@ batches out and the Settings card come in later steps.
   most 2 min). `SHADETUBE_PLUGIN_ALLOW_LOCAL=1` lets plain http and local addresses through (for testing a plugin
   against a local server).
 - **Not yet**: the transport resolves a name again after the local-network check (a domain of the plugin's own list that
-  turns to a local address between the two lookups could reach this network); `host.storage` is plain text on disk
-  (secrets belong in a `secret` setting); a running `Host` keeps the manifest it was made with until the runner (a later
-  step) makes a new one after an update.
+  turns to a local address between the two lookups could reach this network); `host.storage.get / set` is plain text
+  on disk (tokens go through `setSecret`); a running `Host` keeps the manifest it was made with until the runner (a
+  later step) makes a new one after an update.
 - **Test**: `plugins_test` (crypto vectors, manifests, install from a folder and a zip with unsafe packages refused,
-  sealed secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap, the host API, fetch against
-  a local server with its redirects).
+  sealed settings and `host.storage` secrets, storage limits, the runtime's promises, deadlines, cancel and memory cap,
+  the host API, fetch against a local server with its redirects).
 
 ## 4. Coding conventions
 

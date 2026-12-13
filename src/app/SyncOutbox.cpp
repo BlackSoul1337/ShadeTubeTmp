@@ -1,6 +1,7 @@
 #include "app/SyncOutbox.h"
 
 #include "core/Backoff.h"
+#include "core/SafeFile.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -215,8 +216,9 @@ Batch Outbox::takeBatch(const std::string& pluginId, int64_t nowMs, size_t maxEv
 
 void Outbox::retry(Plugin& p, Entry& e, const std::string& reason, std::optional<int64_t> retryAfterMs, int64_t nowMs) {
     ++e.attempts;
+    if (retryAfterMs) ++e.throttled;
     e.reason = reason;
-    if (e.attempts >= options_.maxAttempts) {
+    if (retryAfterMs ? e.throttled >= options_.maxThrottledAttempts : e.attempts - e.throttled >= options_.maxAttempts) {
         e.state = State::DeadLetter;
         p.lastError = reason;
         return;
@@ -225,7 +227,7 @@ void Outbox::retry(Plugin& p, Entry& e, const std::string& reason, std::optional
     if (retryAfterMs)
         wait = std::min<int64_t>(*retryAfterMs, options_.maxRetryAfter.count());
     else
-        wait = Backoff::delay(e.attempts - 1, options_.backoffFirst, options_.backoffCap, options_.backoffJitter).count();
+        wait = Backoff::delay(e.attempts - e.throttled - 1, options_.backoffFirst, options_.backoffCap, options_.backoffJitter).count();
     e.state = State::RetryScheduled;
     e.nextMs = nowMs + std::max<int64_t>(0, wait);
 }
@@ -483,6 +485,7 @@ json Outbox::toJson() const {
             entries.push_back(json{{"seq", seq},
                                    {"state", stateName(s)},
                                    {"attempts", e.attempts},
+                                   {"throttled", e.throttled},
                                    {"next_ms", next},
                                    {"reason", e.reason}});
         }
@@ -501,6 +504,14 @@ json Outbox::toJson() const {
                            {"dropped", p.dropped}};
     }
     return json{{"version", 1}, {"next_seq", nextSeq_}, {"events", std::move(events)}, {"plugins", std::move(plugins)}};
+}
+
+bool Outbox::load(const std::filesystem::path& file) {
+    // The check loads it: the last accepted copy stays loaded.
+    bool ok = false;
+    safefile::readJson(file, [&](const json& j) { return ok = fromJson(j); });
+    if (!ok) fromJson(json{{"version", 1}, {"next_seq", 1}, {"events", json::array()}, {"plugins", json::object()}});
+    return ok;
 }
 
 bool Outbox::fromJson(const json& j) {
@@ -539,6 +550,7 @@ bool Outbox::fromJson(const json& j) {
                 Entry e;
                 e.state = *s;
                 e.attempts = ej.value("attempts", 0);
+                e.throttled = std::clamp(ej.value("throttled", 0), 0, e.attempts);
                 e.nextMs = ej.value("next_ms", int64_t{0});
                 e.reason = ej.value("reason", std::string());
                 p.entries[ej.at("seq").get<uint64_t>()] = std::move(e);

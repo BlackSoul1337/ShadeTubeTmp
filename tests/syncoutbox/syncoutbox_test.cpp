@@ -9,15 +9,18 @@
 //   mappings   : external_id_updates go into the external_ids of that plugin's later batches only; a deleted list's
 //                mapping goes with it
 //   compaction : acked by every plugin, older than the age limit, the cap
-//   file       : toJson / fromJson round trip (in-flight events come back due), a damaged file
+//   file       : toJson / fromJson round trip (in-flight events come back due), a damaged file, load() falling back
+//                to .old
 //   result     : DeliveryResult::fromJson shapes
 //   perf       : a 5000-song import
 // Offline, no files.
 #include "app/SyncOutbox.h"
+#include "core/SafeFile.h"
 
 #include "../common/TestPlatform.h"
 
 #include <chrono>
+#include <filesystem>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -70,6 +73,36 @@ static DeliveryResult ackAll(const Batch& b) {
     DeliveryResult r;
     for (const auto& e : b.events) r.acked.push_back(e.id);
     return r;
+}
+
+static void testThrottled() {
+    std::printf("throttled\n");
+    Options o = fast();
+    o.maxThrottledAttempts = 6;
+    Outbox box(o);
+    box.addPlugin("p");
+    const auto t = song("yt:x");
+    box.append(libsync::likes(true, {&t}), 0);
+    int64_t now = 0;
+    // Five rate limits with retry_after_ms (more than maxAttempts 4): still waiting, at the time the service gave.
+    for (int i = 0; i < 5; ++i) {
+        Batch b = box.takeBatch("p", now);
+        CHECK(b.events.size() == 1);
+        DeliveryResult r;
+        r.retry.push_back({b.events[0].id, "429", 1000});
+        box.applyResult("p", r, now);
+        CHECK(box.state("p", 1) == State::RetryScheduled);
+        CHECK(*box.nextDueMs("p", now) == now + 1000);
+        now += 1000;
+    }
+    // The count survives the file.
+    Outbox again(o);
+    CHECK(again.fromJson(box.toJson()));
+    Batch b = again.takeBatch("p", now);
+    DeliveryResult r;
+    r.retry.push_back({b.events[0].id, "429", 1000});
+    again.applyResult("p", r, now);
+    CHECK(again.state("p", 1) == State::DeadLetter);   // the sixth
 }
 
 static void testPayload() {
@@ -244,14 +277,21 @@ static void testBackoff() {
     r.retry.push_back({b.events[0].id, "429", 60000});
     box.applyResult("p", r, 13000);
     CHECK(*box.nextDueMs("p", 13000) == 73000);
-    // The last attempt (maxAttempts 4): dead.
+    // A retry with retry_after_ms does not count toward maxAttempts: the third plain retry waits (4 s) ...
     b = box.takeBatch("p", 73000);
     r = {};
-    r.retry.push_back({b.events[0].id, "still 429", std::nullopt});
+    r.retry.push_back({b.events[0].id, "server error", std::nullopt});
     box.applyResult("p", r, 73000);
+    CHECK(box.state("p", 1) == State::RetryScheduled);
+    CHECK(*box.nextDueMs("p", 73000) == 77000);
+    // ... and the fourth plain one (maxAttempts 4) is dead.
+    b = box.takeBatch("p", 77000);
+    r = {};
+    r.retry.push_back({b.events[0].id, "still failing", std::nullopt});
+    box.applyResult("p", r, 77000);
     CHECK(box.state("p", 1) == State::DeadLetter);
     CHECK(box.counts("p").deadLetter == 2);
-    CHECK(!box.nextDueMs("p", 73000));
+    CHECK(!box.nextDueMs("p", 77000));
 
     // "Retry failed": both back to pending, delivered again.
     CHECK(box.retryDeadLetters("p") == 2);
@@ -490,6 +530,26 @@ static void testFile() {
     CHECK(!bad.fromJson(json::array()));
     CHECK(!bad.fromJson(json{{"version", 1}, {"events", json::array({{{"seq", 2}}})}, {"plugins", json::object()}}));
     CHECK(bad.size() == 0 && !bad.wanted() && bad.nextSeq() == 1);
+
+    // load(): JSON that is not an outbox goes aside as .corrupt and the previous save (.old) comes back with its
+    // mappings.
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("st-syncoutbox-" + Outbox::newEventId());
+    fs::create_directories(dir);
+    const fs::path file = dir / "sync-outbox.json";
+    CHECK(safefile::write(file, saved.dump()));
+    CHECK(safefile::write(file, R"({"version": 1, "events": "broken", "plugins": {}})"));   // the good one is .old
+    Outbox loaded(fast());
+    CHECK(loaded.load(file));
+    CHECK(loaded.size() == 3 && loaded.mappings("a")->at("track\nyt:abc").at("acme") == "TR-9");
+    CHECK(fs::exists(dir / "sync-outbox.json.corrupt"));
+    // Nothing usable at all: empty, false.
+    const fs::path useless = dir / "useless.json";
+    CHECK(safefile::write(useless, "[1, 2]", {.keepOld = false}));
+    Outbox empty(fast());
+    CHECK(!empty.load(useless) && empty.size() == 0 && empty.nextSeq() == 1);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
 }
 
 static void testResult() {
@@ -539,6 +599,7 @@ int main() {
     SetConsoleOutputCP(CP_UTF8);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     testPayload();
+    testThrottled();
     testQueue();
     testBackoff();
     testPlugins();

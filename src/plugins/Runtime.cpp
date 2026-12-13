@@ -92,6 +92,12 @@ constexpr char kPrelude[] = R"JS((function (n) {
       },
       remove(k) { n.storageRemove(key(k)); },
       getSettings() { return JSON.parse(n.settings()); },
+      getSecret(k) { const v = n.secretGet(key(k)); return v === undefined ? null : v; },
+      setSecret(k, value) {
+        if (typeof value !== "string") throw new TypeError("host.storage.setSecret: a secret is a string");
+        n.secretSet(key(k), value);
+      },
+      removeSecret(k) { n.secretRemove(key(k)); },
     }),
     http: freeze({
       fetch(request) {
@@ -293,6 +299,9 @@ struct Runtime::Impl {
         add("storageSet", &Impl::nStorageSet, 2);
         add("storageRemove", &Impl::nStorageRemove, 1);
         add("settings", &Impl::nSettings, 0);
+        add("secretGet", &Impl::nSecretGet, 1);
+        add("secretSet", &Impl::nSecretSet, 2);
+        add("secretRemove", &Impl::nSecretRemove, 1);
         add("fetch", &Impl::nFetch, 1);
         add("uuid", &Impl::nUuid, 0);
         add("sha256Hex", &Impl::nSha256Hex, 1);
@@ -388,6 +397,30 @@ struct Runtime::Impl {
     }
     static JSValue nSettings(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         return guarded(ctx, [&] { return newString(ctx, dump(of(ctx)->host->settings())); });
+    }
+    static JSValue nSecretGet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        std::string key;
+        if (!arg(ctx, argc, argv, 0, key)) return JS_EXCEPTION;
+        return guarded(ctx, [&] {
+            const auto v = of(ctx)->host->secretGet(key);
+            return v ? newString(ctx, *v) : JS_UNDEFINED;
+        });
+    }
+    static JSValue nSecretSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        std::string key, value;
+        if (!arg(ctx, argc, argv, 0, key) || !arg(ctx, argc, argv, 1, value)) return JS_EXCEPTION;
+        return guarded(ctx, [&] {
+            of(ctx)->host->secretSet(key, value);
+            return JS_UNDEFINED;
+        });
+    }
+    static JSValue nSecretRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        std::string key;
+        if (!arg(ctx, argc, argv, 0, key)) return JS_EXCEPTION;
+        return guarded(ctx, [&] {
+            of(ctx)->host->secretRemove(key);
+            return JS_UNDEFINED;
+        });
     }
     static JSValue nFetch(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
         std::string request;

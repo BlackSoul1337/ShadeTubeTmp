@@ -571,6 +571,17 @@ export default {
   notText() { return host.crypto.base64Decode("/w=="); },
   badKey() { host.storage.set("\uD800", 1); },
   afterBadKey() { host.storage.set("ok", 2); return host.storage.get("ok"); },
+  secrets() {
+    const st = host.storage;
+    st.setSecret("refresh", "rt-0001-secret-value");
+    st.setSecret("gone", "x");
+    st.removeSecret("gone");
+    st.setSecret("empty", "y");
+    st.setSecret("empty", "");
+    return [st.getSecret("refresh"), st.getSecret("gone"), st.getSecret("empty"), st.getSecret("never")];
+  },
+  badSecret() { host.storage.setSecret("k", 5); },
+  readSecret() { return host.storage.getSecret("refresh"); },
 };
 )JS";
     {
@@ -610,6 +621,15 @@ export default {
         CHECK(what.find("base64DecodeBytes") != std::string::npos);
         CHECK(failure(rt, "badKey") == PluginError::Kind::Script);
         CHECK(rt.call("afterBadKey") == 2);   // one bad key breaks nothing after it
+        CHECK(rt.call("secrets") == json::array({"rt-0001-secret-value", nullptr, nullptr, nullptr}));
+        CHECK(failure(rt, "badSecret") == PluginError::Kind::Script);
+        // Sealed on disk: neither secrets.json nor storage.json holds the text.
+        std::ifstream sf(root / "hosted" / "secrets.json", std::ios::binary);
+        const std::string onDisk((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        CHECK(!onDisk.empty() && onDisk.find("rt-0001") == std::string::npos && onDisk.find("refresh") != std::string::npos);
+        std::ifstream kv(root / "hosted" / "storage.json", std::ios::binary);
+        const std::string storageText((std::istreambuf_iterator<char>(kv)), std::istreambuf_iterator<char>());
+        CHECK(storageText.find("rt-0001") == std::string::npos);
     }
     {
         // A new store and runtime over the same folder: the storage stayed.
@@ -617,6 +637,7 @@ export default {
         auto host = std::make_shared<Host>(store, store.get("hosted")->manifest, nullptr);
         Runtime rt(host, source);
         CHECK(rt.call("read") == json({{"cursor", "abc"}, {"n", 5}}));
+        CHECK(rt.call("readSecret") == "rt-0001-secret-value");
     }
 }
 

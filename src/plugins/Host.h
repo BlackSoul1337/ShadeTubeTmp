@@ -6,6 +6,8 @@
 //                                          warn / error also go to the app's log, tagged with the plugin's id
 //   host.storage.get / set / remove     -> Store's storage.json of the plugin (JSON values, 4 MB in all)
 //   host.storage.getSettings()          -> the settings page's values, secrets opened
+//   host.storage.getSecret / setSecret / removeSecret -> Store's secrets.json, sealed with core/Secret
+//   (host.storage.* are synchronous: they return the value itself, and `await` on them works as well)
 //   host.http.fetch(request)            -> http::sendLimited: every URL, the first and each redirect, must be https and
 //                                          on the manifest's allowed_domains, and not this machine or its network
 //   host.crypto.*                       -> core/Crypto
@@ -21,6 +23,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -75,6 +78,9 @@ public:
     void storageSet(const std::string& key, const nlohmann::json& value);
     void storageRemove(const std::string& key);
     nlohmann::json settings();
+    std::optional<std::string> secretGet(const std::string& key);
+    void secretSet(const std::string& key, const std::string& value);
+    void secretRemove(const std::string& key);
 
     // request: {url, method?, headers?: {name: value}, body?: string, json?: any, body_base64?: string,
     //           timeout_ms?, response_encoding?: "text" | "base64"}
