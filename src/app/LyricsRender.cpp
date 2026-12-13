@@ -153,14 +153,14 @@ Growth growth(float e, float ratio, float h0, float h1, float w0, float width, b
     e = std::clamp(e, 0.f, 1.f);
     Growth g;
     const float k = 1.f + (ratio - 1.f) * e;   // the size both are seen at
-    g.big = k / ratio;
+    g.bigScale = k / ratio;
     if (sameRows) {
-        g.small = k;
+        g.smallScale = k;
         g.fadeIn = smoothstep(0.35f, 0.65f, e);
         g.fadeOut = 1.f - g.fadeIn;
         g.height = h0 * k + (h1 * k / ratio - h0 * k) * g.fadeIn;
     } else {
-        g.small = w0 > 0 ? std::min(k, std::max(1.f, width / w0)) : k;
+        g.smallScale = w0 > 0 ? std::min(k, std::max(1.f, width / w0)) : k;
         g.fadeOut = 1.f - smoothstep(0.25f, 0.65f, e);
         g.fadeIn = smoothstep(0.35f, 0.75f, e);
         g.blend = false;

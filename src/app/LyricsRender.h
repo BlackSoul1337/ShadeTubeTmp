@@ -44,7 +44,7 @@ float dimAlpha(int line, int active, const Dim& d);
 float smoothstep(float e0, float e1, float x);
 
 // Now Playing's line growing from the small style into the big one (or back) at emphasis `e` (0 small, 1 big): the
-// small layout (`h0` tall, its widest row `w0`) drawn at scale `small`, the big one (`h1` tall) at `big`, the line
+// small layout (`h0` tall, its widest row `w0`) drawn at scale `smallScale`, the big one (`h1` tall) at `bigScale`, the line
 // `height` tall. `ratio`: the big style's size to the small one's; `width`: the area both are laid out in. `sameRows`:
 // the big style breaks the line where the small one does (sameRows() below). Then the two meet at one size and
 // cross-fade in a short stretch around the middle. When it breaks elsewhere (a line that fits on one small row but
@@ -53,7 +53,7 @@ float smoothstep(float e0, float e1, float x);
 // instead of running past it, and the small wrap fades out while the big one fades in, overlapping only briefly.
 // Pure.
 struct Growth {
-    float small = 1, big = 1, height = 0;
+    float smallScale = 1, bigScale = 1, height = 0;   // not "small": <windows.h> (rpcndr.h) defines it as char
     float fadeOut = 1, fadeIn = 0;   // each layout's share of the line's alpha
     bool blend = true;               // fadeOut is over the big layout: alphas() keeps the overlap at the line's alpha
     // The small and the big layout's alphas for a line drawn at alpha `a`.

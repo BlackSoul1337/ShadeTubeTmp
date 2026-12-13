@@ -1564,7 +1564,7 @@ void NowPlayingView::paintLyrics(Canvas& c, const Rect& r) {
             const lyricsview::Growth g = grow(i, e);
             float a0 = 0, a1 = 0;
             g.alphas(colr.a, a0, a1);
-            const lyricsview::Place atSmall{{lr.x, lr.y}, g.small, {ax, 0}}, atLarge{{lr.x, lr.y}, g.big, {ax, 0}};
+            const lyricsview::Place atSmall{{lr.x, lr.y}, g.smallScale, {ax, 0}}, atLarge{{lr.x, lr.y}, g.bigScale, {ax, 0}};
             if (a0 > 0.002f) {
                 if (wordTimed) wordFill(lines_[i], shapes_[i], atSmall, colr.withAlpha(a0));
                 else lyricsview::draw(c, lines_[i], shapes_[i], area.w, atSmall, colr.withAlpha(a0), ratio);

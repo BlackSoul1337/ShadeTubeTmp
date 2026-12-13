@@ -197,11 +197,11 @@ static void testGrowth() {
     float a0 = 0, a1 = 0;
     // The same rows: 32 px small, 51 px big (a pixel over 32 * ratio on the grid).
     lv::Growth g = lv::growth(0.f, ratio, 32, 51, 500, 650, true);
-    CHECK(approx(g.small, 1) && approx(g.big, 1 / ratio) && approx(g.fadeIn, 0) && approx(g.height, 32));
+    CHECK(approx(g.smallScale, 1) && approx(g.bigScale, 1 / ratio) && approx(g.fadeIn, 0) && approx(g.height, 32));
     g = lv::growth(1.f, ratio, 32, 51, 500, 650, true);
-    CHECK(approx(g.small, ratio) && approx(g.big, 1) && approx(g.fadeIn, 1) && approx(g.height, 51));
+    CHECK(approx(g.smallScale, ratio) && approx(g.bigScale, 1) && approx(g.fadeIn, 1) && approx(g.height, 51));
     g = lv::growth(0.5f, ratio, 32, 51, 500, 650, true);
-    CHECK(approx(g.fadeIn, 0.5f) && approx(g.small, g.big * ratio));   // both at one size
+    CHECK(approx(g.fadeIn, 0.5f) && approx(g.smallScale, g.bigScale * ratio));   // both at one size
     g.alphas(1.f, a0, a1);
     CHECK(approx(a1, 0.5f) && approx(a0, 1.f));   // the overlap keeps the line's alpha
     CHECK(approx(lv::growth(0.3f, ratio, 32, 51, 500, 650, true).fadeIn, 0) &&
@@ -209,16 +209,16 @@ static void testGrowth() {
     // Broken elsewhere: one small row (600 of 650 wide), two big ones.
     const float h0 = 32, h1 = 102, w0 = 600, width = 650;
     g = lv::growth(0.f, ratio, h0, h1, w0, width, false);
-    CHECK(approx(g.small, 1) && approx(g.fadeOut, 1) && approx(g.fadeIn, 0) && approx(g.height, h0));
+    CHECK(approx(g.smallScale, 1) && approx(g.fadeOut, 1) && approx(g.fadeIn, 0) && approx(g.height, h0));
     g = lv::growth(1.f, ratio, h0, h1, w0, width, false);
-    CHECK(approx(g.big, 1) && approx(g.fadeOut, 0) && approx(g.fadeIn, 1) && approx(g.height, h1));
+    CHECK(approx(g.bigScale, 1) && approx(g.fadeOut, 0) && approx(g.fadeIn, 1) && approx(g.height, h1));
     float prevH = h0, maxStep = 0, maxW = 0, both = 0;
     for (int i = 1; i <= 100; ++i) {
         const lv::Growth s = lv::growth(i / 100.f, ratio, h0, h1, w0, width, false);
         maxStep = std::max(maxStep, s.height - prevH);
         CHECK(s.height >= prevH - 1e-4f);
         prevH = s.height;
-        maxW = std::max(maxW, s.small * w0);
+        maxW = std::max(maxW, s.smallScale * w0);
         if (s.fadeOut > 0.25f && s.fadeIn > 0.25f) both += 0.01f;
     }
     std::printf("  broken elsewhere: largest height step %.2f px per 1 %% (even: %.2f), small layout at most %.1f of %.0f "
@@ -231,14 +231,14 @@ static void testGrowth() {
     g.alphas(1.f, a0, a1);
     CHECK(approx(a0, g.fadeOut) && approx(a1, g.fadeIn));
     // A small layout already wider than the area at rest (it can't be: wrapped) is left at its size.
-    CHECK(approx(lv::growth(0.5f, ratio, h0, h1, 700, width, false).small, 1));
+    CHECK(approx(lv::growth(0.5f, ratio, h0, h1, 700, width, false).smallScale, 1));
     // sameRows: the line from the report fits on one small row just as wide as it, not on one big row; a short line does.
     gfx::TextOptions wrap;
     wrap.wrap = true;
     const std::wstring line = L"Я помню всё: и дождь, и твой короткий смех на вокзале";
-    gfx::Text small(line, gfx::type::lyricInactive, wrap), big(line, gfx::type::lyricActive, wrap);
-    const float w = std::ceil(small.measure(10000.f).w) + 1;
-    CHECK(!lv::sameRows(small, big, w));
+    gfx::Text smallText(line, gfx::type::lyricInactive, wrap), bigText(line, gfx::type::lyricActive, wrap);
+    const float w = std::ceil(smallText.measure(10000.f).w) + 1;
+    CHECK(!lv::sameRows(smallText, bigText, w));
     gfx::Text shortSmall(L"Да", gfx::type::lyricInactive, wrap), shortBig(L"Да", gfx::type::lyricActive, wrap);
     CHECK(lv::sameRows(shortSmall, shortBig, w));
 }
