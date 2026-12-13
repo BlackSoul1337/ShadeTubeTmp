@@ -2,6 +2,7 @@
 // Services shared by the shell and pages (owned by App; accessed on the UI thread via app::ctx()).
 #include "app/CatalogJson.h"
 #include "app/Downloads.h"
+#include "app/SyncPayload.h"
 #include "catalog/Models.h"
 #include "core/Async.h"
 #include "core/Settings.h"
@@ -106,9 +107,20 @@ public:
     // edited. Name, artists, album, number and duration change. Returns how many copies changed.
     int updateTrackInfo(const catalog::Track& t);
 
+    // The library sync outbox (app/SyncOutbox, docs/DEVELOPMENT.md 3.98), set by App: likes and local playlist changes
+    // become sync records. `syncWanted` says whether anything is recorded (a sync plugin is installed): the copies a
+    // record needs are made only then. Covers, track info edits, albums and artists are not recorded.
+    std::function<bool()> syncWanted;
+    std::function<void(std::vector<libsync::Record>)> syncRecord;
+
 private:
     void touch();
     void refreshPlaylistMeta(catalog::Playlist& p);
+    bool syncing() const { return syncRecord && (!syncWanted || syncWanted()); }
+    void record(std::vector<libsync::Record> records) {
+        if (!records.empty() && syncRecord) syncRecord(std::move(records));
+    }
+    void record(libsync::Record r) { record(std::vector<libsync::Record>{std::move(r)}); }
 
     std::vector<catalog::Track> liked_;
     std::unordered_set<std::string> likedIds_;
@@ -210,6 +222,7 @@ void initContentFilters();     // app/ContentFilterUi.cpp (İçerik filtreleri: 
 void initHeadphoneEq();        // app/HeadphoneEqSettings.cpp (Kulaklık düzeltmesi: per-device AutoEq profiles)
 void initYtmSync();            // app/YtmSyncUi.cpp      (YouTube Music senkronu: likes and playlists to the account)
 void initTaste();              // app/Taste.cpp          (Öğrenen öneriler: the taste model learns from how the user listens)
+void initLibrarySync();        // app/LibrarySync.cpp    (library sync outbox: likes and playlist changes for sync plugins)
 inline void initFeatures() {
     initListenStats();
     initPlaybackFeatures();
@@ -245,6 +258,7 @@ inline void initFeatures() {
     initHeadphoneEq();
     initYtmSync();
     initTaste();   // after initListenStats / initPlaybackFeatures: its hooks read their state
+    initLibrarySync();
 }
 
 // YouTube Music senkronu (app/YtmSyncUi.cpp): the user corrected a song's match ("Yanlış eşleşme?"); a synced like or

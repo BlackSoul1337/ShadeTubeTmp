@@ -1,0 +1,150 @@
+#include "app/SyncPayload.h"
+
+#include <algorithm>
+#include <cctype>
+#include <string_view>
+
+namespace st::app::libsync {
+
+using catalog::Playlist;
+using catalog::Track;
+using nlohmann::json;
+
+Payload::Payload(nlohmann::json j) : json_(std::move(j)) {}
+
+Payload::Payload(std::function<nlohmann::json()> build) : build_(std::move(build)) {}
+
+const nlohmann::json& Payload::value() const {
+    std::call_once(once_, [this] {
+        if (build_) {
+            json_ = build_();
+            build_ = nullptr;   // the copies it holds go with it
+        }
+    });
+    return json_;
+}
+
+namespace {
+
+// 8-4-4-4-12 hex digits (a MusicBrainz id).
+bool isMbid(std::string_view s) {
+    if (s.size() != 36) return false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+        if (dash ? s[i] != '-' : !std::isxdigit(static_cast<unsigned char>(s[i]))) return false;
+    }
+    return true;
+}
+
+json stringOrNull(const std::string& s) { return s.empty() ? json(nullptr) : json(s); }
+
+json tracksJson(const std::vector<std::pair<int, Track>>& tracks, bool withPosition) {
+    json list = json::array();
+    for (const auto& [position, t] : tracks) {
+        json j = trackJson(t);
+        if (withPosition) j["position"] = position;
+        list.push_back(std::move(j));
+    }
+    return list;
+}
+
+// Positioned songs, cut into events of at most kMaxTracksPerEvent.
+std::vector<Record> chunked(const std::string& type, const Playlist* playlist,
+                            const std::vector<std::pair<int, const Track*>>& tracks, bool withPosition) {
+    std::vector<Record> out;
+    for (size_t at = 0; at < tracks.size(); at += kMaxTracksPerEvent) {
+        auto part = std::make_shared<std::vector<std::pair<int, Track>>>();
+        const size_t end = std::min(tracks.size(), at + kMaxTracksPerEvent);
+        part->reserve(end - at);
+        for (size_t i = at; i < end; ++i) part->emplace_back(tracks[i].first, *tracks[i].second);
+        std::shared_ptr<const Playlist> list = playlist ? std::make_shared<Playlist>(*playlist) : nullptr;
+        out.push_back({type, std::make_shared<Payload>([part, list, withPosition] {
+                           json j = json::object();
+                           if (list) j["playlist"] = playlistJson(*list);
+                           j["tracks"] = tracksJson(*part, withPosition);
+                           return j;
+                       })});
+    }
+    return out;
+}
+
+} // namespace
+
+json trackExternalIds(const Track& t) {
+    std::string ytm = t.videoId;
+    if (ytm.empty() && t.id.rfind("yt:", 0) == 0) ytm = t.id.substr(3);
+    return json{
+        {"ytm", stringOrNull(ytm)},
+        {"musicbrainz", isMbid(t.id) ? json(t.id) : json(nullptr)},
+        {"spotify_uri", t.id.rfind("spotify:track:", 0) == 0 ? json(t.id) : json(nullptr)},
+    };
+}
+
+json trackJson(const Track& t) {
+    json artists = json::array();
+    for (const auto& a : t.artists)
+        if (!a.name.empty()) artists.push_back(a.name);
+    return json{
+        {"local_id", t.id},
+        {"title", stringOrNull(t.name)},
+        {"artists", std::move(artists)},
+        {"album", stringOrNull(t.album.name)},
+        {"duration_ms", t.durationMs > 0 ? json(t.durationMs) : json(nullptr)},
+        {"isrc", nullptr},
+        {"external_ids", trackExternalIds(t)},
+    };
+}
+
+json playlistJson(const Playlist& p) {
+    return json{
+        {"local_id", p.id},
+        {"name", p.name},
+        {"description", stringOrNull(p.description)},
+        {"external_ids", json::object()},
+    };
+}
+
+std::vector<Record> likes(bool liked, const std::vector<const Track*>& tracks) {
+    std::vector<std::pair<int, const Track*>> list;
+    list.reserve(tracks.size());
+    for (const Track* t : tracks) list.emplace_back(0, t);
+    return chunked(liked ? "track.like" : "track.unlike", nullptr, list, false);
+}
+
+Record playlistCreated(const Playlist& p) {
+    return {"playlist.create", std::make_shared<Payload>(json{{"playlist", playlistJson(p)}})};
+}
+
+Record playlistRenamed(const Playlist& p, const std::string& previousName) {
+    return {"playlist.rename",
+            std::make_shared<Payload>(json{{"playlist", playlistJson(p)}, {"previous_name", previousName}})};
+}
+
+Record playlistUpdated(const Playlist& p, const std::string& previousDescription) {
+    return {"playlist.update", std::make_shared<Payload>(
+                                   json{{"playlist", playlistJson(p)}, {"previous_description", stringOrNull(previousDescription)}})};
+}
+
+Record playlistDeleted(const Playlist& p) {
+    return {"playlist.delete", std::make_shared<Payload>(json{{"playlist", playlistJson(p)}})};
+}
+
+std::vector<Record> itemsAdded(const Playlist& p, const std::vector<std::pair<int, const Track*>>& tracks) {
+    return chunked("playlist.add_items", &p, tracks, true);
+}
+
+std::vector<Record> itemsRemoved(const Playlist& p, const std::vector<std::pair<int, const Track*>>& tracks) {
+    return chunked("playlist.remove_items", &p, tracks, true);
+}
+
+Record reordered(const Playlist& p, const std::vector<Track>& tracks) {
+    auto list = std::make_shared<Playlist>(p);
+    auto songs = std::make_shared<std::vector<Track>>(tracks);
+    return {"playlist.reorder", std::make_shared<Payload>([list, songs] {
+                json arr = json::array();
+                for (const auto& t : *songs) arr.push_back(trackJson(t));
+                return json{{"playlist", playlistJson(*list)}, {"tracks", std::move(arr)}};
+            })};
+}
+
+} // namespace st::app::libsync

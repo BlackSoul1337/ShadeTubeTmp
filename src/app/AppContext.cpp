@@ -230,6 +230,7 @@ void Library::setLiked(const Track& t, bool liked) {
         likedIds_.erase(t.id);
         toast(tr(L"Beğenilen Şarkılar'dan kaldırıldı"));
     }
+    if (syncing()) record(libsync::likes(liked, {&t}));
     touch();
 }
 
@@ -246,6 +247,7 @@ int Library::likeAll(const std::vector<Track>& tracks) {
         liked_.insert(liked_.begin(), std::move(copy));
         likedIds_.insert((*it)->id);
     }
+    if (syncing()) record(libsync::likes(true, fresh));
     touch();
     return static_cast<int>(fresh.size());
 }
@@ -351,19 +353,30 @@ std::string Library::createPlaylist(const std::wstring& name) {
     p.createdAt = nowUnix();
     playlistTracks_[p.id];
     playlists_.insert(playlists_.begin(), p);
+    if (syncing()) record(libsync::playlistCreated(p));
     touch();
     return p.id;
 }
 
 void Library::renamePlaylist(const std::string& id, const std::wstring& name) {
-    for (auto& p : playlists_)
-        if (p.id == id) p.name = toUtf8(name);
+    const std::string next = toUtf8(name);
+    for (auto& p : playlists_) {
+        if (p.id != id || p.name == next) continue;
+        std::string previous = std::move(p.name);
+        p.name = next;
+        if (syncing()) record(libsync::playlistRenamed(p, previous));
+    }
     touch();
 }
 
 void Library::setPlaylistDescription(const std::string& id, const std::wstring& description) {
-    for (auto& p : playlists_)
-        if (p.id == id) p.description = toUtf8(description);
+    const std::string next = toUtf8(description);
+    for (auto& p : playlists_) {
+        if (p.id != id || p.description == next) continue;
+        std::string previous = std::move(p.description);
+        p.description = next;
+        if (syncing()) record(libsync::playlistUpdated(p, previous));
+    }
     touch();
 }
 
@@ -391,6 +404,7 @@ bool Library::setPlaylistCover(const std::string& id, const std::vector<uint8_t>
 bool Library::hasCustomCover(const std::string& id) const { return covers_.contains(id); }
 
 void Library::deletePlaylist(const std::string& id) {
+    if (const Playlist* p = playlist(id); p && syncing()) record(libsync::playlistDeleted(*p));
     std::erase_if(playlists_, [&](const Playlist& p) { return p.id == id; });
     playlistTracks_.erase(id);
     if (auto c = covers_.find(id); c != covers_.end()) {
@@ -404,6 +418,7 @@ int Library::addToPlaylist(const std::string& id, const std::vector<Track>& trac
     auto it = playlistTracks_.find(id);
     if (it == playlistTracks_.end()) return 0;
     int added = 0;
+    const size_t before = it->second.size();
     std::unordered_set<std::string> have;   // linear for large imports (thousands of songs)
     have.reserve(it->second.size() + tracks.size());
     for (const auto& x : it->second) have.insert(x.id);
@@ -414,6 +429,14 @@ int Library::addToPlaylist(const std::string& id, const std::vector<Track>& trac
         it->second.push_back(std::move(copy));
         ++added;
     }
+    if (added > 0 && syncing()) {
+        if (const Playlist* p = playlist(id)) {
+            std::vector<std::pair<int, const Track*>> items;
+            items.reserve(it->second.size() - before);
+            for (size_t i = before; i < it->second.size(); ++i) items.emplace_back(static_cast<int>(i), &it->second[i]);
+            record(libsync::itemsAdded(*p, items));
+        }
+    }
     for (auto& p : playlists_)
         if (p.id == id) refreshPlaylistMeta(p);
     touch();
@@ -423,6 +446,11 @@ int Library::addToPlaylist(const std::string& id, const std::vector<Track>& trac
 void Library::removeFromPlaylist(const std::string& id, const std::string& trackId) {
     auto it = playlistTracks_.find(id);
     if (it == playlistTracks_.end()) return;
+    if (syncing()) {
+        const Playlist* p = playlist(id);
+        for (size_t i = 0; p && i < it->second.size(); ++i)
+            if (it->second[i].id == trackId) record(libsync::itemsRemoved(*p, {{static_cast<int>(i), &it->second[i]}}));
+    }
     std::erase_if(it->second, [&](const Track& t) { return t.id == trackId; });
     for (auto& p : playlists_)
         if (p.id == id) refreshPlaylistMeta(p);
@@ -443,6 +471,12 @@ std::vector<std::pair<int, Track>> Library::removeFromPlaylist(const std::string
     }
     it->second = std::move(kept);
     if (removed.empty()) return removed;
+    if (const Playlist* p = playlist(id); p && syncing()) {
+        std::vector<std::pair<int, const Track*>> items;
+        items.reserve(removed.size());
+        for (const auto& [at, t] : removed) items.emplace_back(at, &t);
+        record(libsync::itemsRemoved(*p, items));
+    }
     for (auto& p : playlists_)
         if (p.id == id) refreshPlaylistMeta(p);
     touch();
@@ -456,7 +490,17 @@ void Library::restoreToPlaylist(const std::string& id, std::vector<std::pair<int
     std::unordered_set<std::string> have;
     for (const auto& t : it->second) have.insert(t.id);
     std::erase_if(removed, [&](const auto& r) { return !have.insert(r.second.id).second; });
+    std::unordered_set<std::string> back;
+    if (syncing())
+        for (const auto& r : removed) back.insert(r.second.id);
     pledit::reinsert(it->second, std::move(removed));
+    if (const Playlist* p = playlist(id); p && !back.empty()) {
+        // Back where they were: added again at their positions after the reinsert.
+        std::vector<std::pair<int, const Track*>> items;
+        for (size_t i = 0; i < it->second.size(); ++i)
+            if (back.contains(it->second[i].id)) items.emplace_back(static_cast<int>(i), &it->second[i]);
+        record(libsync::itemsAdded(*p, items));
+    }
     for (auto& p : playlists_)
         if (p.id == id) refreshPlaylistMeta(p);
     touch();
@@ -476,7 +520,10 @@ bool Library::reorderPlaylist(const std::string& id, const std::vector<std::stri
         used[f->second] = 1;
         next.push_back(it->second[f->second]);
     }
+    const bool changed = !std::equal(next.begin(), next.end(), it->second.begin(),
+                                     [](const Track& a, const Track& b) { return a.id == b.id; });
     it->second = std::move(next);
+    if (const Playlist* p = playlist(id); changed && p && syncing()) record(libsync::reordered(*p, it->second));
     for (auto& p : playlists_)
         if (p.id == id) refreshPlaylistMeta(p);   // the artwork comes from the first songs
     touch();

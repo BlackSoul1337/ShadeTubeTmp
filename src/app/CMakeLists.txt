@@ -195,6 +195,9 @@ target_sources(ShadeTube PRIVATE
     YtmHistoryUi.cpp
     YtmSync.cpp YtmSync.h           # the YouTube Music sync of likes and playlists (standalone)
     YtmSyncUi.cpp
+    SyncPayload.cpp SyncPayload.h   # library sync outbox: the records of library changes (standalone)
+    SyncOutbox.cpp SyncOutbox.h     # library sync outbox: per-plugin delivery states (standalone)
+    LibrarySync.cpp LibrarySync.h   # library sync outbox in the app (sync-outbox.json, Library hooks)
     ScrobbleImport.cpp ScrobbleImport.h
     SettingsCards.cpp SettingsCards.h
     SearchPage.cpp

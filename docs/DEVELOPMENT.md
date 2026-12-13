@@ -1005,7 +1005,8 @@ Everything lives under `%LOCALAPPDATA%\ShadeTube` (or `SHADETUBE_DATA_DIR`): `se
 holds picked .lrc / .txt copies, 3.46), `jam.json` (listen together: the device id, a guest's saved playback
 settings), `jam-own-session.json` (a guest's own queue), `jam-host.dat` / `jam-guest.dat` (a session to resume,
 DPAPI, 3.51), `blends.dat` (DPAPI, 3.50), `recognized.json` (recognized songs and the listening source, 3.59),
-`ytmsync.json` (the YouTube Music sync's ledger and queue, 3.93),
+`ytmsync.json` (the YouTube Music sync's ledger and queue, 3.93), `sync-outbox.json` (the library sync outbox's
+events and per-plugin delivery states, 3.98),
 `update-leftovers.txt`, `playlist-covers\` (local
 playlists' own pictures), `themes\` (custom color themes, 3.35 Theme studio), `shell\` (the notification icon, the
 song notification's cover `now-playing-{0,1}.png`, 3.49), `cache\` (images, `matches.json`, lyrics, credits, `mb`,
@@ -6346,6 +6347,53 @@ dependency, no network: nothing leaves the PC.
   artists, every song once, a new user keeps the source's order), online learning, JSON, an offline replay (hit@10
   0.55 against 0.29 for the baseline on the synthetic history) and timing (80 000 plays of 19 000 songs train in about
   a second).
+
+### 3.98 Kitaplık senkron kuyruğu (library sync outbox)
+
+A persistent outbox of the local library's changes for user-installed sync plugins (the plugins and their runner
+come in later steps: a QuickJS-NG engine, `host.*` APIs, the Settings card). ShadeTube itself asks nothing of any
+music service here (3.5): the outbox only records what changed in the library, and a plugin the user installed decides
+where it goes.
+
+- **Records** (`app/SyncPayload`, standalone): `track.like`, `track.unlike`, `playlist.create`, `playlist.rename`,
+  `playlist.update` (the description), `playlist.delete`, `playlist.add_items`, `playlist.remove_items` (with
+  positions: after the add, before the removal), `playlist.reorder` (the whole new order). A song is
+  `{local_id, title, artists[], album, duration_ms, isrc, external_ids{ytm, musicbrainz, spotify_uri}}`, a list
+  `{local_id, name, description, external_ids{}}`; what the library doesn't know is null (`isrc` always: no model has
+  it). `external_ids` come from the song's own id only (a `yt:` id or the cached video, an MBID, the
+  `spotify:track:` URI kept from an import). A local file's id is the hash of its path: the path never leaves the
+  app. More than 100 songs make several events (an Exportify import of 5000 songs: 50). The payload's JSON is built
+  lazily from copies, once, on the thread that first needs it: the UI thread pays only the copy (5000 songs: ~2 ms).
+- **Hooks** (`app::Library`): `syncWanted` / `syncRecord`, set by `app/LibrarySync`. `setLiked`, `likeAll`,
+  `createPlaylist`, `renamePlaylist` / `setPlaylistDescription` (only a real change), `deletePlaylist` (the list as it
+  was), `addToPlaylist`, both `removeFromPlaylist`, `restoreToPlaylist` (undo: added again at the positions after the
+  reinsert), `reorderPlaylist` (only a real change). Not recorded: covers, `updateTrackInfo`, albums, artists, history.
+  Nothing is copied while no plugin is installed.
+- **Outbox** (`app/SyncOutbox`, standalone, UI thread): each event gets a monotonic `seq`, a UUIDv4 `event_id` and
+  `timestamp_ms`. Per plugin, an event is `pending` -> `in_flight` -> `acked` | `retry_scheduled` | `dead_letter`.
+  A plugin starts at the next seq when it is installed (no backfill). `takeBatch` hands out at most 25 events in seq
+  order, one batch in flight per plugin; a retry that isn't due holds the events after it back (a list's songs never
+  arrive before the list), acked and dead events are skipped. The answer (`DeliveryResult`: `acked`, `retry[{id,
+  reason, retry_after_ms}]`, `failed[{id, reason}]`, `external_id_updates[{entity, local_id, provider,
+  external_id}]`): a retry waits the plugin's `retry_after_ms` (clamped to 24 h) or exponential backoff with jitter
+  (`Backoff::delay`: 10 s, doubling up to 1 h, +-20 %), dead after 10 attempts; `failed` is dead at once; an event of
+  the batch the answer leaves out is retried. `failBatch` retries a whole batch (the script threw, the network is
+  down); `retryDeadLetters` is Settings' "retry failed". A plugin must be idempotent by `event_id`: an event in flight
+  when the app closes is delivered again.
+- **Plugin ids** (`external_id_updates`): kept per plugin and merged into the `external_ids` of that plugin's later
+  batches (`batchJson`; the plugin's id wins over ShadeTube's). An empty `external_id` forgets one; an acked
+  `playlist.delete` drops the list's ids. Other plugins never see them.
+- **Compaction** (every minute and over the cap): an event goes once every plugin, enabled or not, has acked it; any
+  event older than 30 days goes (a plugin disabled for a month starts over from what is left); over 20 000 events the
+  oldest go. Each plugin counts the events it never got (`Counts::dropped`, for Settings). Dead events stay for "retry
+  failed" until the age limit.
+- **File** (`sync-outbox.json`, `core/SafeFile`): `{version, next_seq, events[], plugins{id: {active, from_seq,
+  entries[{seq, state, attempts, next_ms, reason}], mappings{entity: {local_id: {provider: id}}}, last_error,
+  last_success_ms, dropped}}}`. Saved at the housekeeping tick after a change from a copy on a worker (the payloads
+  are shared, their JSON is built there), at exit on the UI thread. Pending events have no entry; in-flight ones are
+  saved as due.
+- **Test**: `syncoutbox_test` (payloads, positions and chunks, the queue, backoff and `retry_after_ms`, dead letters,
+  several plugins, the id merge, compaction, the file, the answer's shapes, a 5000-song import).
 
 ## 4. Coding conventions
 
