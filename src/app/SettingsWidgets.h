@@ -43,14 +43,30 @@ class Segmented;
 // lines up with the toggles and buttons above and below it.
 class SettingRow : public ui::Widget, public SettingsSearchable {
 public:
-    SettingRow(std::wstring title, std::wstring desc) : title_(std::move(title), gfx::type::body), desc_(std::move(desc), gfx::type::secondary) {
-        hitTestVisible = false;
+    SettingRow(std::wstring title, std::wstring desc) : title_(std::move(title), gfx::type::body), desc_(std::move(desc), gfx::type::secondary),
+          descAll_(desc_.text(), gfx::type::secondary) {
         gfx::TextOptions wrap;
         wrap.wrap = true;
+        descAll_.setOptions(wrap);
         // A phone keeps a row to its title and the start of the description (2 lines, "…"), as Android's own settings
-        // do; the search still reads all of it.
+        // do; a tap on the row's text shows the rest (and folds it again). The search still reads all of it.
         if (gfx::metrics::phone()) wrap.maxLines = 2;
         desc_.setOptions(wrap);
+        hitTestVisible = gfx::metrics::phone();   // the tap that unfolds it (the control still takes its own taps)
+    }
+    bool onMouseDown(const ui::MouseEvent& e) override {
+        if (e.button != ui::MouseButton::Left || !(expanded_ || truncated())) return false;
+        return true;
+    }
+    void onMouseUp(const ui::MouseEvent& e) override {
+        if (e.button != ui::MouseButton::Left || !rect().contains(e.pos)) return;
+        expanded_ = !expanded_;
+        gfx::TextOptions wrap;
+        wrap.wrap = true;
+        if (!expanded_) wrap.maxLines = 2;
+        desc_.setOptions(wrap);
+        requestLayout();
+        invalidate();
     }
     // `w` is the width the Turkish label was designed for; a control with a natural width (buttons, segmented
     // controls) grows past it when a translation is longer.
@@ -66,6 +82,7 @@ public:
     float controlWidth() const { return natural_ ? std::max(controlW_, std::ceil(natural_())) : controlW_; }
     // A description that changes (a test result): the row grows or shrinks with it.
     void setDescription(std::wstring desc) {
+        descAll_.setText(desc);
         desc_.setText(std::move(desc));
         requestLayout();
         invalidate();
@@ -94,7 +111,8 @@ public:
         const float tw = stacked(r.w) ? r.w : r.w - controlWidth() - gap();
         const float top = padTop() - 4;   // the title's line box starts a little above its cap height
         c.text(title_, {r.x, r.y + top, tw, 20}, col.fgPrimary);
-        c.text(desc_, {r.x, r.y + top + 22, tw, stacked(r.w) ? std::ceil(desc_.measure(tw).h) + 2 : 60.f}, col.fgSecondary);
+        c.text(desc_, {r.x, r.y + top + 22, tw, stacked(r.w) || expanded_ ? std::ceil(desc_.measure(tw).h) + 2 : 60.f},
+               col.fgSecondary);
         c.hline(r.x, r.right(), r.bottom() - 1, col.hairSubtle);
         paintChildren(c);
     }
@@ -112,7 +130,16 @@ private:
         return gfx::metrics::compact() && control_ && !dynamic_cast<ui::Toggle*>(control_) &&
                w - controlWidth() - gap() < w * 0.6f;
     }
+    // Folded to 2 lines with more to show (a phone).
+    bool truncated() {
+        if (!gfx::metrics::phone() || desc_.text().empty()) return false;
+        const Rect r = rect();
+        const float tw = stacked(r.w) ? r.w : r.w - controlWidth() - gap();
+        return descAll_.measure(tw).h > desc_.measure(tw).h + 1;
+    }
     gfx::Text title_, desc_;
+    gfx::Text descAll_;       // the whole description, measured to tell whether the 2 lines cut it
+    bool expanded_ = false;   // a phone: unfolded by a tap
     float controlW_ = 0;
     ui::Widget* control_ = nullptr;
     std::function<float()> natural_;
