@@ -266,6 +266,8 @@ std::string decodeText(const std::string& bytes) {
         return false;
     };
     const bool latinScript = lang.find("@latin") != std::string_view::npos;   // sr@latin: Serbian in Latin letters
+    // Chinese in Taiwan, Hong Kong and Macau: traditional characters (Big5), elsewhere simplified (GBK).
+    const bool traditional = is({"zh"}) && (lang.starts_with("zh_TW") || lang.starts_with("zh_HK") || lang.starts_with("zh_MO"));
     const char* ansi = is({"tr", "az"})                                           ? "WINDOWS-1254"
                        : is({"sr"}) && latinScript                                ? "WINDOWS-1250"
                        : is({"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn"}) ? "WINDOWS-1251"
@@ -275,6 +277,12 @@ std::string decodeText(const std::string& bytes) {
                        : is({"ar", "fa", "ur"})                                   ? "WINDOWS-1256"
                        : is({"lt", "lv", "et"})                                   ? "WINDOWS-1257"
                        : is({"vi"})                                               ? "WINDOWS-1258"
+                       // East Asian and Thai: the double-byte / Thai pages Windows uses for these languages.
+                       : traditional                                              ? "CP950"
+                       : is({"zh"})                                               ? "CP936"
+                       : is({"ja"})                                               ? "CP932"
+                       : is({"ko"})                                               ? "CP949"
+                       : is({"th"})                                               ? "CP874"
                                                                                   : "WINDOWS-1252";
     gchar* out = g_convert(bytes.data(), static_cast<gssize>(n), "UTF-8", ansi, nullptr, nullptr, nullptr);
     if (!out) return {};
