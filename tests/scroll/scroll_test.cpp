@@ -537,12 +537,12 @@ void testTouch() {
         g.setBounds(0, 1200, 0);
         g.snap(0);
         g.fling(3000, 0);
-        double near = -1, u = 0;
+        double nearAt = -1, u = 0;
         for (; g.moving() && u < 3000; u += kFrame60) {
             g.advance(u);
-            if (near < 0 && g.position() > 1180.f) near = u;
+            if (nearAt < 0 && g.position() > 1180.f) nearAt = u;
         }
-        CHECK(near >= 0 && u - near < 250);
+        CHECK(nearAt >= 0 && u - nearAt < 250);
     }
     // Against the bound it rests on, or too slow: no fling.
     p.fling(500, t + 1300);
