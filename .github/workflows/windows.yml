@@ -1,0 +1,53 @@
+# Windows: the build (build.bat's configure: MSVC x64, Ninja, Debug) on every change to the code, so the Windows-only
+# sources (core/*_win.cpp, the WebView2 windows, the IFileDialog pages) are compiled by a machine and not only by hand.
+# Everything is built, the test programs too; only the offline programs that need no window, no audio device and no
+# network run (WIN_TESTS). The release is still built and published by hand (tools/package.ps1).
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths: &code-paths
+      - "src/**"
+      - "external/**"
+      - "assets/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "build.bat"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths: *code-paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Offline test programs without a window, an audio device or the network (tests/<folder>, docs/DEVELOPMENT.md 5.2).
+  WIN_TESTS: syncoutbox
+
+jobs:
+  build:
+    name: Build (MSVC x64, Debug)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        # build.bat finds Visual Studio (vswhere), enters the x64 developer environment, configures with Ninja
+        # (the first configure downloads the pinned WebView2 SDK, cmake/WebView2.cmake) and builds everything.
+        run: build.bat Debug
+      - name: Offline tests
+        shell: pwsh
+        run: |
+          $failed = 0
+          foreach ($name in $env:WIN_TESTS.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
+            $exe = Get-ChildItem -Path "build/Debug/tests/$name" -Filter "*_test.exe" -Recurse | Select-Object -First 1
+            if (-not $exe) { Write-Host "::error::$name: no test program built"; $failed++; continue }
+            Write-Host "== $($exe.Name)"
+            $env:SHADETUBE_DATA_DIR = Join-Path $env:RUNNER_TEMP "st-$name"
+            & $exe.FullName
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::$($exe.Name) failed ($LASTEXITCODE)"; $failed++ }
+          }
+          exit $failed
