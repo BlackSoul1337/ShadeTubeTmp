@@ -6495,7 +6495,10 @@ is the sample for authors (a generic webhook).
     `tools/build-android.sh`): a WebView profile `shadetube-plugin:<id>` (`MULTI_PROFILE`; without it the shared
     profile, which the app's sign-in window also clears); `addDocumentStartJavaScript` and an `addWebMessageListener`
     object on the `allowed_domains` origins (a WebView without them: `document_start_unsupported`); the user agent by
-    `WebSettings`, the viewport in dp (a visible view larger than the screen is scaled down to fit). A done_url reached
+    `WebSettings`; without `user_agent`, WebView's own with its `; wv` marker taken out; JavaScript, DOM storage,
+    cookies and third-party cookies on (on the profile's `CookieManager`), no `X-Requested-With` header (an empty
+    `REQUESTED_WITH_HEADER_ALLOW_LIST` where WebView has it). `viewport` (in dp) sizes a hidden view only: a visible one
+    fills the screen under its title bar, as a phone's browser would. A done_url reached
     by a form POST is answered with an empty page from `shouldInterceptRequest`. Visible: a full-screen panel, Back
     goes back in the page, then closes it; it stays while the user is in another app. Hidden: alpha 0 at the
     viewport's size in a holder that takes no touches, keys, focus or accessibility, never Back, and the app going to

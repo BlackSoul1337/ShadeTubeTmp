@@ -1,9 +1,12 @@
 package io.github.shadesofdeath.shadetube;
 
 // host.webview on Android (src/app/PluginWebView_android.cpp, docs/DEVELOPMENT.md 3.99): one WebView a sync plugin
-// opens for a sign-in (visible: a full-screen panel with its name and a close button) or a silent session refresh
-// (hidden: never seen). MainActivity holds the open one and forwards Back, onPause and onDestroy to it.
+// opens for a sign-in (visible: a full-screen panel with its name and a close button, the page filling the rest whatever
+// viewport says) or a silent session refresh (hidden: never seen, at the viewport's size). MainActivity holds the open one and forwards Back, onPause and onDestroy to it.
 //
+// - Settings: JavaScript, DOM storage, cookies and third-party cookies on (on the profile's CookieManager), no
+//   X-Requested-With header (REQUESTED_WITH_HEADER_ALLOW_LIST, empty), and without the plugin's user_agent WebView's
+//   own with its "; wv" marker taken out.
 // - Profile: a WebView profile of the plugin's own ("shadetube-plugin:<id>", androidx.webkit MULTI_PROFILE): its
 //   cookies, localStorage and cache persist and stay apart from other plugins and from the app's sign-in window. A
 //   WebView without profiles uses the shared one (clearSession then expires the cookies of allowed_domains and deletes
@@ -46,11 +49,13 @@ import android.widget.TextView;
 
 import androidx.webkit.Profile;
 import androidx.webkit.ProfileStore;
+import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import java.io.ByteArrayInputStream;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -117,10 +122,16 @@ final class PluginWebView {
                         String script, Set<String> rules) {
         final float density = activity.getResources().getDisplayMetrics().density;
         web = new WebView(activity);
+        CookieManager cookies = CookieManager.getInstance();
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            ProfileStore.getInstance().getOrCreateProfile(profile);
+            Profile p = ProfileStore.getInstance().getOrCreateProfile(profile);
             WebViewCompat.setProfile(web, profile);   // before anything else is done with the view
+            cookies = p.getCookieManager();            // the plugin's own jar, not the shared one
         }
+        // Sign-in pages keep their state in cookies set from other sites too (an SSO host, a captcha's frame):
+        // without third-party cookies they end on a generic error.
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(web, true);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -131,7 +142,14 @@ final class PluginWebView {
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setMediaPlaybackRequiresUserGesture(true);
         s.setTextZoom(100);   // the page's own sizes, whatever the system font scale
+        // The plugin's user agent, or WebView's own without its "; wv" marker (sign-in pages refuse a view they
+        // recognize as embedded; the rest of the string is the real Chrome version of this device).
         if (!userAgent.isEmpty()) s.setUserAgentString(userAgent);
+        else s.setUserAgentString(withoutWebViewMarker(s.getUserAgentString()));
+        // X-Requested-With: by default WebView sends the app's package name to every site; to none here.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            setRequestedWithAllowList(s, Collections.emptySet());
+        }
 
         WebViewCompat.addWebMessageListener(web, HOST_OBJECT, rules, (view, message, origin, mainFrame, reply) -> {
             String data = message.getData();
@@ -181,9 +199,6 @@ final class PluginWebView {
             }
         });
 
-        final boolean sized = width > 0 && height > 0;
-        final int w = sized ? Math.round(width * density) : ViewGroup.LayoutParams.MATCH_PARENT;
-        final int h = sized ? Math.round(height * density) : ViewGroup.LayoutParams.MATCH_PARENT;
         if (visible) {
             LinearLayout box = new LinearLayout(activity);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -204,25 +219,16 @@ final class PluginWebView {
             });
             bar.addView(close);
             box.addView(bar);
-            // The page area: the view at the viewport's size, centered, scaled down to fit when it is larger than
-            // the screen (the page still lays out at the viewport; touches are mapped through the scale).
-            FrameLayout area = new FrameLayout(activity);
-            area.addView(web, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
-            if (sized) {
-                final WebView page = web;
-                area.addOnLayoutChangeListener((a, l, t, r, b, ol, ot, or, ob) -> {
-                    float scale = Math.min(1f, Math.min((r - l) / (float) w, (b - t) / (float) h));
-                    page.setPivotX(w / 2f);
-                    page.setPivotY(h / 2f);
-                    page.setScaleX(scale);
-                    page.setScaleY(scale);
-                });
-            }
-            box.addView(area, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            // The page fills everything under the bar: viewport is for a hidden view only (a phone's screen is the
+            // sign-in page's viewport, as in a browser).
+            box.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
             panel = box;
             root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
+            final boolean sized = width > 0 && height > 0;
+            final int w = sized ? Math.round(width * density) : ViewGroup.LayoutParams.MATCH_PARENT;
+            final int h = sized ? Math.round(height * density) : ViewGroup.LayoutParams.MATCH_PARENT;
             // Laid out and attached (the page is not document.hidden and gets the viewport's size), never seen, and
             // nothing reaches it: touches go on to the app's surface below, keys and focus stay with the app.
             FrameLayout holder = new FrameLayout(activity) {
@@ -255,6 +261,16 @@ final class PluginWebView {
             root.addView(holder, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
         }
+    }
+
+    // "Mozilla/5.0 (Linux; Android 15; X Build/AP3A; wv) AppleWebKit/..." -> "...Build/AP3A) AppleWebKit/...".
+    static String withoutWebViewMarker(String ua) {
+        return ua == null ? "" : ua.replace("; wv)", ")");
+    }
+
+    @SuppressWarnings("deprecation")   // still the only switch for the header on current WebViews
+    private static void setRequestedWithAllowList(WebSettings s, Set<String> origins) {
+        WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, origins);
     }
 
     // Back on a visible view: the page's history, then closing it (as the user).
