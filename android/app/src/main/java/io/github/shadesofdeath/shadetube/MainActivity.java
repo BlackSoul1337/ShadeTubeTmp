@@ -50,6 +50,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.webkit.WebViewFeature;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
@@ -797,9 +799,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         });
     }
 
+    // A sign-out: a view still open on the plugin's profile (or, without profiles, any plugin view: they share one jar)
+    // is destroyed first, so the profile can be deleted and no page writes a cookie back while it is emptied.
     public void pluginWebViewClear(String profile, String[] rules, long token) {
-        ui.post(() -> PluginWebView.clear(profile, rules, pluginView != null && pluginView.profile.equals(profile),
-                token));
+        ui.post(() -> {
+            if (pluginView != null && (pluginView.profile.equals(profile)
+                    || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)))
+                closePluginView();
+            PluginWebView.clear(profile, rules, false, token);
+        });
     }
 
     private void closePluginView() {

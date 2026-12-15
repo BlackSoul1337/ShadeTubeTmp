@@ -11,8 +11,7 @@ package io.github.shadesofdeath.shadetube;
 //   own with its "; wv" marker taken out.
 // - Profile: a WebView profile of the plugin's own ("shadetube-plugin:<id>", androidx.webkit MULTI_PROFILE): its
 //   cookies, localStorage and cache persist and stay apart from other plugins and from the app's sign-in window. A
-//   WebView without profiles uses the shared one (clearSession then expires the cookies of allowed_domains and deletes
-//   the site data of their origins).
+//   WebView without profiles uses the shared one. clearSession (sign-out) empties it: see clear() for the order.
 // - The bridge: the native side's document-start script (WebViewCompat.addDocumentStartJavaScript), posting to the
 //   __shadetubeHost object of WebViewCompat.addWebMessageListener; both only on the origins of allowed_domains. The
 //   listener says which origin and frame sent a message; the session checks both (and the nonce).
@@ -61,7 +60,6 @@ import java.io.ByteArrayInputStream;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 
 final class PluginWebView {
@@ -316,72 +314,50 @@ final class PluginWebView {
         nativeClosed(handle);
     }
 
-    // clearSession: the plugin's profile goes (or, while a view uses it, its cookies and site data); without profiles,
-    // the cookies and site data of allowed_domains in the shared one.
+    // clearSession (a sign-out: SyncPlugins runs it after the script's logout()). MainActivity has destroyed any view of
+    // this profile first, so nothing holds it. With profiles, in this order:
+    //   1. the profile's site data: WebStorage.deleteAllData (localStorage, IndexedDB, service workers, cache storage);
+    //   2. its cookies: CookieManager.removeAllCookies, then flush() (written to disk at once, not on the next sync);
+    //   3. the profile itself: ProfileStore.deleteProfile (its folder: HTTP cache, everything else);
+    //   4. nativeCleared: SyncPlugins then asks getStatus.
+    // If deleteProfile refuses (a WebView of it still alive somewhere) 1 and 2 have already emptied it; the next view
+    // gets the same, empty profile. Without profiles (a WebView older than MULTI_PROFILE) the shared jar and storage
+    // are emptied the same way: every cookie and all site data, also those of hosts outside allowed_domains (a sign-in
+    // page's SSO host). The app's own sign-in window (MainActivity.startLogin) keeps nothing there: it reads its cookies
+    // once at the end and empties the jar before each sign-in. `inUse`: a view of the profile could not be closed.
     static void clear(String profile, String[] rules, boolean inUse, long token) {
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                ProfileStore store = ProfileStore.getInstance();
-                Profile p = store.getProfile(profile);
-                if (p == null) {
+                final ProfileStore store = ProfileStore.getInstance();
+                final Profile p = store.getProfile(profile);
+                if (p == null) {   // never opened, or deleted by an earlier sign-out: nothing left
                     nativeCleared(token, "");
                     return;
-                }
-                if (!inUse) {
-                    try {
-                        if (store.deleteProfile(profile)) {
-                            nativeCleared(token, "");
-                            return;
-                        }
-                    } catch (IllegalStateException e) {
-                        // still held by a WebView: cleared in place below
-                    }
                 }
                 p.getWebStorage().deleteAllData();
                 final CookieManager cookies = p.getCookieManager();
                 cookies.removeAllCookies(ok -> {
                     cookies.flush();
+                    if (!inUse) {
+                        try {
+                            store.deleteProfile(profile);
+                        } catch (IllegalStateException e) {
+                            // still held by a WebView: emptied above, kept
+                        }
+                    }
                     nativeCleared(token, "");
                 });
                 return;
             }
-            clearShared(rules, token);
+            WebStorage.getInstance().deleteAllData();
+            final CookieManager cookies = CookieManager.getInstance();
+            cookies.removeAllCookies(ok -> {
+                cookies.flush();
+                nativeCleared(token, "");
+            });
         } catch (RuntimeException e) {
             nativeCleared(token, "webview: Android's WebView could not clear the data: " + e);
         }
-    }
-
-    private static void clearShared(String[] rules, long token) {
-        final CookieManager cookies = CookieManager.getInstance();
-        for (String rule : rules) {   // "https://host" or "https://*.suffix"
-            int at = rule.indexOf("://");
-            if (at < 0) continue;
-            String scheme = rule.substring(0, at);
-            String host = rule.substring(at + 3);
-            String base = host.startsWith("*.") ? host.substring(2) : host;
-            String u = scheme + "://" + base + "/";
-            String header = cookies.getCookie(u);
-            if (header == null) continue;
-            String secure = scheme.equals("https") ? "; Secure" : "";
-            for (String part : header.split(";")) {
-                String p = part.trim();
-                int eq = p.indexOf('=');
-                String name = eq < 0 ? p : p.substring(0, eq);
-                if (name.isEmpty()) continue;
-                cookies.setCookie(u, name + "=; Max-Age=0; Path=/" + secure);
-                cookies.setCookie(u, name + "=; Max-Age=0; Path=/; Domain=" + base + secure);
-            }
-        }
-        cookies.flush();
-        WebStorage.getInstance().getOrigins(origins -> {
-            if (origins != null) {
-                for (Object o : ((Map<?, ?>) origins).keySet()) {
-                    String origin = String.valueOf(o);
-                    if (matches(rules, origin)) WebStorage.getInstance().deleteOrigin(origin);
-                }
-            }
-            nativeCleared(token, "");
-        });
     }
 
     // Whether an origin ("https://host[:port]") is one of the rules' ("https://host", "https://*.suffix").

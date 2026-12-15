@@ -6504,8 +6504,11 @@ is the sample for authors (a generic webhook).
     by a form POST is answered with an empty page from `shouldInterceptRequest`. Visible: a full-screen panel, Back
     goes back in the page, then closes it; it stays while the user is in another app. Hidden: alpha 0 at the
     viewport's size in a holder that takes no touches, keys, focus or accessibility, never Back, and the app going to
-    the background (`onPause`) destroys it (`webview_interrupted`). `clearSession`: the profile is deleted (in use:
-    its cookies and site data are), without profiles the cookies and site data of `allowed_domains`.
+    the background (`onPause`) destroys it (`webview_interrupted`). `clearSession`: an open view of the profile is destroyed
+    first, then its site data (`WebStorage.deleteAllData`), its cookies (`removeAllCookies`, then `flush`) and the
+    profile itself (`ProfileStore.deleteProfile`; if a WebView still holds it, it stays, empty). Without profiles: any
+    open plugin view closes, and the shared storage and jar are emptied the same way (all hosts: a sign-in's SSO host
+    too).
   - macOS: none (`unsupported_platform`).
 - **Runner** (`app/SyncPlugins`): one worker thread per plugin with its `Runtime` (made on first use; `init()` once per
   load, again after a timeout, cancel or load error; an update or new settings load the script afresh with a new
