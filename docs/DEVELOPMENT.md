@@ -6366,7 +6366,8 @@ where it goes.
   `{local_id, title, artists[], album, duration_ms, isrc, external_ids{ytm, musicbrainz, source_uri}}`, a list
   `{local_id, name, description, external_ids{}}`; what the library doesn't know is null (`isrc` always: no model has
   it). `external_ids` come from the song's own id only (a `yt:` id or the cached video, an MBID, `source_uri`: the
-  `<service>:track:<id>` URI a song imported from another service kept). A local file's id is the hash of its path: the path never leaves the app. More than 100
+  `<service>:track:<id>` URI a song imported from another service kept). An outbox saved by an earlier build had that
+  URI under an older key: loading moves it to `source_uri`. A local file's id is the hash of its path: the path never leaves the app. More than 100
   songs added, removed or liked make several events (an import of 5000 songs: 50). The payload's JSON is built
   lazily from copies, once, on the thread that first needs it: the UI thread pays only the copy (5000 songs: ~2 ms).
   Payload keys, exactly: `track.like` / `track.unlike` `{tracks: [song]}` (always the array, even for one song; there

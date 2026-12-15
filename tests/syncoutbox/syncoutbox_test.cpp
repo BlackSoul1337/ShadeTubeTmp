@@ -540,6 +540,18 @@ static void testFile() {
     back.append(libsync::likes(false, {&t}), 6000);
     CHECK(back.events().back().seq == 4);
 
+    // An outbox of an earlier build: the songs' old import-URI key comes back as source_uri.
+    {
+        json oldFile = saved;
+        json& ids = oldFile["events"][0]["payload"]["tracks"][0]["external_ids"];
+        ids.erase("source_uri");
+        ids["spotify_uri"] = "service:track:old";
+        Outbox up(fast());
+        CHECK(up.fromJson(oldFile));
+        const json& got = up.events().front().payload->value()["tracks"][0]["external_ids"];
+        CHECK(got["source_uri"] == "service:track:old" && !got.contains("spotify_uri"));
+    }
+
     // Not an outbox: empty, false.
     Outbox bad(fast());
     CHECK(!bad.fromJson(json{{"version", 2}}));

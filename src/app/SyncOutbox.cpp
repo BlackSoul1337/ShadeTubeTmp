@@ -49,6 +49,24 @@ void mergeIds(json& item, const std::string& entity, const Mappings& m) {
     for (const auto& [provider, external] : it->second) ids[provider] = external;
 }
 
+// An outbox saved by an earlier build: its songs' external_ids had the import URI under an older key, now source_uri.
+void upgradePayload(json& payload) {
+    if (!payload.is_object()) return;
+    auto tracks = payload.find("tracks");
+    if (tracks == payload.end() || !tracks->is_array()) return;
+    static const char* const kOld = "spotify_uri";   // the key of builds before 94275ce
+    for (json& t : *tracks) {
+        if (!t.is_object()) continue;
+        auto ids = t.find("external_ids");
+        if (ids == t.end() || !ids->is_object()) continue;
+        auto old = ids->find(kOld);
+        if (old == ids->end()) continue;
+        json value = std::move(*old);
+        ids->erase(kOld);
+        if (!ids->contains("source_uri")) (*ids)["source_uri"] = std::move(value);
+    }
+}
+
 std::string str(const json& j, const char* key) {
     auto it = j.find(key);
     return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
@@ -545,7 +563,9 @@ bool Outbox::fromJson(const json& j) {
             ev.seq = e.at("seq").get<uint64_t>();
             ev.timestampMs = e.value("timestamp_ms", int64_t{0});
             ev.type = e.at("type").get<std::string>();
-            ev.payload = std::make_shared<Payload>(e.value("payload", json::object()));
+            json payload = e.value("payload", json::object());
+            upgradePayload(payload);
+            ev.payload = std::make_shared<Payload>(std::move(payload));
             if (ev.seq <= last) return false;   // seqs only grow
             last = ev.seq;
             events.push_back(std::move(ev));
