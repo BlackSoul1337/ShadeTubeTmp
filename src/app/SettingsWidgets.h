@@ -76,6 +76,8 @@ public:
         auto* c = add<T>(std::forward<A>(args)...);
         control_ = c;
         if constexpr (requires { c->naturalWidth(); }) natural_ = [c] { return static_cast<float>(c->naturalWidth()); };
+        // A control that wraps onto more lines when it is stacked in a narrow row (a plugin's action buttons).
+        if constexpr (requires { c->wrappedHeight(1.f); }) wrapped_ = [c](float w) { return static_cast<float>(c->wrappedHeight(w)); };
         hug_ = std::is_base_of_v<Segmented, T>;
         return c;
     }
@@ -99,7 +101,7 @@ public:
     float preferredHeight(float w) override {
         if (stacked(w)) {   // no description: the control right under the title
             const float dh = desc_.text().empty() ? -6.f : desc_.measure(w).h;
-            return padTop() + titleH(w) + dh + 12 + controlH() + padBottom();
+            return padTop() + titleH(w) + dh + 12 + stackedControlH(w) + padBottom();
         }
         return std::max(gfx::metrics::phone() ? 56.f : 64.f,
                         padTop() + 20 + desc_.measure(w - controlWidth() - gap()).h + padBottom());
@@ -112,7 +114,8 @@ public:
         // right end is the row's (the text column keeps the designed width either way).
         const float cw = std::min(r.w, hug_ && natural_ ? std::ceil(natural_()) : controlWidth());
         if (stacked(r.w)) {   // under the text, from its left edge
-            control_->setRect({0, r.h - padBottom() - h, cw, h});
+            const float sh = stackedControlH(r.w);
+            control_->setRect({0, r.h - padBottom() - sh, cw, sh});
             return;
         }
         control_->setRect({r.w - cw, r.h * 0.5f - h * 0.5f, cw, h});
@@ -133,6 +136,11 @@ public:
 
 private:
     float controlH() const { return dynamic_cast<ui::Toggle*>(control_) ? 22.f : 40.f; }
+    // Under the text: as tall as the control's lines at the width it gets there.
+    float stackedControlH(float w) const {
+        if (!wrapped_) return controlH();
+        return std::max(controlH(), wrapped_(std::min(w, controlWidth())));
+    }
     // A phone's rows sit closer: a page of settings is a few thumb flicks, not a long scroll.
     static float padTop() { return gfx::metrics::phone() ? 16.f : 22.f; }
     static float padBottom() { return gfx::metrics::phone() ? 14.f : 18.f; }
@@ -160,6 +168,7 @@ private:
     float controlW_ = 0;
     ui::Widget* control_ = nullptr;
     std::function<float()> natural_;
+    std::function<float(float)> wrapped_;
     bool hug_ = false;   // a Segmented: laid out at its natural width
 };
 

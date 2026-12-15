@@ -433,8 +433,10 @@ void loginOrExplain(const std::string& id) {
     sp::login(id);
 }
 
-// The actions row's control, right-aligned: signed out [Giriş yap] [Yönet ▾]; signed in [Kitaplığı al] [Çıkış yap]
-// [Yönet ▾] (Kitaplığı al only with "library.pull"; [Durdur] while it runs).
+// The actions row's control: signed out [Giriş yap] [Yönet ▾]; signed in [Kitaplığı al] [Çıkış yap] [Yönet ▾]
+// (Kitaplığı al only with "library.pull"; [Durdur] while it runs). Beside the row's text (a desktop) they are one line
+// ending on the row's right edge; under it (a phone) they start at the card's left edge and wrap onto more lines when
+// they don't fit (360 dp: [Kitaplığı al] [Çıkış yap] / [Yönet ▾]).
 class PluginButtons : public ui::Widget {
 public:
     explicit PluginButtons(const std::string& id) {
@@ -471,34 +473,75 @@ public:
         requestLayout();
         if (parent()) parent()->requestLayout();
     }
+    // One line.
     float naturalWidth() {
-        float w = manageW();
-        for (Button* b : order())
-            if (b->visible()) w += kGap + std::ceil(b->naturalWidth());
+        float w = 0;
+        for (Button* b : visibleButtons()) w += (w > 0 ? kGap : 0) + widthOf(b);
         return w;
+    }
+    // At width `w` (SettingRow, stacked): as many lines as the buttons wrap to.
+    float wrappedHeight(float w) {
+        const int lines = static_cast<int>(flow(w).size());
+        return lines * kLineH + std::max(0, lines - 1) * kGap;
     }
     void layout() override {
         const gfx::Rect r = rect();
-        float x = r.w - manageW();
-        manage_->setRect({x, 0, manageW(), r.h});
-        for (Button* b : order()) {
-            if (!b->visible()) continue;
-            const float bw = std::ceil(b->naturalWidth());
-            x -= kGap + bw;
-            b->setRect({x, 0, bw, r.h});
+        const auto lines = flow(r.w);
+        if (lines.size() <= 1) {   // one line, ending on the right edge (beside the text, the rect is exactly as wide)
+            float x = r.w;
+            const auto bs = visibleButtons();
+            for (auto it = bs.rbegin(); it != bs.rend(); ++it) {
+                const float bw = std::min(r.w, widthOf(*it));
+                x -= bw;
+                (*it)->setRect({std::max(0.f, x), 0, bw, r.h});
+                x -= kGap;
+            }
+            return;
+        }
+        float y = 0;
+        for (const auto& line : lines) {   // wrapped: from the left edge
+            float x = 0;
+            for (Button* b : line) {
+                const float bw = std::min(r.w, widthOf(b));
+                b->setRect({x, y, bw, kLineH});
+                x += bw + kGap;
+            }
+            y += kLineH + kGap;
         }
     }
 
 private:
     static constexpr float kGap = 8;
+    static constexpr float kLineH = 40;
     static bool show(Button* b, bool on) {
         if (b->visible() == on) return false;
         b->setVisible(on);
         return true;
     }
-    // Right to left, after Yönet.
-    std::vector<Button*> order() { return {logout_, stop_, pull_, login_}; }
-    float manageW() { return std::max(150.f, std::ceil(manage_->naturalWidth())); }
+    // Left to right.
+    std::vector<Button*> visibleButtons() {
+        std::vector<Button*> out;
+        for (Button* b : {login_, pull_, stop_, logout_, manage_})
+            if (b->visible()) out.push_back(b);
+        return out;
+    }
+    float widthOf(Button* b) { return b == manage_ ? manageW() : std::ceil(b->naturalWidth()); }
+    // The buttons in lines no wider than `w` (a button wider than `w` alone on its line, cut to `w`).
+    std::vector<std::vector<Button*>> flow(float w) {
+        std::vector<std::vector<Button*>> lines;
+        float x = 0;
+        for (Button* b : visibleButtons()) {
+            const float bw = widthOf(b);
+            if (lines.empty() || (x > 0 && x + kGap + bw > w + 0.5f)) {
+                lines.emplace_back();
+                x = 0;
+            }
+            x += (x > 0 ? kGap : 0) + bw;
+            lines.back().push_back(b);
+        }
+        return lines;
+    }
+    float manageW() { return std::max(gfx::metrics::phone() ? 120.f : 150.f, std::ceil(manage_->naturalWidth())); }
     Button* login_ = nullptr;
     Button* pull_ = nullptr;
     Button* stop_ = nullptr;
