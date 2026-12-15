@@ -6363,11 +6363,11 @@ where it goes.
   `playlist.update` (the description), `playlist.delete`, `playlist.add_items`, `playlist.remove_items` (with positions:
   after the add, before the removal; when a removal is cut into several events, each event's positions are in the list
   as the events before it left it), `playlist.reorder` (the whole new order, one event however long). A song is
-  `{local_id, title, artists[], album, duration_ms, isrc, external_ids{ytm, musicbrainz, spotify_uri}}`, a list
+  `{local_id, title, artists[], album, duration_ms, isrc, external_ids{ytm, musicbrainz, source_uri}}`, a list
   `{local_id, name, description, external_ids{}}`; what the library doesn't know is null (`isrc` always: no model has
-  it). `external_ids` come from the song's own id only (a `yt:` id or the cached video, an MBID, the `spotify:track:`
-  URI kept from an import). A local file's id is the hash of its path: the path never leaves the app. More than 100
-  songs added, removed or liked make several events (an Exportify import of 5000 songs: 50). The payload's JSON is built
+  it). `external_ids` come from the song's own id only (a `yt:` id or the cached video, an MBID, `source_uri`: the
+  `<service>:track:<id>` URI a song imported from another service kept). A local file's id is the hash of its path: the path never leaves the app. More than 100
+  songs added, removed or liked make several events (an import of 5000 songs: 50). The payload's JSON is built
   lazily from copies, once, on the thread that first needs it: the UI thread pays only the copy (5000 songs: ~2 ms).
   Payload keys, exactly: `track.like` / `track.unlike` `{tracks: [song]}` (always the array, even for one song; there
   is no `track` key), `playlist.create` / `playlist.delete` `{playlist}`, `playlist.rename` `{playlist, previous_name}`,
@@ -6529,7 +6529,7 @@ is the sample for authors (a generic webhook).
   [PullTrack]}], next_cursor, progress: {done, total, label}}`, `PullTrack = {provider, external_id, title, artists[],
   album, duration_ms, added_at_ms}` (`artists` may also be one string or `[{name}]`; a row without provider,
   external_id or title is skipped and counted; at most 20 000 songs and 2000 lists a page). Songs are matched in the
-  active catalog like the Exportify import (`catmatch::matchAll`; not found = a name-only `import:` song that plays
+  active catalog like the library import (`catmatch::matchAll`; not found = a name-only `import:` song that plays
   through YouTube Music). Writes run on the UI thread under `pauseSync`, so the outbox gets nothing; then the mappings
   go to the outbox (`Outbox::addMappings`, per plugin: `track` / `playlist`, local id -> `provider: external_id`), so
   the plugin's later events carry its own ids. Dedup, never destructive: a liked song already liked by its mapping or

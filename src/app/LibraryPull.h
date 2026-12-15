@@ -12,7 +12,7 @@
 //
 // Writing a page (UI thread):
 //   1. Importer::wanted() — the songs no local copy stands for yet; only those are matched in the active catalog (the
-//      same matching as the Spotify / Exportify import, app/CatalogMatch: a song no result fits stays a song known by
+//      same matching as the library import from other services, app/CatalogMatch: a song no result fits stays a song known by
 //      its name and is found on YouTube when it plays).
 //   2. Importer::apply() (writePage(): with the library's sync paused, app::Library::pauseSync) — liked songs not liked yet are liked; each list is found by the plugin's id kept in the outbox
 //      (its mappings), else made and mapped; a list only gets the songs it lacks (nothing local is removed). The ids of

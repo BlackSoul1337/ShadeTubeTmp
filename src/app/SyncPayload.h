@@ -17,10 +17,10 @@
 //   playlist.remove_items        {"playlist": playlist, "tracks": [track + "position"...]}       (index before the removal)
 //   playlist.reorder             {"playlist": playlist, "tracks": [track...]}                     (the whole new order)
 //   track    = {"local_id", "title", "artists": [names], "album", "duration_ms", "isrc",
-//               "external_ids": {"ytm", "musicbrainz", "spotify_uri"}}
+//               "external_ids": {"ytm", "musicbrainz", "source_uri"}}
 //   playlist = {"local_id", "name", "description", "external_ids": {}}
-// external_ids come from the song's own id (a YouTube video, a MusicBrainz recording, the URI kept from an imported
-// Spotify export: only the string, nothing is asked of any service); a plugin's own ids (its external_id_updates) are
+// external_ids come from the song's own id (a YouTube video, a MusicBrainz recording, source_uri: the
+// "<service>:track:<id>" URI kept from an import from another service: only the string, nothing is asked of any service); a plugin's own ids (its external_id_updates) are
 // added per plugin when its batch is built (app/SyncOutbox). Songs of local files have "local:<hash of the path>" ids:
 // the path itself never leaves the app.
 #include "catalog/Models.h"
@@ -61,7 +61,7 @@ inline constexpr size_t kMaxTracksPerEvent = 100;
 // The JSON of one song / one list (see above).
 nlohmann::json trackJson(const catalog::Track& t);
 nlohmann::json playlistJson(const catalog::Playlist& p);
-// A song's ids from other services, from its own id and cached video: {"ytm", "musicbrainz", "spotify_uri"} (null
+// A song's ids from other services, from its own id and cached video: {"ytm", "musicbrainz", "source_uri"} (null
 // when unknown).
 nlohmann::json trackExternalIds(const catalog::Track& t);
 

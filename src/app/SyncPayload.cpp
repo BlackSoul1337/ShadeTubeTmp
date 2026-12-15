@@ -68,6 +68,19 @@ std::vector<Record> chunked(const std::string& type, const Playlist* playlist,
     return out;
 }
 
+// "<service>:track:<id>": the URI a song imported from another service keeps as its id (a letters-only scheme, the
+// literal "track", a non-empty id without spaces).
+bool isSourceUri(const std::string& id) {
+    const size_t colon = id.find(':');
+    if (colon == 0 || colon == std::string::npos || id.compare(colon, 7, ":track:") != 0 || id.size() <= colon + 7)
+        return false;
+    for (size_t i = 0; i < colon; ++i)
+        if (!std::isalpha(static_cast<unsigned char>(id[i]))) return false;
+    for (size_t i = colon + 7; i < id.size(); ++i)
+        if (std::isspace(static_cast<unsigned char>(id[i])) || id[i] == ':') return false;
+    return true;
+}
+
 } // namespace
 
 json trackExternalIds(const Track& t) {
@@ -76,7 +89,7 @@ json trackExternalIds(const Track& t) {
     return json{
         {"ytm", stringOrNull(ytm)},
         {"musicbrainz", isMbid(t.id) ? json(t.id) : json(nullptr)},
-        {"spotify_uri", t.id.rfind("spotify:track:", 0) == 0 ? json(t.id) : json(nullptr)},
+        {"source_uri", isSourceUri(t.id) ? json(t.id) : json(nullptr)},
     };
 }
 

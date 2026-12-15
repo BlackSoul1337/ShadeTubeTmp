@@ -118,7 +118,7 @@ static void testPayload() {
     std::printf("payload\n");
     const auto yt = song("yt:abc123", "YT song");
     const auto mb = song("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "MB song", "vid42");
-    const auto sp = song("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Imported");
+    const auto sp = song("service:track:4uLU6hMCjMI75M1A2tKUQC", "Imported");
     auto local = song("local:00ff00ff00ff00ff", "");
     local.artists.clear();
     local.album.name.clear();
@@ -133,14 +133,16 @@ static void testPayload() {
     CHECK(y["isrc"].is_null());
     CHECK(y["external_ids"]["ytm"] == "abc123");
     CHECK(y["external_ids"]["musicbrainz"].is_null());
-    CHECK(y["external_ids"]["spotify_uri"].is_null());
+    CHECK(y["external_ids"]["source_uri"].is_null());
 
     const json m = trackJson(mb);
     CHECK(m["external_ids"]["musicbrainz"] == "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
     CHECK(m["external_ids"]["ytm"] == "vid42");
 
     const json s = trackJson(sp);
-    CHECK(s["external_ids"]["spotify_uri"] == "spotify:track:4uLU6hMCjMI75M1A2tKUQC");
+    CHECK(s["external_ids"]["source_uri"] == "service:track:4uLU6hMCjMI75M1A2tKUQC");
+    CHECK(trackJson(song("service:local:abc", "Local"))["external_ids"]["source_uri"].is_null());
+    CHECK(trackJson(song("a1:track:x", "Odd"))["external_ids"]["source_uri"].is_null());
     CHECK(s["external_ids"]["ytm"].is_null());
 
     const json l = trackJson(local);

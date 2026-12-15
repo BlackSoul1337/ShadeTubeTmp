@@ -1,6 +1,6 @@
 #pragma once
 // The ZIP reader for plugin packages (stored / deflate entries through the central directory; no ZIP64, no
-// encryption). app/HistoryImport has its own for Spotify's exports; this one is core-only, as src/plugins is.
+// encryption). app/HistoryImport has its own for the history imports; this one is core-only, as src/plugins is.
 #include <cstdint>
 #include <filesystem>
 #include <string>
