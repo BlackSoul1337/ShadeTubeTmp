@@ -700,7 +700,7 @@ void paint(gfx::Canvas& c, const Rect& r, const VideoView& view) {
         if (inline_) dst.y = std::round(r.y + (r.h - dst.h) * view.verticalAlign());
         if (!inline_ && alpha < 0.99f && t) {   // the window: the cover under the fading picture
             const float side = std::round(std::min(r.w, r.h) * 0.42f);
-            drawArtwork(c, t->album.images, r.center(side, side).offset(0, -18), radius);
+            drawArtwork(c, t->album.images, r.center(side, side).offset(0, -18), radius, Placeholder::Album, false, Priority::High);
         }
         if (inline_) c.pushRoundedClip(dst, radius);
         // Smaller than the picture (Now Playing): multi-sample linear, which needs no pre-scaled copy (high-quality cubic
@@ -735,7 +735,7 @@ void paint(gfx::Canvas& c, const Rect& r, const VideoView& view) {
     } else {
         const float side = std::round(std::min(r.w, r.h) * 0.42f);
         const Rect art = r.center(side, side).offset(0, -18);
-        if (t) drawArtwork(c, t->album.images, art, radius);
+        if (t) drawArtwork(c, t->album.images, art, radius, Placeholder::Album, false, Priority::High);
         c.text(text, type::monoLabel, {r.x + 16, art.bottom() + 18, r.w - 32, 16}, Color{1, 1, 1, 0.7f}, gfx::TextAlign::Center);
     }
 }

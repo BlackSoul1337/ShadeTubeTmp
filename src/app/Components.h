@@ -27,9 +27,10 @@ using ui::Canvas;
 
 enum class Placeholder { Album, Artist, Playlist, Folder };   // Folder: a Spotify library folder
 
-// Draws the best-fitting image (or the design placeholder while loading / when missing).
+// Draws the best-fitting image (or the design placeholder while loading / when missing). Lists and cards load at
+// Normal: the playing track's cover (mini player, Now Playing, the media notification) asks for High and goes first.
 void drawArtwork(Canvas& c, const std::vector<catalog::Image>& images, const Rect& r, float radius,
-                 Placeholder ph = Placeholder::Album, bool circle = false, Priority prio = Priority::High);
+                 Placeholder ph = Placeholder::Album, bool circle = false, Priority prio = Priority::Normal);
 
 // The playing indicator (ui::paintEqualizer) for the current track's row / tile: the bars move while the player plays
 // and freeze where they are while it is paused or loading. `owner` repaints while they move (not under the full-screen

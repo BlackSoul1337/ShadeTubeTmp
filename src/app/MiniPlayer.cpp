@@ -723,14 +723,14 @@ private:
         if (s.live) {
             drawStationArt(c, s.images, g.art, g.radius);
         } else if (outgoing) {
-            drawArtwork(c, s.images, g.art, g.radius);
+            drawArtwork(c, s.images, g.art, g.radius, Placeholder::Album, false, Priority::High);
         } else if (morph_.running()) {
             // Mid-switch the rect passes through every size: decode for the size the mode settles at (else the one the
             // other mode already has) instead of asking the image cache for each size bucket on the way.
             const Mode other = m == mode_ ? prevMode_ : mode_;
             if (!drawCoverAt(c, s.images, g.art, g.radius, settledArtPx(m, c.scale())) &&
                 !drawCoverAt(c, s.images, g.art, g.radius, settledArtPx(other, c.scale())))
-                drawArtwork(c, s.images, g.art, g.radius);
+                drawArtwork(c, s.images, g.art, g.radius, Placeholder::Album, false, Priority::High);
         } else {
             (fullBleed ? artFadeSquare_ : artFade_).draw(c, s.images, g.art, g.radius);   // a cover still loading fades in
         }

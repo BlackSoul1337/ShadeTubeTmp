@@ -16,6 +16,7 @@
 #include <iterator>
 #include <list>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -57,6 +58,41 @@ std::string hashName(const std::string& url) {
 }
 
 using Decoded = detail::Decoded;
+
+// The disk cache's file names, read once in the background: a cover that is on disk loads in a few milliseconds, so
+// request() puts it in the lane above (Priority::High) instead of in line behind downloads that may take seconds. Only
+// a hint: a file pruned meanwhile is downloaded again like any other.
+struct DiskIndex {
+    std::mutex mu;
+    std::unordered_set<std::string> names;
+    std::atomic<bool> ready{false}, started{false};
+
+    bool has(const std::string& name) {
+        if (!ready.load(std::memory_order_acquire)) return false;
+        std::lock_guard lock(mu);
+        return names.contains(name);
+    }
+    void add(const std::string& name) {
+        std::lock_guard lock(mu);
+        names.insert(name);
+    }
+    void remove(const std::string& name) {
+        std::lock_guard lock(mu);
+        names.erase(name);
+    }
+    void build() {   // a worker thread
+        std::unordered_set<std::string> found;
+        std::error_code ec;
+        for (const auto& de : fs::directory_iterator(paths::imageCacheDir(), ec))
+            if (de.is_regular_file(ec)) found.insert(de.path().filename().string());
+        {
+            std::lock_guard lock(mu);
+            names.merge(found);
+        }
+        ready.store(true, std::memory_order_release);
+    }
+};
+DiskIndex g_disk;
 
 // A file's bytes in one read ("" when it can't be read): a cached cover is read on every scroll back to it, and a
 // character-by-character copy took noticeably longer on a phone.
@@ -164,6 +200,7 @@ std::string loadBytes(const std::string& url) {
     if (!resp.isSuccessStatusCode() || resp.body.empty())
         throw LoadError("image HTTP " + std::to_string(resp.statusCode), permanentStatus(resp.statusCode));
     std::ofstream(file, std::ios::binary).write(resp.body.data(), static_cast<std::streamsize>(resp.body.size()));
+    g_disk.add(hashName(url));
     return std::move(resp.body);
 }
 
@@ -393,6 +430,7 @@ struct ImageCache::Impl {
                         if (localFilePath(url).empty()) {
                             std::error_code ec;
                             fs::remove(paths::imageCacheDir() / hashName(url), ec);
+                            g_disk.remove(hashName(url));
                         }
                     }
                 }
@@ -484,13 +522,20 @@ Bitmap* ImageCache::request(const std::string& url, int px, Priority priority) {
     key += '#';
     key += std::to_string(bucket);
 
+    if (!g_disk.started.exchange(true)) workers().post([] { g_disk.build(); }, Priority::High);
+    // A load about to start: one on disk (or a local file) takes milliseconds and goes ahead of the downloads in line.
+    const auto loadPriority = [&] {
+        if (priority == Priority::High || url.rfind("file:///", 0) == 0 || g_disk.has(hashName(url))) return Priority::High;
+        return priority;
+    };
+
     auto it = im.entries.find(key);
     if (it == im.entries.end()) {
         auto& e = im.entries[key];
         e.stamp->store(im.frame->load());
         e.scope = im.scope;
         e.paintedAt = im.tick;
-        im.load(key, url, bucket, priority);
+        im.load(key, url, bucket, loadPriority());
         return nullptr;
     }
     auto& e = it->second;
@@ -499,7 +544,7 @@ Bitmap* ImageCache::request(const std::string& url, int px, Priority priority) {
     e.paintedAt = im.tick;
     if (e.state == Impl::State::Failed && clockNow() >= e.retryAt) {   // its retry time has come
         e.state = Impl::State::Pending;
-        im.load(key, url, bucket, priority);
+        im.load(key, url, bucket, loadPriority());
         return nullptr;
     }
     if (e.state != Impl::State::Ready) return nullptr;
@@ -625,6 +670,7 @@ void ImageCache::pruneDisk(size_t maxBytes) {
     for (const auto& f : files) {
         if (total <= maxBytes * 8 / 10) break;
         fs::remove(f.p, ec);
+        g_disk.remove(f.p.filename().string());
         total -= f.s;
     }
 }

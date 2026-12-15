@@ -5,6 +5,10 @@
 // Buttons arrive on Android's main thread (MainActivity: nativeMediaButton / nativeMediaSeek) and are posted to the UI
 // thread, where they reach the one live Smtc (none after its destruction). The cover: fetched through the app's own HTTP
 // stack (its proxy, like MPRIS on Linux) into <cache>/media, and the activity gets the local file ("" while it loads).
+// A copy the app's image cache already holds (the mini player's, a list's) goes out at once, so a cold start or a
+// restored track doesn't wait on the network. The download runs at Priority::High (it is what the island, the lock
+// screen and the shade show) and is tried again a few times when it fails; Media.java puts the picture into the
+// session's metadata and the notification when it is ready, if it still belongs to the track on screen.
 // A cover that arrives with the track a moment later (the album's images filled in) counts as a change and is pushed.
 // Volume, shuffle and repeat have no notification controls here.
 #include "app/Smtc.h"
@@ -14,6 +18,7 @@
 
 #include "core/Android.h"
 #include "core/Async.h"
+#include "core/ThreadPool.h"
 #include "core/Dispatcher.h"
 #include "core/Http.h"
 #include "core/Log.h"
@@ -28,6 +33,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -67,6 +73,25 @@ std::string hashHex(std::string_view s) {
     return std::format("{:016x}", h);
 }
 
+// The app's image cache (gfx::ImageCache, <cache>/images/<FNV-1a of the URL>): a copy of one of the track's pictures,
+// the larger ones first ("" when none is there yet).
+std::string imageCacheCopy(const catalog::Track& t, const std::string& preferred) {
+    std::vector<const catalog::Image*> imgs;
+    for (const auto& img : t.album.images)
+        if (!img.url.empty() && img.url.rfind("file://", 0) != 0) imgs.push_back(&img);
+    std::stable_sort(imgs.begin(), imgs.end(), [&](const catalog::Image* a, const catalog::Image* b) {
+        if ((a->url == preferred) != (b->url == preferred)) return a->url == preferred;
+        return a->width > b->width;
+    });
+    std::error_code ec;
+    for (const catalog::Image* img : imgs) {
+        if (img->width > 0 && img->width < 96) continue;   // a 60 px row thumbnail would be blurry in the island
+        const std::filesystem::path f = paths::imageCacheDir() / hashHex(img->url);
+        if (std::filesystem::is_regular_file(f, ec) && std::filesystem::file_size(f, ec) > 0) return f.string();
+    }
+    return {};
+}
+
 std::string joinArtists(const catalog::Track& t) {
     std::string out;
     for (const auto& a : t.artists) {
@@ -86,8 +111,11 @@ struct Smtc::Impl {
     std::string coverFor;   // the cover URL of the track on screen
     std::string loading;    // the cover URL being downloaded (one download per URL; a retag doesn't start another)
     std::string cover;      // its local file, handed to the activity ("" while it loads / none)
+    bool coverFinal = false;   // cover is the download's own file (an image cache copy may be replaced by it)
     bool playing = false, canPrev = true, canNext = true;
     int64_t position = 0, duration = 0;
+
+    void fetchCover(const std::string& url, const std::filesystem::path& dir, const std::filesystem::path& file, int attempt);
 
     // The session's whole state at once (the activity rebuilds its metadata only when the track changed).
     void push() {
@@ -144,27 +172,42 @@ void Smtc::setTrack(const catalog::Track& t) {
         i.duration = t.durationMs;
     }
     // The cover to <cache>/media/<hash>.img, reused while it is there; the newest few files stay. A cached one goes
-    // out with the track's first push (the island and the shade don't flash an empty cover in between).
+    // out with the track's first push (the island and the shade don't flash an empty cover in between), and so does a
+    // copy in the app's image cache until the download brings the size the session wants.
     const std::filesystem::path dir = paths::cacheDir() / "media";
     const std::filesystem::path file = dir / (hashHex(url) + ".img");
     if (url != i.coverFor) {
         i.coverFor = url;
+        i.coverFinal = false;
         i.cover = localCoverPath(url);
         std::error_code ec;
-        if (i.cover.empty() && !url.empty() && url.rfind("file://", 0) != 0 && std::filesystem::exists(file, ec) &&
-            std::filesystem::file_size(file, ec) > 0) {
+        if (!i.cover.empty()) {
+            i.coverFinal = true;
+        } else if (!url.empty() && url.rfind("file://", 0) != 0 && std::filesystem::exists(file, ec) &&
+                   std::filesystem::file_size(file, ec) > 0) {
             i.cover = file.string();
+            i.coverFinal = true;
             // Newest again: the clean-up after a download keeps the newest files, and this one is on screen.
             std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now(), ec);
+        } else if (!url.empty()) {
+            i.cover = imageCacheCopy(t, url);
         }
     }
     i.push();
-    if (url.empty() || !i.cover.empty() || url.rfind("file://", 0) == 0 || i.loading == url) return;
+    if (url.empty() || i.coverFinal || url.rfind("file://", 0) == 0 || i.loading == url) return;
+    i.fetchCover(url, dir, file, 0);
+}
+
+// Downloads the cover (worker thread, Priority::High) and pushes it if the track still shows it; a failure is tried
+// again after 2, 5 and 10 s (a cold start's network, a moment without connection).
+void Smtc::Impl::fetchCover(const std::string& url, const std::filesystem::path& dir, const std::filesystem::path& file,
+                      int attempt) {
+    auto& i = *this;
     i.loading = url;
     static std::atomic<unsigned> tmpSeq{0};
     const unsigned seq = ++tmpSeq;
     async(
-        Priority::Low, i.life.ref(),
+        Priority::High, i.life.ref(),
         [url, dir, file, seq] {
             http::Limits limits;
             limits.maxBytes = 4 * 1024 * 1024;
@@ -189,15 +232,23 @@ void Smtc::setTrack(const catalog::Track& t) {
             std::filesystem::rename(tmp, file);
             return file;
         },
-        [this, url](Result<std::filesystem::path> r) {
-            if (impl_->loading == url) impl_->loading.clear();
+        [this, url, dir, file, attempt](Result<std::filesystem::path> r) {
+            if (loading == url) loading.clear();
+            if (coverFor != url) return;   // another track by now
             if (!r) {
-                ST_LOG_WARN("smtc", "cover not loaded: {}", r.errorMessage());
+                ST_LOG_WARN("smtc", "cover not loaded (try {}): {}", attempt + 1, r.errorMessage());
+                static constexpr int kRetryMs[] = {2000, 5000, 10000};
+                if (attempt >= static_cast<int>(std::size(kRetryMs))) return;
+                std::weak_ptr<const void> alive = life.ref();
+                Dispatcher::postDelayed(std::chrono::milliseconds(kRetryMs[attempt]), [this, alive, url, dir, file, attempt] {
+                    if (alive.expired() || coverFor != url || coverFinal || loading == url) return;
+                    fetchCover(url, dir, file, attempt + 1);
+                });
                 return;
             }
-            if (impl_->coverFor != url) return;   // another track by now
-            impl_->cover = r->string();
-            impl_->push();
+            cover = r->string();
+            coverFinal = true;
+            push();
         });
 }
 

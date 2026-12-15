@@ -45,7 +45,8 @@ final class Media {
     private static boolean madeWithoutNotifications;
     private static String metaKey = "", coverFile = "";
     private static Bitmap cover;
-    private static String title = "", artist = "";
+    private static String title = "", artist = "", album = "";
+    private static long duration;
     private static boolean playing, canPrev, canNext;
     static Notification current;   // the notification PlaybackService shows
 
@@ -76,16 +77,21 @@ final class Media {
         playing = play;
         canPrev = prev;
         canNext = next;
-        // The cover is a local file (Smtc_android.cpp fetches it); it may arrive after the track's first update.
+        // The cover is a local file (Smtc_android.cpp fetches it); it may arrive after the track's first update. For the
+        // same track a better file (the download replacing the image cache's copy) keeps the picture shown until the new
+        // one is decoded; another track never shows the previous one's.
         final String key = t + '\u001f' + a + '\u001f' + album + '\u001f' + dur;
         final boolean coverChanged = !coverPath.equals(coverFile);
+        final boolean trackChanged = !key.equals(metaKey);
         if (coverChanged) {
             coverFile = coverPath;
-            cover = null;
+            if (trackChanged || coverPath.isEmpty()) cover = null;
         }
-        if (!key.equals(metaKey) || coverChanged) {
+        Media.album = album;
+        duration = dur;
+        if (trackChanged || coverChanged) {
             metaKey = key;
-            setMetadata(album, dur);
+            setMetadata();
             if (coverChanged && !coverPath.isEmpty()) loadCover(c, coverPath);
         }
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
@@ -203,17 +209,24 @@ final class Media {
         session.setSessionActivity(PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE));
     }
 
-    private static void setMetadata(String album, long dur) {
+    // The whole metadata from the current fields. The picture goes in as ALBUM_ART and ART: some OEM players (islands,
+    // music cards) read only one of them.
+    private static void setMetadata() {
         MediaMetadata.Builder b = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, dur);
-        if (cover != null) b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, duration);
+        if (cover != null) {
+            b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
+            b.putBitmap(MediaMetadata.METADATA_KEY_ART, cover);
+        }
         session.setMetadata(b.build());
     }
 
-    // The cover decoded off the main thread, scaled down to about 512 px (the system's players draw it small).
+    // The cover decoded off the main thread, scaled down to about 512 px (the system's players draw it small). When it is
+    // ready and still the file of the track on screen (not one skipped past meanwhile), the metadata and the
+    // notification are set again with it: the island, the lock screen and the shade pick it up from either.
     private static void loadCover(Context c, String path) {
         new Thread(() -> {
             Bitmap bmp = null;
@@ -230,11 +243,9 @@ final class Media {
             }
             final Bitmap got = bmp;
             main.post(() -> {
-                if (got == null || !path.equals(coverFile) || session == null) return;
+                if (got == null || !path.equals(coverFile) || session == null || metaKey.isEmpty()) return;
                 cover = got;
-                MediaMetadata m = session.getController().getMetadata();
-                MediaMetadata.Builder b = m != null ? new MediaMetadata.Builder(m) : new MediaMetadata.Builder();
-                session.setMetadata(b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, got).build());
+                setMetadata();
                 notify(c);
             });
         }, "cover").start();
